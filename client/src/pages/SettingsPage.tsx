@@ -1,0 +1,613 @@
+import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import {
+  CalendarClock,
+  Check,
+  FolderPlus,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+import {
+  formatCents,
+  formatDisplayDate,
+  type CategorizationRuleDetail,
+  type Category,
+  type CategoryGroupWithCategories,
+  type ImportProfileDetail,
+  type RecurringItemDetail,
+} from '@budgetapp/shared';
+import {
+  useAccounts,
+  useApplyRules,
+  useCategories,
+  useDeleteImportProfile,
+  useImportProfiles,
+  useLogRecurring,
+  useRecurring,
+  useRules,
+  useSettings,
+  useUpdateSettings,
+} from '../hooks/useApi';
+import { CategoryModal } from '../components/CategoryModal';
+import { CategoryGroupModal } from '../components/CategoryGroupModal';
+import { RuleModal } from '../components/RuleModal';
+import { RecurringModal } from '../components/RecurringModal';
+import {
+  Badge,
+  Button,
+  Card,
+  ConfirmDialog,
+  DEFAULT_CATEGORY_COLOR,
+  Label,
+  Select,
+} from '../components/ui';
+import { PageSkeleton } from '../components/Skeletons';
+import { useToast } from '../components/ToastProvider';
+
+type Tab = 'categories' | 'rules' | 'recurring' | 'preferences';
+const VALID_TABS: Tab[] = ['categories', 'rules', 'recurring', 'preferences'];
+
+export function SettingsPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabParam = searchParams.get('tab') as Tab | null;
+  const tab: Tab = tabParam && VALID_TABS.includes(tabParam) ? tabParam : 'categories';
+  const setTab = (nextTab: Tab) => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('tab', nextTab);
+      return next;
+    });
+  };
+  const [applyBanner, setApplyBanner] = useState<string | null>(null);
+  const { showToast } = useToast();
+  const [pendingDeleteProfile, setPendingDeleteProfile] = useState<ImportProfileDetail | null>(
+    null,
+  );
+
+  const { data: settings } = useSettings();
+  const updateSettings = useUpdateSettings();
+  const { data: groups = [], isLoading: catsLoading } = useCategories(false);
+  const { data: accounts = [] } = useAccounts(false);
+  const { data: rules = [], isLoading: rulesLoading } = useRules();
+  const applyRules = useApplyRules();
+  const { data: recurring = [], isLoading: recLoading } = useRecurring();
+  const logRecurring = useLogRecurring();
+  const { data: importProfiles = [] } = useImportProfiles();
+  const deleteImportProfile = useDeleteImportProfile();
+
+  const [catModalOpen, setCatModalOpen] = useState(false);
+  const [editingCat, setEditingCat] = useState<Category | null>(null);
+  const [defaultGroupId, setDefaultGroupId] = useState<string | undefined>(undefined);
+
+  const [groupModalOpen, setGroupModalOpen] = useState(false);
+  const [editingGroup, setEditingGroup] = useState<CategoryGroupWithCategories | null>(null);
+
+  const [ruleModalOpen, setRuleModalOpen] = useState(false);
+  const [editingRule, setEditingRule] = useState<CategorizationRuleDetail | null>(null);
+
+  const [recModalOpen, setRecModalOpen] = useState(false);
+  const [editingRec, setEditingRec] = useState<RecurringItemDetail | null>(null);
+  const [loggingId, setLoggingId] = useState<string | null>(null);
+
+  const currency = settings?.currencyCode ?? 'USD';
+  const locale = settings?.locale ?? 'en-US';
+
+  const handleApplyRules = async () => {
+    setApplyBanner(null);
+    try {
+      const res = await applyRules.mutateAsync();
+      setApplyBanner(
+        res.updatedCount === 0
+          ? 'No uncategorized transactions matched your active rules.'
+          : `Updated ${res.updatedCount} uncategorized transaction${res.updatedCount === 1 ? '' : 's'}.`,
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to apply rules');
+    }
+  };
+
+  const handleConfirmDeleteProfile = async () => {
+    if (!pendingDeleteProfile) return;
+    try {
+      await deleteImportProfile.mutateAsync(pendingDeleteProfile.id);
+      setPendingDeleteProfile(null);
+    } catch (err) {
+      setPendingDeleteProfile(null);
+      showToast(err instanceof Error ? err.message : 'Failed to delete import profile');
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">Settings</h1>
+        <p className="text-sm text-ink-muted mt-0.5">
+          Manage categories, auto-categorization rules, recurring bills, and preferences.
+        </p>
+      </div>
+
+      {/* Segmented tabs */}
+      <div
+        role="tablist"
+        aria-label="Settings sections"
+        className="inline-flex flex-wrap gap-1 rounded-2xl border border-border-soft bg-surface p-1"
+      >
+        {(
+          [
+            ['categories', 'Categories'],
+            ['rules', `Rules (${rules.length})`],
+            ['recurring', `Recurring (${recurring.length})`],
+            ['preferences', 'Preferences & Imports'],
+          ] as [Tab, string][]
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            onClick={() => setTab(id)}
+            className={`rounded-xl px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+              tab === id ? 'bg-surface-subtle text-ink' : 'text-ink-muted hover:text-ink'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* TAB: Categories */}
+      {tab === 'categories' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-ink-muted">
+              Customize expense groups, default monthly limits, and rollover sinking funds.
+            </p>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setEditingGroup(null);
+                setGroupModalOpen(true);
+              }}
+            >
+              <FolderPlus className="h-4 w-4" />
+              New Group
+            </Button>
+          </div>
+
+          {catsLoading ? (
+            <PageSkeleton cards={0} rows={4} />
+          ) : (
+            <div className="space-y-4">
+              {groups.map((group) => (
+                <Card key={group.id} className="overflow-hidden">
+                  <div className="flex items-center justify-between border-b border-border-soft bg-surface-subtle/40 px-5 py-3">
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-sm font-semibold text-ink">{group.name}</h3>
+                      <Badge tone={group.kind === 'income' ? 'sage' : 'neutral'}>
+                        {group.kind}
+                      </Badge>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingGroup(group);
+                          setGroupModalOpen(true);
+                        }}
+                        className="rounded-lg p-1 text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer"
+                        aria-label={`Edit ${group.name} group`}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingCat(null);
+                        setDefaultGroupId(group.id);
+                        setCatModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-sage hover:bg-sage-soft cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Add Category
+                    </button>
+                  </div>
+
+                  {group.categories.length === 0 ? (
+                    <div className="px-5 py-4 text-xs text-ink-muted">No categories yet.</div>
+                  ) : (
+                    <div className="divide-y divide-border-soft">
+                      {group.categories.map((cat) => (
+                        <div
+                          key={cat.id}
+                          className="flex items-center justify-between gap-4 px-5 py-3 text-sm"
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <span
+                              className="h-2.5 w-2.5 rounded-full"
+                              style={{ backgroundColor: cat.color ?? DEFAULT_CATEGORY_COLOR }}
+                            />
+                            <span className="font-medium text-ink">{cat.name}</span>
+                            {cat.rolloverEnabled && (
+                              <Badge tone="sage">
+                                <RefreshCw className="h-2.5 w-2.5" />
+                                Rollover
+                              </Badge>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-3">
+                            {group.kind === 'expense' && (
+                              <span className="text-xs text-ink-muted tabular-nums">
+                                {formatCents(cat.defaultMonthlyLimitCents, currency, locale)} / mo
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingCat(cat);
+                                setDefaultGroupId(cat.groupId);
+                                setCatModalOpen(true);
+                              }}
+                              className="rounded-lg p-1.5 text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer"
+                              aria-label={`Edit ${cat.name} category`}
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </Card>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB: Auto-Categorization Rules */}
+      {tab === 'rules' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-ink-muted">
+              Rules run automatically during CSV/OFX imports and can be applied to uncategorized
+              transactions anytime.
+            </p>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={handleApplyRules}
+                disabled={applyRules.isPending || rules.length === 0}
+              >
+                <Sparkles className="h-3.5 w-3.5 text-sage" />
+                {applyRules.isPending ? 'Applying...' : 'Apply to Uncategorized'}
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => {
+                  setEditingRule(null);
+                  setRuleModalOpen(true);
+                }}
+              >
+                <Plus className="h-4 w-4" />
+                New Rule
+              </Button>
+            </div>
+          </div>
+
+          {applyBanner && (
+            <div className="rounded-xl bg-sage-soft px-4 py-2.5 text-xs font-medium text-sage">
+              {applyBanner}
+            </div>
+          )}
+
+          {rulesLoading ? (
+            <PageSkeleton cards={0} rows={4} />
+          ) : rules.length === 0 ? (
+            <Card className="p-8 text-center">
+              <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-sage-soft text-sage mb-3">
+                <Sparkles className="h-5 w-5" />
+              </div>
+              <h3 className="text-sm font-semibold text-ink">No auto-categorization rules yet</h3>
+              <p className="text-xs text-ink-muted mt-1 max-w-sm mx-auto">
+                Create rules like &ldquo;if payee contains TRADER JOE → Groceries&rdquo; to save
+                time on every import.
+              </p>
+            </Card>
+          ) : (
+            <Card className="divide-y divide-border-soft overflow-hidden">
+              {rules.map((rule) => (
+                <div
+                  key={rule.id}
+                  className={`flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 ${
+                    rule.isActive ? '' : 'opacity-55'
+                  }`}
+                >
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                      <span className="text-xs text-ink-muted uppercase tracking-wide">
+                        {rule.matchField} {rule.matchType.replace('_', ' ')}
+                      </span>
+                      <code className="rounded-lg bg-surface-subtle px-2 py-0.5 text-xs font-semibold text-ink">
+                        {rule.pattern}
+                      </code>
+                      {!rule.isActive && <Badge>Paused</Badge>}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+                      {rule.assignCategoryName && (
+                        <span>
+                          Category: <strong className="text-ink">{rule.assignCategoryName}</strong>
+                        </span>
+                      )}
+                      {rule.renamePayee && (
+                        <span>
+                          Rename to: <strong className="text-ink">{rule.renamePayee}</strong>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingRule(rule);
+                      setRuleModalOpen(true);
+                    }}
+                    className="rounded-lg p-1.5 text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer"
+                    aria-label={`Edit rule matching ${rule.pattern}`}
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </button>
+                </div>
+              ))}
+            </Card>
+          )}
+        </div>
+      )}
+
+      {/* TAB: Recurring Bills & Income */}
+      {tab === 'recurring' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-ink-muted">
+              Track expected recurring bills and paychecks. They appear on Overview with one-click
+              logging and auto-match on CSV/OFX import.
+            </p>
+            <Button
+              size="sm"
+              disabled={accounts.length === 0}
+              onClick={() => {
+                setEditingRec(null);
+                setRecModalOpen(true);
+              }}
+            >
+              <Plus className="h-4 w-4" />
+              New Recurring Item
+            </Button>
+          </div>
+
+          {recLoading ? (
+            <PageSkeleton cards={0} rows={4} />
+          ) : recurring.length === 0 ? (
+            <Card className="p-8 text-center">
+              <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-sage-soft text-sage mb-3">
+                <CalendarClock className="h-5 w-5" />
+              </div>
+              <h3 className="text-sm font-semibold text-ink">No recurring bills or income</h3>
+              <p className="text-xs text-ink-muted mt-1 max-w-sm mx-auto">
+                Add rent, subscriptions, utilities, or paychecks to see upcoming reminders on your
+                Overview screen.
+              </p>
+            </Card>
+          ) : (
+            <Card className="divide-y divide-border-soft overflow-hidden">
+              {recurring.map((item) => (
+                <div
+                  key={item.id}
+                  className={`flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 ${
+                    item.isActive ? '' : 'opacity-55'
+                  }`}
+                >
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-semibold text-ink">{item.name}</span>
+                      <Badge>{item.cadence}</Badge>
+                      {item.categoryName && <Badge>{item.categoryName}</Badge>}
+                      {!item.isActive && <Badge tone="amber">Paused</Badge>}
+                    </div>
+                    <div className="mt-0.5 text-xs text-ink-muted">
+                      Next due {formatDisplayDate(item.nextDueDate, locale)}
+                      {item.accountName ? ` · ${item.accountName}` : ''} · Match keyword:{' '}
+                      <code>{item.payeePattern}</code>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`text-sm font-semibold tabular-nums mr-1 ${
+                        item.amountCents > 0 ? 'text-sage' : 'text-ink'
+                      }`}
+                    >
+                      {formatCents(item.amountCents, currency, locale, { showSign: true })}
+                    </span>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={loggingId === item.id}
+                      onClick={async () => {
+                        setLoggingId(item.id);
+                        try {
+                          await logRecurring.mutateAsync({ id: item.id });
+                          showToast(`Logged "${item.name}"`, 'success');
+                        } catch (err) {
+                          showToast(
+                            err instanceof Error ? err.message : 'Failed to log recurring item',
+                          );
+                        } finally {
+                          setLoggingId(null);
+                        }
+                      }}
+                    >
+                      <Check className="h-3.5 w-3.5 text-sage" />
+                      Log
+                    </Button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingRec(item);
+                        setRecModalOpen(true);
+                      }}
+                      className="rounded-lg p-1.5 text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer"
+                      aria-label={`Edit recurring item ${item.name}`}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </Card>
+          )}
+        </div>
+      )}
+
+      {/* TAB: Preferences & Import Profiles */}
+      {tab === 'preferences' && (
+        <div className="space-y-5">
+          <Card className="p-5 space-y-4">
+            <h2 className="text-sm font-semibold text-ink">Display Preferences</h2>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 max-w-lg">
+              <div>
+                <Label htmlFor="pref-currency">Display Currency</Label>
+                <Select
+                  id="pref-currency"
+                  value={currency}
+                  onChange={(e) =>
+                    updateSettings.mutate(
+                      { currencyCode: e.target.value },
+                      {
+                        onError: (err) =>
+                          showToast(
+                            err instanceof Error ? err.message : 'Failed to update currency',
+                          ),
+                      },
+                    )
+                  }
+                >
+                  <option value="USD">USD ($)</option>
+                  <option value="EUR">EUR (€)</option>
+                  <option value="GBP">GBP (£)</option>
+                  <option value="CAD">CAD ($)</option>
+                  <option value="AUD">AUD ($)</option>
+                </Select>
+              </div>
+              <div>
+                <Label htmlFor="pref-theme">Appearance</Label>
+                <Select
+                  id="pref-theme"
+                  value={settings?.theme ?? 'system'}
+                  onChange={(e) =>
+                    updateSettings.mutate(
+                      {
+                        theme: e.target.value as 'light' | 'dark' | 'system',
+                      },
+                      {
+                        onError: (err) =>
+                          showToast(err instanceof Error ? err.message : 'Failed to update theme'),
+                      },
+                    )
+                  }
+                >
+                  <option value="system">System</option>
+                  <option value="light">Light</option>
+                  <option value="dark">Dark</option>
+                </Select>
+              </div>
+            </div>
+          </Card>
+
+          <Card className="overflow-hidden">
+            <div className="border-b border-border-soft px-5 py-3.5">
+              <h2 className="text-sm font-semibold text-ink">Saved CSV Import Profiles</h2>
+              <p className="text-xs text-ink-muted mt-0.5">
+                Created during CSV import so repeat bank uploads take one click.
+              </p>
+            </div>
+            {importProfiles.length === 0 ? (
+              <div className="px-5 py-6 text-xs text-ink-muted">
+                No saved import profiles yet. You can save one when importing a CSV file.
+              </div>
+            ) : (
+              <div className="divide-y divide-border-soft">
+                {importProfiles.map((p) => (
+                  <div key={p.id} className="flex items-center justify-between px-5 py-3 text-sm">
+                    <div>
+                      <div className="font-medium text-ink">{p.name}</div>
+                      <div className="text-xs text-ink-muted">
+                        Date: {p.dateColumn} · Payee: {p.payeeColumn} ·{' '}
+                        {p.amountColumn
+                          ? `Amount: ${p.amountColumn}`
+                          : `Inflow: ${p.inflowColumn ?? '—'} / Outflow: ${p.outflowColumn ?? '—'}`}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPendingDeleteProfile(p)}
+                      className="rounded-lg p-1.5 text-ink-muted hover:bg-terracotta-soft hover:text-terracotta cursor-pointer"
+                      title="Delete profile"
+                      aria-label={`Delete import profile ${p.name}`}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
+
+      <CategoryModal
+        open={catModalOpen}
+        onClose={() => setCatModalOpen(false)}
+        groups={groups}
+        category={editingCat}
+        defaultGroupId={defaultGroupId}
+      />
+
+      <CategoryGroupModal
+        open={groupModalOpen}
+        onClose={() => setGroupModalOpen(false)}
+        group={editingGroup}
+      />
+
+      <RuleModal
+        open={ruleModalOpen}
+        onClose={() => setRuleModalOpen(false)}
+        groups={groups}
+        rule={editingRule}
+      />
+
+      <RecurringModal
+        open={recModalOpen}
+        onClose={() => setRecModalOpen(false)}
+        accounts={accounts}
+        groups={groups}
+        item={editingRec}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteProfile)}
+        onClose={() => setPendingDeleteProfile(null)}
+        onConfirm={handleConfirmDeleteProfile}
+        title="Delete import profile?"
+        message={`Delete saved CSV import profile "${pendingDeleteProfile?.name ?? ''}"?`}
+        confirmLabel="Delete Profile"
+        isPending={deleteImportProfile.isPending}
+      />
+    </div>
+  );
+}

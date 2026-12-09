@@ -1,0 +1,177 @@
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { Sidebar } from './components/Sidebar';
+import { QuickAddModal } from './components/QuickAddModal';
+import { ToastProvider } from './components/ToastProvider';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { PageSkeleton } from './components/Skeletons';
+import { useSettings, useUpdateSettings } from './hooks/useApi';
+
+const THEME_STORAGE_KEY = 'budgetapp-theme';
+
+const OverviewPage = lazy(() =>
+  import('./pages/OverviewPage').then((m) => ({ default: m.OverviewPage })),
+);
+const BudgetPage = lazy(() =>
+  import('./pages/BudgetPage').then((m) => ({ default: m.BudgetPage })),
+);
+const AccountsPage = lazy(() =>
+  import('./pages/AccountsPage').then((m) => ({ default: m.AccountsPage })),
+);
+const TransactionsPage = lazy(() =>
+  import('./pages/TransactionsPage').then((m) => ({ default: m.TransactionsPage })),
+);
+const TrendsPage = lazy(() =>
+  import('./pages/TrendsPage').then((m) => ({ default: m.TrendsPage })),
+);
+const SettingsPage = lazy(() =>
+  import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+);
+
+export function App() {
+  const { data: settings } = useSettings();
+  const updateSettings = useUpdateSettings();
+
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickAddMode, setQuickAddMode] = useState<'expense' | 'income' | 'transfer'>('expense');
+  const [isDark, setIsDark] = useState(() => document.documentElement.classList.contains('dark'));
+
+  // Sync theme with settings / system preference and cache in localStorage to prevent FOUC
+  useEffect(() => {
+    const pref = settings?.theme;
+    if (pref) {
+      try {
+        window.localStorage.setItem(THEME_STORAGE_KEY, pref);
+      } catch {
+        // ignore storage restrictions
+      }
+    }
+    const effectivePref =
+      pref ??
+      (() => {
+        try {
+          return window.localStorage.getItem(THEME_STORAGE_KEY) || 'system';
+        } catch {
+          return 'system';
+        }
+      })();
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const compute = () => (effectivePref === 'system' ? media.matches : effectivePref === 'dark');
+    const apply = () => {
+      const dark = compute();
+      setIsDark(dark);
+      document.documentElement.classList.toggle('dark', dark);
+    };
+    apply();
+    media.addEventListener('change', apply);
+    return () => media.removeEventListener('change', apply);
+  }, [settings?.theme]);
+
+  // Global 'n' keyboard shortcut for Quick-Add
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key.toLowerCase() === 'n' && !quickAddOpen) {
+        // Don't hijack if another modal/drawer overlay is already open
+        if (document.querySelector('[data-overlay-open="true"]')) return;
+        e.preventDefault();
+        setQuickAddMode('expense');
+        setQuickAddOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [quickAddOpen]);
+
+  const handleToggleTheme = () => {
+    const prevDark = isDark;
+    const prevTheme = settings?.theme ?? 'system';
+    const next = prevDark ? 'light' : 'dark';
+    setIsDark(!prevDark);
+    document.documentElement.classList.toggle('dark', !prevDark);
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, next);
+    } catch {
+      // ignore
+    }
+    updateSettings.mutate(
+      { theme: next },
+      {
+        onError: () => {
+          setIsDark(prevDark);
+          document.documentElement.classList.toggle('dark', prevDark);
+          try {
+            window.localStorage.setItem(THEME_STORAGE_KEY, prevTheme);
+          } catch {
+            // ignore
+          }
+        },
+      },
+    );
+  };
+
+  const openQuickAdd = (mode: 'expense' | 'income' | 'transfer' = 'expense') => {
+    setQuickAddMode(mode);
+    setQuickAddOpen(true);
+  };
+
+  return (
+    <ToastProvider>
+      <BrowserRouter>
+        <div className="flex min-h-screen flex-col md:flex-row bg-canvas text-ink">
+          <Sidebar
+            onOpenQuickAdd={() => openQuickAdd('expense')}
+            isDark={isDark}
+            onToggleTheme={handleToggleTheme}
+          />
+
+          <main className="flex-1 min-w-0 overflow-y-auto">
+            <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
+              <ErrorBoundary>
+                <Suspense fallback={<PageSkeleton />}>
+                  <Routes>
+                    <Route
+                      path="/"
+                      element={<OverviewPage onOpenQuickAdd={() => openQuickAdd('expense')} />}
+                    />
+                    <Route path="/budget" element={<BudgetPage />} />
+                    <Route
+                      path="/transactions"
+                      element={<TransactionsPage onOpenQuickAdd={() => openQuickAdd('expense')} />}
+                    />
+                    <Route
+                      path="/accounts"
+                      element={<AccountsPage onOpenTransfer={() => openQuickAdd('transfer')} />}
+                    />
+                    <Route
+                      path="/trends"
+                      element={<TrendsPage onOpenQuickAdd={() => openQuickAdd('expense')} />}
+                    />
+                    <Route path="/settings" element={<SettingsPage />} />
+                    <Route path="*" element={<Navigate to="/" replace />} />
+                  </Routes>
+                </Suspense>
+              </ErrorBoundary>
+            </div>
+          </main>
+
+          <QuickAddModal
+            open={quickAddOpen}
+            onClose={() => setQuickAddOpen(false)}
+            initialMode={quickAddMode}
+          />
+        </div>
+      </BrowserRouter>
+    </ToastProvider>
+  );
+}
