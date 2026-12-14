@@ -7,6 +7,20 @@ import {
   type AnySQLiteColumn,
 } from 'drizzle-orm/sqlite-core';
 
+export const members = sqliteTable(
+  'members',
+  {
+    id: text('id').primaryKey(),
+    externalIdentity: text('external_identity').notNull(),
+    email: text('email'),
+    displayName: text('display_name').notNull(),
+    role: text('role', { enum: ['owner', 'member'] }).notNull(),
+    isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [uniqueIndex('members_external_identity_idx').on(table.externalIdentity)],
+);
+
 export const settings = sqliteTable('settings', {
   id: integer('id').primaryKey(),
   currencyCode: text('currency_code').notNull().default('USD'),

@@ -14,6 +14,7 @@ import type {
   UpdateAccountInput,
   UpdateCategoryGroupInput,
   UpdateCategoryInput,
+  UpdateMemberInput,
   UpdateRecurringInput,
   UpdateRuleInput,
   UpdateSettingsInput,
@@ -28,6 +29,40 @@ function invalidateFinancialViews(qc: ReturnType<typeof useQueryClient>) {
   qc.invalidateQueries({ queryKey: ['overview'] });
   qc.invalidateQueries({ queryKey: ['trends'] });
   qc.invalidateQueries({ queryKey: ['recurring'] });
+}
+
+export function useMe() {
+  return useQuery({ queryKey: ['me'], queryFn: api.getMe });
+}
+
+export function useAdminMembers(enabled = true) {
+  return useQuery({
+    queryKey: ['admin-members'],
+    queryFn: api.getAdminMembers,
+    enabled,
+  });
+}
+
+export function useUpdateAdminMember() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: UpdateMemberInput }) =>
+      api.updateAdminMember(id, input),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin-members'] });
+      qc.invalidateQueries({ queryKey: ['me'] });
+    },
+  });
+}
+
+export function useDeleteAdminMember() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.deleteAdminMember(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['admin-members'] });
+    },
+  });
 }
 
 export function useSettings() {

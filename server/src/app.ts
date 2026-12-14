@@ -14,6 +14,8 @@ import { createReportsRoutes } from './routes/reports.js';
 import { createRulesRoutes } from './routes/rules.js';
 import { createRecurringRoutes } from './routes/recurring.js';
 import { createImportsRoutes } from './routes/imports.js';
+import { createMembersRoutes } from './routes/members.js';
+import { createAuthMiddleware, type AppEnv, type AuthConfig } from './middleware/auth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_CLIENT_DIST_DIR = path.resolve(__dirname, '../../client/dist');
@@ -25,6 +27,10 @@ export interface CreateAppOptions {
    * Pass `null` to explicitly disable static serving.
    */
   clientDistDir?: string | null;
+  /**
+   * Optional auth configuration overrides (primarily for tests).
+   */
+  authConfig?: Partial<AuthConfig>;
 }
 
 function isApiPath(reqPath: string): boolean {
@@ -32,7 +38,7 @@ function isApiPath(reqPath: string): boolean {
 }
 
 export function createApp(db: AppDatabase, options: CreateAppOptions = {}) {
-  const app = new Hono();
+  const app = new Hono<AppEnv>();
 
   const allowedOrigins = new Set(
     (process.env.CORS_ORIGIN ?? 'http://localhost:5173,http://127.0.0.1:5173')
@@ -48,6 +54,8 @@ export function createApp(db: AppDatabase, options: CreateAppOptions = {}) {
     }),
   );
 
+  app.use('/api/*', createAuthMiddleware(db, options.authConfig));
+
   app.onError((err, c) => {
     console.error('[API Error]', err);
     return c.json({ error: 'Internal server error' }, 500);
@@ -55,6 +63,7 @@ export function createApp(db: AppDatabase, options: CreateAppOptions = {}) {
 
   app.get('/api/health', (c) => c.json({ ok: true }));
 
+  app.route('/api', createMembersRoutes(db));
   app.route('/api/settings', createSettingsRoutes(db));
   app.route('/api/accounts', createAccountsRoutes(db));
   app.route('/api', createCategoriesRoutes(db));

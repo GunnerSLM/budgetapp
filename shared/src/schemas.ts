@@ -74,6 +74,27 @@ export const yearMonthSchema = z
   .regex(/^\d{4}-\d{2}$/, 'Expected YYYY-MM month')
   .refine(isValidYearMonth, 'Invalid calendar month');
 
+// --- Members & Auth ---
+export const memberRoleSchema = z.enum(['owner', 'member']);
+export type MemberRole = z.infer<typeof memberRoleSchema>;
+
+export const memberSchema = z.object({
+  id: z.string(),
+  externalIdentity: z.string(),
+  email: z.string().nullable(),
+  displayName: z.string(),
+  role: memberRoleSchema,
+  isActive: z.boolean(),
+  createdAt: z.string(),
+});
+export type Member = z.infer<typeof memberSchema>;
+
+export const updateMemberSchema = z.object({
+  isActive: z.boolean().optional(),
+  displayName: z.string().trim().min(1, 'Display name is required').max(120).optional(),
+});
+export type UpdateMemberInput = z.infer<typeof updateMemberSchema>;
+
 // --- Settings ---
 export const themeSchema = z.enum(['light', 'dark', 'system']);
 

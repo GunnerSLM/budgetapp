@@ -7,8 +7,12 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Shield,
   Sparkles,
   Trash2,
+  UserCheck,
+  UserX,
+  Users,
 } from 'lucide-react';
 import {
   formatCents,
@@ -17,18 +21,23 @@ import {
   type Category,
   type CategoryGroupWithCategories,
   type ImportProfileDetail,
+  type Member,
   type RecurringItemDetail,
 } from '@budgetapp/shared';
 import {
   useAccounts,
+  useAdminMembers,
   useApplyRules,
   useCategories,
+  useDeleteAdminMember,
   useDeleteImportProfile,
   useImportProfiles,
   useLogRecurring,
+  useMe,
   useRecurring,
   useRules,
   useSettings,
+  useUpdateAdminMember,
   useUpdateSettings,
 } from '../hooks/useApi';
 import { CategoryModal } from '../components/CategoryModal';
@@ -47,8 +56,8 @@ import {
 import { PageSkeleton } from '../components/Skeletons';
 import { useToast } from '../components/ToastProvider';
 
-type Tab = 'categories' | 'rules' | 'recurring' | 'preferences';
-const VALID_TABS: Tab[] = ['categories', 'rules', 'recurring', 'preferences'];
+type Tab = 'categories' | 'rules' | 'recurring' | 'preferences' | 'household';
+const VALID_TABS: Tab[] = ['categories', 'rules', 'recurring', 'preferences', 'household'];
 
 export function SettingsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -66,6 +75,14 @@ export function SettingsPage() {
   const [pendingDeleteProfile, setPendingDeleteProfile] = useState<ImportProfileDetail | null>(
     null,
   );
+  const [pendingDeleteMember, setPendingDeleteMember] = useState<Member | null>(null);
+  const [togglingMemberId, setTogglingMemberId] = useState<string | null>(null);
+
+  const { data: me, isLoading: meLoading } = useMe();
+  const isOwner = me?.role === 'owner';
+  const { data: membersList = [], isLoading: membersLoading } = useAdminMembers(isOwner);
+  const updateAdminMember = useUpdateAdminMember();
+  const deleteAdminMember = useDeleteAdminMember();
 
   const { data: settings } = useSettings();
   const updateSettings = useUpdateSettings();
@@ -120,12 +137,45 @@ export function SettingsPage() {
     }
   };
 
+  const handleToggleMemberActive = async (member: Member) => {
+    setTogglingMemberId(member.id);
+    try {
+      await updateAdminMember.mutateAsync({
+        id: member.id,
+        input: { isActive: !member.isActive },
+      });
+      showToast(
+        member.isActive
+          ? `${member.displayName} has been deactivated.`
+          : `${member.displayName} has been reactivated.`,
+        'success',
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to update Member');
+    } finally {
+      setTogglingMemberId(null);
+    }
+  };
+
+  const handleConfirmDeleteMember = async () => {
+    if (!pendingDeleteMember) return;
+    try {
+      await deleteAdminMember.mutateAsync(pendingDeleteMember.id);
+      showToast(`Removed ${pendingDeleteMember.displayName} from the Household.`, 'success');
+      setPendingDeleteMember(null);
+    } catch (err) {
+      setPendingDeleteMember(null);
+      showToast(err instanceof Error ? err.message : 'Failed to remove Member');
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight text-ink">Settings</h1>
         <p className="text-sm text-ink-muted mt-0.5">
-          Manage categories, auto-categorization rules, recurring bills, and preferences.
+          Manage categories, auto-categorization rules, recurring bills, household members, and
+          preferences.
         </p>
       </div>
 
@@ -141,6 +191,7 @@ export function SettingsPage() {
             ['rules', `Rules (${rules.length})`],
             ['recurring', `Recurring (${recurring.length})`],
             ['preferences', 'Preferences & Imports'],
+            ['household', isOwner ? `Household (${membersList.length})` : 'Household'],
           ] as [Tab, string][]
         ).map(([id, label]) => (
           <button
@@ -570,6 +621,134 @@ export function SettingsPage() {
         </div>
       )}
 
+      {/* TAB: Household & Members */}
+      {tab === 'household' && (
+        <div className="space-y-5">
+          <Card className="p-5 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-ink">Your Member Profile</h2>
+                <p className="text-xs text-ink-muted mt-0.5">
+                  Authenticated via reverse proxy identity headers.
+                </p>
+              </div>
+              {me && (
+                <Badge tone={me.role === 'owner' ? 'sage' : 'neutral'}>
+                  <Shield className="h-3 w-3" />
+                  {me.role === 'owner' ? 'Owner' : 'Member'}
+                </Badge>
+              )}
+            </div>
+
+            {meLoading ? (
+              <PageSkeleton />
+            ) : me ? (
+              <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-sm">
+                <div className="rounded-xl border border-border-soft bg-surface-subtle/50 px-3.5 py-2.5">
+                  <dt className="text-xs text-ink-muted">Display Name</dt>
+                  <dd className="font-medium text-ink mt-0.5">{me.displayName}</dd>
+                </div>
+                <div className="rounded-xl border border-border-soft bg-surface-subtle/50 px-3.5 py-2.5">
+                  <dt className="text-xs text-ink-muted">Identity</dt>
+                  <dd className="font-medium text-ink mt-0.5 break-all">{me.externalIdentity}</dd>
+                </div>
+                <div className="rounded-xl border border-border-soft bg-surface-subtle/50 px-3.5 py-2.5">
+                  <dt className="text-xs text-ink-muted">Email</dt>
+                  <dd className="font-medium text-ink mt-0.5 break-all">{me.email ?? '—'}</dd>
+                </div>
+              </dl>
+            ) : (
+              <p className="text-xs text-ink-muted">Unable to load your Member profile.</p>
+            )}
+          </Card>
+
+          {isOwner && (
+            <Card className="overflow-hidden">
+              <div className="border-b border-border-soft px-5 py-3.5 flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-semibold text-ink flex items-center gap-2">
+                    <Users className="h-4 w-4 text-ink-muted" />
+                    Household Members
+                  </h2>
+                  <p className="text-xs text-ink-muted mt-0.5">
+                    New identities authenticated by your reverse proxy are provisioned
+                    automatically. Deactivate or remove Members to revoke access.
+                  </p>
+                </div>
+              </div>
+
+              {membersLoading ? (
+                <div className="p-5">
+                  <PageSkeleton />
+                </div>
+              ) : membersList.length === 0 ? (
+                <div className="px-5 py-6 text-xs text-ink-muted">No Members provisioned yet.</div>
+              ) : (
+                <div className="divide-y divide-border-soft">
+                  {membersList.map((member) => {
+                    const isSelf = member.id === me?.id;
+                    return (
+                      <div
+                        key={member.id}
+                        className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-sm"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-medium text-ink">{member.displayName}</span>
+                            <Badge tone={member.role === 'owner' ? 'sage' : 'neutral'}>
+                              {member.role === 'owner' ? 'Owner' : 'Member'}
+                            </Badge>
+                            {!member.isActive && <Badge tone="terracotta">Deactivated</Badge>}
+                            {isSelf && <Badge tone="neutral">You</Badge>}
+                          </div>
+                          <div className="text-xs text-ink-muted mt-0.5">
+                            {member.externalIdentity}
+                            {member.email ? ` · ${member.email}` : ''} · Joined{' '}
+                            {formatDisplayDate(member.createdAt.slice(0, 10), locale)}
+                          </div>
+                        </div>
+
+                        {!isSelf && (
+                          <div className="flex items-center gap-2">
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              disabled={togglingMemberId === member.id}
+                              onClick={() => handleToggleMemberActive(member)}
+                            >
+                              {member.isActive ? (
+                                <>
+                                  <UserX className="h-3.5 w-3.5 text-amber" />
+                                  Deactivate
+                                </>
+                              ) : (
+                                <>
+                                  <UserCheck className="h-3.5 w-3.5 text-sage" />
+                                  Reactivate
+                                </>
+                              )}
+                            </Button>
+                            <button
+                              type="button"
+                              onClick={() => setPendingDeleteMember(member)}
+                              className="rounded-lg p-1.5 text-ink-muted hover:bg-terracotta-soft hover:text-terracotta cursor-pointer"
+                              title="Remove Member"
+                              aria-label={`Remove Member ${member.displayName}`}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </Card>
+          )}
+        </div>
+      )}
+
       <CategoryModal
         open={catModalOpen}
         onClose={() => setCatModalOpen(false)}
@@ -607,6 +786,16 @@ export function SettingsPage() {
         message={`Delete saved CSV import profile "${pendingDeleteProfile?.name ?? ''}"?`}
         confirmLabel="Delete Profile"
         isPending={deleteImportProfile.isPending}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteMember)}
+        onClose={() => setPendingDeleteMember(null)}
+        onConfirm={handleConfirmDeleteMember}
+        title="Remove Member?"
+        message={`Remove "${pendingDeleteMember?.displayName ?? ''}" (${pendingDeleteMember?.externalIdentity ?? ''}) from this Household? If they authenticate through the reverse proxy again, they will be provisioned as a new Member.`}
+        confirmLabel="Remove Member"
+        isPending={deleteAdminMember.isPending}
       />
     </div>
   );

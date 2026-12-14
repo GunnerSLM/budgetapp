@@ -93,7 +93,9 @@ const DEFAULT_GROUPS: SeedGroup[] = [
   },
 ];
 
-export function seedDatabase(db: AppDatabase): void {
+export type SeedableDatabase = Pick<AppDatabase, 'select' | 'insert'>;
+
+export function seedDatabase(db: SeedableDatabase): void {
   // Ensure singleton settings row exists
   const existingSettings = db.select().from(settings).all();
   if (existingSettings.length === 0) {
@@ -141,6 +143,12 @@ export function seedDatabase(db: AppDatabase): void {
         .run();
     });
   });
+}
+
+export function seedMemberDefaults(db: SeedableDatabase, _memberId: string): void {
+  // Currently delegates to idempotent household defaults; Issue #3 will scope
+  // seeded settings and starter categories per member_id.
+  seedDatabase(db);
 }
 
 // Allow running directly via `npm run db:seed`

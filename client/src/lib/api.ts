@@ -15,6 +15,7 @@ import type {
   ImportPreviewResponse,
   ImportProfileDetail,
   LogRecurringInput,
+  Member,
   MonthlyBudgetResponse,
   OverviewResponse,
   RecurringItemDetail,
@@ -25,6 +26,7 @@ import type {
   UpdateAccountInput,
   UpdateCategoryGroupInput,
   UpdateCategoryInput,
+  UpdateMemberInput,
   UpdateRecurringInput,
   UpdateRuleInput,
   UpdateSettingsInput,
@@ -73,6 +75,16 @@ export interface TransactionFilters {
 }
 
 export const api = {
+  getMe: () => request<Member>('/api/me'),
+  getAdminMembers: () => request<Member[]>('/api/admin/members'),
+  updateAdminMember: (id: string, input: UpdateMemberInput) =>
+    request<Member>(`/api/admin/members/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    }),
+  deleteAdminMember: (id: string) =>
+    request<{ deleted: boolean; id: string }>(`/api/admin/members/${id}`, { method: 'DELETE' }),
+
   getSettings: () => request<Settings>('/api/settings'),
   updateSettings: (input: UpdateSettingsInput) =>
     request<Settings>('/api/settings', { method: 'PATCH', body: JSON.stringify(input) }),
