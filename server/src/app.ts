@@ -1,5 +1,9 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
+import { serveStatic } from '@hono/node-server/serve-static';
 import type { AppDatabase } from './db/index.js';
 import { createSettingsRoutes } from './routes/settings.js';
 import { createAccountsRoutes } from './routes/accounts.js';
@@ -11,7 +15,23 @@ import { createRulesRoutes } from './routes/rules.js';
 import { createRecurringRoutes } from './routes/recurring.js';
 import { createImportsRoutes } from './routes/imports.js';
 
-export function createApp(db: AppDatabase) {
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_CLIENT_DIST_DIR = path.resolve(__dirname, '../../client/dist');
+
+export interface CreateAppOptions {
+  /**
+   * Directory containing the built client assets (including `index.html`).
+   * Defaults to `process.env.CLIENT_DIST_DIR` or `<repo>/client/dist`.
+   * Pass `null` to explicitly disable static serving.
+   */
+  clientDistDir?: string | null;
+}
+
+function isApiPath(reqPath: string): boolean {
+  return reqPath === '/api' || reqPath.startsWith('/api/');
+}
+
+export function createApp(db: AppDatabase, options: CreateAppOptions = {}) {
   const app = new Hono();
 
   const allowedOrigins = new Set(
@@ -44,6 +64,35 @@ export function createApp(db: AppDatabase) {
   app.route('/api/rules', createRulesRoutes(db));
   app.route('/api/recurring', createRecurringRoutes(db));
   app.route('/api', createImportsRoutes(db));
+
+  const clientDistDir =
+    options.clientDistDir === undefined
+      ? (process.env.CLIENT_DIST_DIR ?? DEFAULT_CLIENT_DIST_DIR)
+      : options.clientDistDir;
+
+  if (clientDistDir) {
+    const resolvedDistDir = path.resolve(clientDistDir);
+    const indexHtmlPath = path.join(resolvedDistDir, 'index.html');
+
+    if (fs.existsSync(indexHtmlPath)) {
+      const staticRoot = path.relative(process.cwd(), resolvedDistDir) || '.';
+      const staticMiddleware = serveStatic({ root: staticRoot });
+
+      app.on(['GET', 'HEAD'], '*', async (c, next) => {
+        if (isApiPath(c.req.path)) {
+          return next();
+        }
+        return staticMiddleware(c, next);
+      });
+
+      app.get('*', async (c, next) => {
+        if (isApiPath(c.req.path)) {
+          return next();
+        }
+        return c.html(fs.readFileSync(indexHtmlPath, 'utf-8'));
+      });
+    }
+  }
 
   return app;
 }

@@ -4,11 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "build": "tsc --noEmit",
-    "start": "tsx src/index.ts",
+    "dev": "tsx watch --conditions=development src/index.ts",
+    "build": "tsc --noEmit && tsc -p tsconfig.build.json",
+    "start": "node dist/index.js",
     "db:generate": "drizzle-kit generate",
-    "db:seed": "tsx src/db/seed.ts",
+    "db:seed": "tsx --conditions=development src/db/seed.ts",
     "test": "vitest run"
   },
   "dependencies": {

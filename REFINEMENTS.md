@@ -221,6 +221,6 @@ Actionable backlog of bugs, security/reliability hardening, UX/accessibility imp
 - [ ] **Add frontend component tests**
   - Add Vitest + Testing Library tests for critical flows (`QuickAddModal` transfers & splits, `TransactionDrawer` edits, `ImportModal` wizard, `BudgetPage` inline editing).
 
-- [ ] **Emit build artifacts for `@budgetapp/shared` and `@budgetapp/server` if deploying to production**
-  - **Files:** `package.json`, `shared/package.json`, `server/package.json`
-  - **Note:** Currently `build` in `shared` and `server` only runs `tsc --noEmit` (typechecking without emitting JS).
+- [x] **Emit build artifacts for `@budgetapp/shared` and `@budgetapp/server` if deploying to production**
+  - **Files:** `package.json`, `shared/package.json`, `shared/tsconfig.json`, `server/package.json`, `server/tsconfig.build.json`, `server/src/app.ts`
+  - **Done:** `@budgetapp/shared` emits JS + `.d.ts` to `shared/dist/`, `@budgetapp/server` emits JS to `server/dist/`, Hono serves `client/dist/` with SPA fallback for non-`/api/*` routes, and root `npm start` runs the compiled Node server.
