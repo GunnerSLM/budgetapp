@@ -108,7 +108,7 @@ Always preserve these rules when adding features or fixing bugs:
    - Rollover category (`rolloverEnabled = true`): `carryover(M) = max(0, available(M - 1))` computed deterministically from `rolloverStartMonth`; `available(M) = carryover(M) + limit(M) - spent(M)`.
    - Enabling `rolloverEnabled: true` without `rolloverStartMonth` automatically defaults `rolloverStartMonth` to `currentYearMonth()`.
    - **Archived categories** are included in historical `totalSpentCents` / `totalIncomeCents` totals so Overview, Budget, and Trends always reconcile.
-   - Always use the shared helpers in `server/src/services/transactionQueries.ts` (`loadCategoryMonthNetAmounts`, `loadUncategorizedTotalsByMonth`, `uncategorizedTransactionCondition`) rather than duplicating SQL aggregations.
+   - Always use the shared helpers on `MemberWorkspace` (`ws.loadCategoryMonthNetAmounts`, `ws.loadUncategorizedTotalsByMonth`) and `uncategorizedTransactionCondition` in `server/src/services/transactionQueries.ts` rather than duplicating SQL aggregations.
 
 6. **CSV/OFX imports, rules & recurring items**:
    - `POST /api/imports/preview` is a dry-run (no DB writes); `POST /api/imports/commit` writes atomically in a SQLite transaction.
@@ -122,7 +122,7 @@ Always preserve these rules when adding features or fixing bugs:
 
 - **Database**: `createDatabase()` enables `WAL`, `busy_timeout = 5000`, and `foreign_keys = ON`, then runs Drizzle migrations from `server/drizzle/`.
   - After changing `server/src/db/schema.ts`, run `npm run db:generate` and commit the generated SQL + meta snapshot.
-- **Route factories**: Every route module exports `create<Domain>Routes(db: AppDatabase)` returning a `Hono` instance mounted in `server/src/app.ts`.
+- **Route factories & MemberWorkspace seam**: Auth middleware binds a `MemberWorkspace` (`c.get('workspace')`, `server/src/services/memberWorkspace.ts`) scoped to the authenticated Member. Member-scoped financial route modules export zero-arg `create<Domain>Routes()` and read/write exclusively through `c.get('workspace')` (never touching raw `db` or `memberId`). Household/Owner admin routes (`createMembersRoutes(db)`, `createAdminRoutes(db)`) take `db: AppDatabase`. All routes are mounted in `server/src/app.ts`.
 - **Validation & error handling**:
   - Use `parseJsonBody(c, schema)` from `server/src/lib/http.ts` so malformed JSON returns `400` cleanly.
   - On `PATCH` routes, check `hasPatchValues(parsed.data)` before calling Drizzle `.set(...)` to avoid Drizzle's `No values to set` error on `{}`.

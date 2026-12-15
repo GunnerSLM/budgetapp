@@ -4,7 +4,10 @@ import { eq } from 'drizzle-orm';
 import type Database from 'better-sqlite3';
 import { createDatabase, type AppDatabase } from '../db/index.js';
 import { accounts, categories, categoryGroups, members, transactions } from '../db/schema.js';
-import { createMemberWorkspace } from '../services/memberWorkspace.js';
+import {
+  createMemberWorkspace,
+  WorkspaceOwnershipError,
+} from '../services/memberWorkspace.js';
 
 function insertMember(db: AppDatabase, id: string, role: 'owner' | 'member') {
   db.insert(members)
@@ -248,5 +251,100 @@ describe('MemberWorkspace seam', () => {
     }).toThrow('boom');
 
     expect(wsA.findById(accounts, 'tx-rollback-acc')).toBeUndefined();
+  });
+
+  it('rejects cross-Member foreign key references on writes at the workspace seam', () => {
+    const wsA = createMemberWorkspace(db, 'member-a');
+    const wsB = createMemberWorkspace(db, 'member-b');
+
+    const accA = wsA.insert(accounts, {
+      id: 'fk-acc-a',
+      name: 'A Checking',
+      type: 'checking',
+      openingBalanceCents: 0,
+      openingBalanceDate: '2026-01-01',
+      isArchived: false,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+    const accB = wsB.insert(accounts, {
+      id: 'fk-acc-b',
+      name: 'B Checking',
+      type: 'checking',
+      openingBalanceCents: 0,
+      openingBalanceDate: '2026-01-01',
+      isArchived: false,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+    const grpB = wsB.insert(categoryGroups, {
+      id: 'fk-grp-b',
+      name: 'B Living',
+      kind: 'expense',
+      sortOrder: 0,
+    });
+    const catB = wsB.insert(categories, {
+      id: 'fk-cat-b',
+      groupId: grpB.id,
+      name: 'B Groceries',
+      defaultMonthlyLimitCents: 0,
+      rolloverEnabled: false,
+      isArchived: false,
+      sortOrder: 0,
+    });
+
+    // Insert referencing another Member's groupId
+    expect(() =>
+      wsA.insert(categories, {
+        id: 'bad-cat',
+        groupId: grpB.id,
+        name: 'Hijacked',
+        defaultMonthlyLimitCents: 0,
+        rolloverEnabled: false,
+        isArchived: false,
+        sortOrder: 0,
+      }),
+    ).toThrow(WorkspaceOwnershipError);
+
+    // Insert referencing another Member's accountId
+    const now = '2026-03-10T00:00:00.000Z';
+    expect(() =>
+      wsA.insert(transactions, {
+        id: 'bad-tx',
+        accountId: accB.id,
+        date: '2026-03-10',
+        payee: 'Store',
+        notes: null,
+        amountCents: -1000,
+        categoryId: null,
+        isTransfer: false,
+        transferPeerId: null,
+        createdAt: now,
+        updatedAt: now,
+      }),
+    ).toThrow(WorkspaceOwnershipError);
+
+    // Valid transaction for A, then attempt cross-Member update & split
+    const txA = wsA.insert(transactions, {
+      id: 'good-tx-a',
+      accountId: accA.id,
+      date: '2026-03-10',
+      payee: 'Store',
+      notes: null,
+      amountCents: -1000,
+      categoryId: null,
+      isTransfer: false,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    expect(() => wsA.updateById(transactions, txA.id, { categoryId: catB.id })).toThrow(
+      WorkspaceOwnershipError,
+    );
+    expect(() =>
+      wsA.updateWhere(transactions, eq(transactions.id, txA.id), { accountId: accB.id }),
+    ).toThrow(WorkspaceOwnershipError);
+    expect(() =>
+      wsA.replaceSplitsForTransaction(txA.id, [{ categoryId: catB.id, amountCents: -1000 }]),
+    ).toThrow(WorkspaceOwnershipError);
   });
 });

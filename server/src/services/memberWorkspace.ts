@@ -49,6 +49,16 @@ export interface SplitInsertInput {
   memo?: string | null;
 }
 
+export class WorkspaceOwnershipError extends Error {
+  constructor(
+    public readonly field: string,
+    public readonly referenceId: string,
+  ) {
+    super(`Referenced ${field} (${referenceId}) does not belong to this Member workspace`);
+    this.name = 'WorkspaceOwnershipError';
+  }
+}
+
 export interface MemberWorkspace {
   findAll<T extends MemberScopedTable>(table: T, options?: FindAllOptions): T['$inferSelect'][];
   findById<T extends MemberEntityTable>(table: T, id: string): T['$inferSelect'] | undefined;
@@ -97,24 +107,60 @@ export interface MemberWorkspace {
   loadUncategorizedTotalsByMonth(startMonth: string, endMonth: string): UncategorizedMonthTotals[];
 }
 
+const FK_FIELD_TABLES: Record<string, MemberEntityTable> = {
+  accountId: accounts,
+  categoryId: categories,
+  groupId: categoryGroups,
+  assignCategoryId: categories,
+  recurringItemId: recurringItems,
+  transferPeerId: transactions,
+};
+
 export function createMemberWorkspace(db: DbHandle, memberId: string): MemberWorkspace {
   function scopedWhere(table: MemberScopedTable, extra?: SQL): SQL {
     return extra ? and(eq(table.memberId, memberId), extra)! : eq(table.memberId, memberId);
   }
 
-  function mapAccountBalanceRow(r: {
-    id: string;
-    name: string;
-    type: AccountWithBalance['type'];
-    openingBalanceCents: number;
-    openingBalanceDate: string;
-    isArchived: boolean;
-    createdAt: string;
-    txSum: number;
-    lastTransactionDate: string | null;
-    transactionCount: number;
-  }): AccountWithBalance {
-    return {
+  function assertOwnedReferences(values: Record<string, unknown>): void {
+    for (const [field, refTable] of Object.entries(FK_FIELD_TABLES)) {
+      const refId = values[field];
+      if (typeof refId === 'string' && refId.length > 0) {
+        const owned = db
+          .select({ id: refTable.id })
+          .from(refTable)
+          .where(and(eq(refTable.id, refId), eq(refTable.memberId, memberId)))
+          .get();
+        if (!owned) {
+          throw new WorkspaceOwnershipError(field, refId);
+        }
+      }
+    }
+  }
+
+  function queryAccountsWithBalances(extraWhere?: SQL): AccountWithBalance[] {
+    const rows = db
+      .select({
+        id: accounts.id,
+        name: accounts.name,
+        type: accounts.type,
+        openingBalanceCents: accounts.openingBalanceCents,
+        openingBalanceDate: accounts.openingBalanceDate,
+        isArchived: accounts.isArchived,
+        createdAt: accounts.createdAt,
+        txSum: sql<number>`COALESCE(SUM(${transactions.amountCents}), 0)`,
+        lastTransactionDate: sql<string | null>`MAX(${transactions.date})`,
+        transactionCount: sql<number>`COUNT(${transactions.id})`,
+      })
+      .from(accounts)
+      .leftJoin(
+        transactions,
+        and(eq(transactions.accountId, accounts.id), eq(transactions.memberId, memberId)),
+      )
+      .where(scopedWhere(accounts, extraWhere))
+      .groupBy(accounts.id)
+      .all();
+
+    return rows.map((r) => ({
       id: r.id,
       name: r.name,
       type: r.type,
@@ -125,7 +171,7 @@ export function createMemberWorkspace(db: DbHandle, memberId: string): MemberWor
       balanceCents: r.openingBalanceCents + Number(r.txSum ?? 0),
       lastTransactionDate: r.lastTransactionDate ?? null,
       transactionCount: Number(r.transactionCount ?? 0),
-    };
+    }));
   }
 
   const workspace: MemberWorkspace = {
@@ -176,6 +222,7 @@ export function createMemberWorkspace(db: DbHandle, memberId: string): MemberWor
       table: T,
       values: Omit<T['$inferInsert'], 'memberId'>,
     ): T['$inferSelect'] {
+      assertOwnedReferences(values as Record<string, unknown>);
       const row = db
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         .insert(table as any)
@@ -190,6 +237,7 @@ export function createMemberWorkspace(db: DbHandle, memberId: string): MemberWor
       id: string,
       values: Partial<Omit<T['$inferInsert'], 'id' | 'memberId'>>,
     ): T['$inferSelect'] | undefined {
+      assertOwnedReferences(values as Record<string, unknown>);
       const row = db
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         .update(table as any)
@@ -205,6 +253,7 @@ export function createMemberWorkspace(db: DbHandle, memberId: string): MemberWor
       where: SQL | undefined,
       values: Partial<Omit<T['$inferInsert'], 'memberId'>>,
     ): void {
+      assertOwnedReferences(values as Record<string, unknown>);
       db
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         .update(table as any)
@@ -277,59 +326,12 @@ export function createMemberWorkspace(db: DbHandle, memberId: string): MemberWor
     },
 
     getAccountWithBalance(id: string): AccountWithBalance | null {
-      const row = db
-        .select({
-          id: accounts.id,
-          name: accounts.name,
-          type: accounts.type,
-          openingBalanceCents: accounts.openingBalanceCents,
-          openingBalanceDate: accounts.openingBalanceDate,
-          isArchived: accounts.isArchived,
-          createdAt: accounts.createdAt,
-          txSum: sql<number>`COALESCE(SUM(${transactions.amountCents}), 0)`,
-          lastTransactionDate: sql<string | null>`MAX(${transactions.date})`,
-          transactionCount: sql<number>`COUNT(${transactions.id})`,
-        })
-        .from(accounts)
-        .leftJoin(
-          transactions,
-          and(eq(transactions.accountId, accounts.id), eq(transactions.memberId, memberId)),
-        )
-        .where(and(eq(accounts.id, id), eq(accounts.memberId, memberId)))
-        .groupBy(accounts.id)
-        .get();
-
-      return row ? mapAccountBalanceRow(row) : null;
+      return queryAccountsWithBalances(eq(accounts.id, id))[0] ?? null;
     },
 
     listAccountsWithBalances(includeArchived: boolean): AccountWithBalance[] {
-      const whereClause = includeArchived
-        ? eq(accounts.memberId, memberId)
-        : and(eq(accounts.memberId, memberId), eq(accounts.isArchived, false));
-
-      const rows = db
-        .select({
-          id: accounts.id,
-          name: accounts.name,
-          type: accounts.type,
-          openingBalanceCents: accounts.openingBalanceCents,
-          openingBalanceDate: accounts.openingBalanceDate,
-          isArchived: accounts.isArchived,
-          createdAt: accounts.createdAt,
-          txSum: sql<number>`COALESCE(SUM(${transactions.amountCents}), 0)`,
-          lastTransactionDate: sql<string | null>`MAX(${transactions.date})`,
-          transactionCount: sql<number>`COUNT(${transactions.id})`,
-        })
-        .from(accounts)
-        .leftJoin(
-          transactions,
-          and(eq(transactions.accountId, accounts.id), eq(transactions.memberId, memberId)),
-        )
-        .where(whereClause)
-        .groupBy(accounts.id)
-        .all();
-
-      return rows.map(mapAccountBalanceRow).sort((a, b) => a.name.localeCompare(b.name));
+      const extraWhere = includeArchived ? undefined : eq(accounts.isArchived, false);
+      return queryAccountsWithBalances(extraWhere).sort((a, b) => a.name.localeCompare(b.name));
     },
 
     listSplitsForTransactions(txIds: string[]) {
@@ -358,6 +360,10 @@ export function createMemberWorkspace(db: DbHandle, memberId: string): MemberWor
         .where(and(eq(transactions.id, txId), eq(transactions.memberId, memberId)))
         .get();
       if (!owned) return;
+
+      for (const s of splits) {
+        assertOwnedReferences({ categoryId: s.categoryId });
+      }
 
       db.delete(transactionSplits).where(eq(transactionSplits.transactionId, txId)).run();
       for (const s of splits) {
