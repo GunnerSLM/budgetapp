@@ -6,9 +6,11 @@ const { db, sqlite } = createDatabase();
 
 const app = createApp(db);
 const port = Number(process.env.PORT ?? 3001);
+const hostname = process.env.HOST || undefined;
 
-const server = serve({ fetch: app.fetch, port }, (info) => {
-  console.log(`BudgetApp API listening on http://localhost:${info.port}`);
+const server = serve({ fetch: app.fetch, port, hostname }, (info) => {
+  const displayHost = hostname ?? 'localhost';
+  console.log(`BudgetApp API listening on http://${displayHost}:${info.port}`);
 });
 
 function shutdown() {

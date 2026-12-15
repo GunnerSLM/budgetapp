@@ -332,4 +332,25 @@ describe('Reverse-proxy authentication & Member provisioning', () => {
     expect(listAfterDelete).toHaveLength(1);
     expect(listAfterDelete[0].id).toBe(owner.id);
   });
+
+  it('returns 503 from /api/health when the SQLite database is unavailable', async () => {
+    const isolated = createDatabase(':memory:');
+    const app = createApp(isolated.db, {
+      clientDistDir: null,
+      authConfig: {
+        trustProxy: true,
+        nodeEnv: 'production',
+      },
+    });
+
+    const healthy = await app.request('/api/health');
+    expect(healthy.status).toBe(200);
+    expect(await healthy.json()).toEqual({ ok: true });
+
+    isolated.sqlite.close();
+
+    const unhealthy = await app.request('/api/health');
+    expect(unhealthy.status).toBe(503);
+    expect(await unhealthy.json()).toEqual({ ok: false, error: 'Database unavailable' });
+  });
 });

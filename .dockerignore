@@ -1,0 +1,44 @@
+# Version control
+.git
+.gitignore
+
+# Dependencies
+node_modules
+**/node_modules
+
+# Local database & runtime data
+data
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Build outputs & caches
+shared/dist
+server/dist
+client/dist
+**/.vite
+**/*.tsbuildinfo
+.turbo
+.cache
+coverage
+
+# Environment files & logs
+.env
+.env.*
+!.env.example
+*.log
+npm-debug.log*
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode
+.idea
+
+# Documentation & container files not needed inside the build context
+docs
+*.md
+Dockerfile
+docker-compose.yml
+.dockerignore

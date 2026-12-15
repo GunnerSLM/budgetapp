@@ -62,7 +62,14 @@ export function createApp(db: AppDatabase, options: CreateAppOptions = {}) {
     return c.json({ error: 'Internal server error' }, 500);
   });
 
-  app.get('/api/health', (c) => c.json({ ok: true }));
+  app.get('/api/health', (c) => {
+    try {
+      db.$client.prepare('SELECT 1').get();
+      return c.json({ ok: true });
+    } catch {
+      return c.json({ ok: false, error: 'Database unavailable' }, 503);
+    }
+  });
 
   app.route('/api', createMembersRoutes(db));
   app.route('/api/admin', createAdminRoutes(db));

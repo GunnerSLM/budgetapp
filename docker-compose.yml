@@ -1,0 +1,26 @@
+services:
+  budgetapp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: budgetapp:latest
+    container_name: budgetapp
+    restart: unless-stopped
+    ports:
+      # Bind to localhost by default so BudgetApp is only reachable through your reverse proxy.
+      # Override BIND_HOST=0.0.0.0 only on a trusted private network (e.g. Docker bridge or Tailscale).
+      - "${BIND_HOST:-127.0.0.1}:${PORT:-3001}:3001"
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      DATABASE_PATH: /data/budget.db
+      TRUST_PROXY: "${TRUST_PROXY:-true}"
+      AUTH_HEADER_USER: "${AUTH_HEADER_USER:-Remote-User}"
+      AUTH_HEADER_EMAIL: "${AUTH_HEADER_EMAIL:-Remote-Email}"
+      AUTH_HEADER_NAME: "${AUTH_HEADER_NAME:-Remote-Name}"
+      CORS_ORIGIN: "${CORS_ORIGIN:-}"
+    volumes:
+      - budgetapp_data:/data
+
+volumes:
+  budgetapp_data:
