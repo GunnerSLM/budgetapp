@@ -20,6 +20,7 @@ export function uncategorizedTransactionCondition(): SQL {
  */
 export function loadCategoryMonthNetAmounts(
   db: AppDatabase,
+  memberId: string,
   startMonth: string,
   endMonth: string,
 ): Map<string, number> {
@@ -37,6 +38,7 @@ export function loadCategoryMonthNetAmounts(
     .from(transactions)
     .where(
       and(
+        eq(transactions.memberId, memberId),
         eq(transactions.isTransfer, false),
         isNotNull(transactions.categoryId),
         gte(transactions.date, startDate),
@@ -63,6 +65,7 @@ export function loadCategoryMonthNetAmounts(
     .innerJoin(transactions, eq(transactionSplits.transactionId, transactions.id))
     .where(
       and(
+        eq(transactions.memberId, memberId),
         eq(transactions.isTransfer, false),
         gte(transactions.date, startDate),
         lte(transactions.date, endDate),
@@ -90,6 +93,7 @@ export interface UncategorizedMonthTotals {
  */
 export function loadUncategorizedTotalsByMonth(
   db: AppDatabase,
+  memberId: string,
   startMonth: string,
   endMonth: string,
 ): UncategorizedMonthTotals[] {
@@ -105,6 +109,7 @@ export function loadUncategorizedTotalsByMonth(
     .from(transactions)
     .where(
       and(
+        eq(transactions.memberId, memberId),
         uncategorizedTransactionCondition(),
         gte(transactions.date, startDate),
         lte(transactions.date, endDate),

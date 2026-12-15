@@ -1,10 +1,8 @@
 import { serve } from '@hono/node-server';
 import { createDatabase } from './db/index.js';
-import { seedDatabase } from './db/seed.js';
 import { createApp } from './app.js';
 
 const { db, sqlite } = createDatabase();
-seedDatabase(db);
 
 const app = createApp(db);
 const port = Number(process.env.PORT ?? 3001);

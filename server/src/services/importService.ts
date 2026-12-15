@@ -225,6 +225,7 @@ export function parseOfxTransactions(content: string): {
 
 export function previewImport(
   db: AppDatabase,
+  memberId: string,
   input: ImportPreviewRequest,
 ): ImportPreviewResponse {
   const lowerName = input.fileName.toLowerCase();
@@ -350,7 +351,13 @@ export function previewImport(
         externalId: transactions.externalId,
       })
       .from(transactions)
-      .where(and(eq(transactions.accountId, input.accountId), scopeCondition))
+      .where(
+        and(
+          eq(transactions.memberId, memberId),
+          eq(transactions.accountId, input.accountId),
+          scopeCondition,
+        ),
+      )
       .all();
   }
 
@@ -366,16 +373,17 @@ export function previewImport(
     existingTupleCounts.set(tupleHash, (existingTupleCounts.get(tupleHash) ?? 0) + 1);
   }
 
-  const activeRules = getActiveRulesOrdered(db);
+  const activeRules = getActiveRulesOrdered(db, memberId);
   const activeRecurring = db
     .select()
     .from(recurringItems)
-    .all()
-    .filter((r) => r.isActive);
+    .where(and(eq(recurringItems.memberId, memberId), eq(recurringItems.isActive, true)))
+    .all();
   const catMap = new Map(
     db
       .select({ id: categories.id, name: categories.name })
       .from(categories)
+      .where(eq(categories.memberId, memberId))
       .all()
       .map((c) => [c.id, c.name]),
   );
@@ -488,6 +496,7 @@ export function previewImport(
 
 export function commitImport(
   db: AppDatabase,
+  memberId: string,
   input: ImportCommitRequest,
 ): { importedCount: number } {
   const now = new Date().toISOString();
@@ -505,6 +514,7 @@ export function commitImport(
       tx.insert(transactions)
         .values({
           id: crypto.randomUUID(),
+          memberId,
           accountId: input.accountId,
           date: row.date,
           payee: row.payee,
@@ -526,14 +536,16 @@ export function commitImport(
         const rec = tx
           .select()
           .from(recurringItems)
-          .where(eq(recurringItems.id, row.recurringItemId))
+          .where(
+            and(eq(recurringItems.id, row.recurringItemId), eq(recurringItems.memberId, memberId)),
+          )
           .get();
         if (rec) {
           const windowDays = recurringMatchWindowDays(rec.cadence);
           if (daysBetween(rec.nextDueDate, row.date) <= windowDays) {
             tx.update(recurringItems)
               .set({ nextDueDate: advanceDueDate(rec.nextDueDate, rec.cadence) })
-              .where(eq(recurringItems.id, rec.id))
+              .where(and(eq(recurringItems.id, rec.id), eq(recurringItems.memberId, memberId)))
               .run();
           }
         }

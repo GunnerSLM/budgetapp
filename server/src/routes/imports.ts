@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import { asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import {
   createImportProfileSchema,
   importCommitRequestSchema,
@@ -10,17 +10,25 @@ import {
 import type { AppDatabase } from '../db/index.js';
 import { accounts, categories, importProfiles, recurringItems } from '../db/schema.js';
 import { parseJsonBody } from '../lib/http.js';
+import type { AppEnv } from '../middleware/auth.js';
 import { commitImport, previewImport } from '../services/importService.js';
 
 export function createImportsRoutes(db: AppDatabase) {
-  const app = new Hono();
+  const app = new Hono<AppEnv>();
 
   app.get('/import-profiles', (c) => {
-    const rows = db.select().from(importProfiles).orderBy(asc(importProfiles.name)).all();
+    const memberId = c.get('member').id;
+    const rows = db
+      .select()
+      .from(importProfiles)
+      .where(eq(importProfiles.memberId, memberId))
+      .orderBy(asc(importProfiles.name))
+      .all();
     return c.json(rows);
   });
 
   app.post('/import-profiles', async (c) => {
+    const memberId = c.get('member').id;
     const parsed = await parseJsonBody(c, createImportProfileSchema);
     if (!parsed.ok) return parsed.response;
 
@@ -28,7 +36,7 @@ export function createImportsRoutes(db: AppDatabase) {
       const account = db
         .select({ id: accounts.id })
         .from(accounts)
-        .where(eq(accounts.id, parsed.data.accountId))
+        .where(and(eq(accounts.id, parsed.data.accountId), eq(accounts.memberId, memberId)))
         .get();
       if (!account) return c.json({ error: 'Account not found' }, 404);
     }
@@ -38,6 +46,7 @@ export function createImportsRoutes(db: AppDatabase) {
       .insert(importProfiles)
       .values({
         id,
+        memberId,
         name: parsed.data.name,
         accountId: parsed.data.accountId ?? null,
         dateColumn: parsed.data.dateColumn,
@@ -56,11 +65,18 @@ export function createImportsRoutes(db: AppDatabase) {
   });
 
   app.delete('/import-profiles/:id', (c) => {
+    const memberId = c.get('member').id;
     const id = c.req.param('id');
-    const existing = db.select().from(importProfiles).where(eq(importProfiles.id, id)).get();
+    const existing = db
+      .select()
+      .from(importProfiles)
+      .where(and(eq(importProfiles.id, id), eq(importProfiles.memberId, memberId)))
+      .get();
     if (!existing) return c.json({ error: 'Import profile not found' }, 404);
 
-    db.delete(importProfiles).where(eq(importProfiles.id, id)).run();
+    db.delete(importProfiles)
+      .where(and(eq(importProfiles.id, id), eq(importProfiles.memberId, memberId)))
+      .run();
     return c.json({ deleted: true, id });
   });
 
@@ -70,28 +86,30 @@ export function createImportsRoutes(db: AppDatabase) {
   });
 
   app.post('/imports/preview', importBodyLimit, async (c) => {
+    const memberId = c.get('member').id;
     const parsed = await parseJsonBody(c, importPreviewRequestSchema);
     if (!parsed.ok) return parsed.response;
 
     const account = db
       .select()
       .from(accounts)
-      .where(eq(accounts.id, parsed.data.accountId))
+      .where(and(eq(accounts.id, parsed.data.accountId), eq(accounts.memberId, memberId)))
       .get();
     if (!account) return c.json({ error: 'Account not found' }, 404);
 
-    const preview = previewImport(db, parsed.data);
+    const preview = previewImport(db, memberId, parsed.data);
     return c.json(preview);
   });
 
   app.post('/imports/commit', importBodyLimit, async (c) => {
+    const memberId = c.get('member').id;
     const parsed = await parseJsonBody(c, importCommitRequestSchema);
     if (!parsed.ok) return parsed.response;
 
     const account = db
       .select()
       .from(accounts)
-      .where(eq(accounts.id, parsed.data.accountId))
+      .where(and(eq(accounts.id, parsed.data.accountId), eq(accounts.memberId, memberId)))
       .get();
     if (!account) return c.json({ error: 'Account not found' }, 404);
 
@@ -102,7 +120,7 @@ export function createImportsRoutes(db: AppDatabase) {
       const existingCats = db
         .select({ id: categories.id })
         .from(categories)
-        .where(inArray(categories.id, catIds))
+        .where(and(eq(categories.memberId, memberId), inArray(categories.id, catIds)))
         .all();
       if (existingCats.length !== catIds.length) {
         return c.json({ error: 'One or more referenced categories were not found' }, 400);
@@ -118,14 +136,14 @@ export function createImportsRoutes(db: AppDatabase) {
       const existingRecs = db
         .select({ id: recurringItems.id })
         .from(recurringItems)
-        .where(inArray(recurringItems.id, recIds))
+        .where(and(eq(recurringItems.memberId, memberId), inArray(recurringItems.id, recIds)))
         .all();
       if (existingRecs.length !== recIds.length) {
         return c.json({ error: 'One or more referenced recurring items were not found' }, 400);
       }
     }
 
-    const result = commitImport(db, parsed.data);
+    const result = commitImport(db, memberId, parsed.data);
     return c.json(result, 201);
   });
 

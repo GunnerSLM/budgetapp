@@ -4,29 +4,32 @@ import { updateSettingsSchema } from '@budgetapp/shared';
 import type { AppDatabase } from '../db/index.js';
 import { settings } from '../db/schema.js';
 import { hasPatchValues, parseJsonBody } from '../lib/http.js';
+import type { AppEnv } from '../middleware/auth.js';
 
-function getOrCreateSettings(db: AppDatabase) {
-  const row = db.select().from(settings).where(eq(settings.id, 1)).get();
+function getOrCreateSettings(db: AppDatabase, memberId: string) {
+  const row = db.select().from(settings).where(eq(settings.memberId, memberId)).get();
   if (row) return row;
   return db
     .insert(settings)
-    .values({ id: 1, currencyCode: 'USD', locale: 'en-US', theme: 'system' })
+    .values({ memberId, currencyCode: 'USD', locale: 'en-US', theme: 'system' })
     .returning()
     .get();
 }
 
 export function createSettingsRoutes(db: AppDatabase) {
-  const app = new Hono();
+  const app = new Hono<AppEnv>();
 
   app.get('/', (c) => {
-    return c.json(getOrCreateSettings(db));
+    const memberId = c.get('member').id;
+    return c.json(getOrCreateSettings(db, memberId));
   });
 
   app.patch('/', async (c) => {
+    const memberId = c.get('member').id;
     const parsed = await parseJsonBody(c, updateSettingsSchema);
     if (!parsed.ok) return parsed.response;
 
-    const current = getOrCreateSettings(db);
+    const current = getOrCreateSettings(db, memberId);
     if (!hasPatchValues(parsed.data)) {
       return c.json(current);
     }
@@ -34,7 +37,7 @@ export function createSettingsRoutes(db: AppDatabase) {
     const updated = db
       .update(settings)
       .set(parsed.data)
-      .where(eq(settings.id, 1))
+      .where(eq(settings.memberId, memberId))
       .returning()
       .get();
 

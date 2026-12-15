@@ -9,8 +9,13 @@ import {
 import type { AppDatabase } from '../db/index.js';
 import { accounts, transactions } from '../db/schema.js';
 import { hasPatchValues, parseJsonBody } from '../lib/http.js';
+import type { AppEnv } from '../middleware/auth.js';
 
-function getAccountWithBalanceById(db: AppDatabase, id: string): AccountWithBalance | null {
+function getAccountWithBalanceById(
+  db: AppDatabase,
+  memberId: string,
+  id: string,
+): AccountWithBalance | null {
   const r = db
     .select({
       id: accounts.id,
@@ -25,8 +30,11 @@ function getAccountWithBalanceById(db: AppDatabase, id: string): AccountWithBala
       transactionCount: sql<number>`COUNT(${transactions.id})`,
     })
     .from(accounts)
-    .leftJoin(transactions, eq(transactions.accountId, accounts.id))
-    .where(eq(accounts.id, id))
+    .leftJoin(
+      transactions,
+      and(eq(transactions.accountId, accounts.id), eq(transactions.memberId, memberId)),
+    )
+    .where(and(eq(accounts.id, id), eq(accounts.memberId, memberId)))
     .groupBy(accounts.id)
     .get();
 
@@ -46,7 +54,15 @@ function getAccountWithBalanceById(db: AppDatabase, id: string): AccountWithBala
   };
 }
 
-function getAccountsWithBalances(db: AppDatabase, includeArchived: boolean): AccountWithBalance[] {
+function getAccountsWithBalances(
+  db: AppDatabase,
+  memberId: string,
+  includeArchived: boolean,
+): AccountWithBalance[] {
+  const whereClause = includeArchived
+    ? eq(accounts.memberId, memberId)
+    : and(eq(accounts.memberId, memberId), eq(accounts.isArchived, false));
+
   const rows = db
     .select({
       id: accounts.id,
@@ -61,8 +77,11 @@ function getAccountsWithBalances(db: AppDatabase, includeArchived: boolean): Acc
       transactionCount: sql<number>`COUNT(${transactions.id})`,
     })
     .from(accounts)
-    .leftJoin(transactions, eq(transactions.accountId, accounts.id))
-    .where(includeArchived ? undefined : eq(accounts.isArchived, false))
+    .leftJoin(
+      transactions,
+      and(eq(transactions.accountId, accounts.id), eq(transactions.memberId, memberId)),
+    )
+    .where(whereClause)
     .groupBy(accounts.id)
     .all();
 
@@ -83,14 +102,16 @@ function getAccountsWithBalances(db: AppDatabase, includeArchived: boolean): Acc
 }
 
 export function createAccountsRoutes(db: AppDatabase) {
-  const app = new Hono();
+  const app = new Hono<AppEnv>();
 
   app.get('/', (c) => {
+    const memberId = c.get('member').id;
     const includeArchived = c.req.query('includeArchived') === 'true';
-    return c.json(getAccountsWithBalances(db, includeArchived));
+    return c.json(getAccountsWithBalances(db, memberId, includeArchived));
   });
 
   app.post('/', async (c) => {
+    const memberId = c.get('member').id;
     const parsed = await parseJsonBody(c, createAccountSchema);
     if (!parsed.ok) return parsed.response;
 
@@ -100,6 +121,7 @@ export function createAccountsRoutes(db: AppDatabase) {
     db.insert(accounts)
       .values({
         id,
+        memberId,
         name: parsed.data.name,
         type: parsed.data.type,
         openingBalanceCents: parsed.data.openingBalanceCents,
@@ -109,13 +131,18 @@ export function createAccountsRoutes(db: AppDatabase) {
       })
       .run();
 
-    const created = getAccountWithBalanceById(db, id);
+    const created = getAccountWithBalanceById(db, memberId, id);
     return c.json(created, 201);
   });
 
   app.patch('/:id', async (c) => {
+    const memberId = c.get('member').id;
     const id = c.req.param('id');
-    const existing = db.select().from(accounts).where(eq(accounts.id, id)).get();
+    const existing = db
+      .select()
+      .from(accounts)
+      .where(and(eq(accounts.id, id), eq(accounts.memberId, memberId)))
+      .get();
     if (!existing) {
       return c.json({ error: 'Account not found' }, 404);
     }
@@ -124,16 +151,24 @@ export function createAccountsRoutes(db: AppDatabase) {
     if (!parsed.ok) return parsed.response;
 
     if (hasPatchValues(parsed.data)) {
-      db.update(accounts).set(parsed.data).where(eq(accounts.id, id)).run();
+      db.update(accounts)
+        .set(parsed.data)
+        .where(and(eq(accounts.id, id), eq(accounts.memberId, memberId)))
+        .run();
     }
 
-    const updated = getAccountWithBalanceById(db, id);
+    const updated = getAccountWithBalanceById(db, memberId, id);
     return c.json(updated);
   });
 
   app.delete('/:id', (c) => {
+    const memberId = c.get('member').id;
     const id = c.req.param('id');
-    const existing = db.select().from(accounts).where(eq(accounts.id, id)).get();
+    const existing = db
+      .select()
+      .from(accounts)
+      .where(and(eq(accounts.id, id), eq(accounts.memberId, memberId)))
+      .get();
     if (!existing) {
       return c.json({ error: 'Account not found' }, 404);
     }
@@ -146,6 +181,7 @@ export function createAccountsRoutes(db: AppDatabase) {
         .from(transactions)
         .where(
           and(
+            eq(transactions.memberId, memberId),
             eq(transactions.accountId, id),
             eq(transactions.isTransfer, true),
             isNotNull(transactions.transferPeerId),
@@ -158,11 +194,13 @@ export function createAccountsRoutes(db: AppDatabase) {
       if (transferPeers.length > 0) {
         tx.update(transactions)
           .set({ isTransfer: false, transferPeerId: null })
-          .where(inArray(transactions.id, transferPeers))
+          .where(and(eq(transactions.memberId, memberId), inArray(transactions.id, transferPeers)))
           .run();
       }
 
-      tx.delete(accounts).where(eq(accounts.id, id)).run();
+      tx.delete(accounts)
+        .where(and(eq(accounts.id, id), eq(accounts.memberId, memberId)))
+        .run();
     });
 
     return c.json({ deleted: true, id });

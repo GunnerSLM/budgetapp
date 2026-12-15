@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { validateSafeRegex } from '@budgetapp/shared';
 import type { AppDatabase } from '../db/index.js';
 import { categorizationRules, transactions } from '../db/schema.js';
@@ -86,24 +86,29 @@ export function applyRulesToCandidate(
   return { payee, categoryId, matchedRuleId };
 }
 
-export function getActiveRulesOrdered(db: AppDatabase): CompiledRule[] {
+export function getActiveRulesOrdered(db: AppDatabase, memberId: string): CompiledRule[] {
   const rows = db
     .select()
     .from(categorizationRules)
-    .where(eq(categorizationRules.isActive, true))
+    .where(
+      and(eq(categorizationRules.memberId, memberId), eq(categorizationRules.isActive, true)),
+    )
     .orderBy(asc(categorizationRules.priority), asc(categorizationRules.pattern))
     .all();
   return compileRules(rows);
 }
 
-export function applyRulesToUncategorizedTransactions(db: AppDatabase): { updatedCount: number } {
-  const activeRules = getActiveRulesOrdered(db);
+export function applyRulesToUncategorizedTransactions(
+  db: AppDatabase,
+  memberId: string,
+): { updatedCount: number } {
+  const activeRules = getActiveRulesOrdered(db, memberId);
   if (activeRules.length === 0) return { updatedCount: 0 };
 
   const candidates = db
     .select()
     .from(transactions)
-    .where(uncategorizedTransactionCondition())
+    .where(and(eq(transactions.memberId, memberId), uncategorizedTransactionCondition()))
     .all();
 
   const now = new Date().toISOString();
@@ -123,7 +128,7 @@ export function applyRulesToUncategorizedTransactions(db: AppDatabase): { update
             payee: matched.payee,
             updatedAt: now,
           })
-          .where(eq(transactions.id, row.id))
+          .where(and(eq(transactions.id, row.id), eq(transactions.memberId, memberId)))
           .run();
         updatedCount++;
       }

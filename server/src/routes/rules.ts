@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { Hono } from 'hono';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import {
   createRuleSchema,
   updateRuleSchema,
@@ -10,16 +10,19 @@ import {
 import type { AppDatabase } from '../db/index.js';
 import { categories, categorizationRules } from '../db/schema.js';
 import { hasPatchValues, parseJsonBody } from '../lib/http.js';
+import type { AppEnv } from '../middleware/auth.js';
 import { applyRulesToUncategorizedTransactions } from '../services/ruleEngine.js';
 
 function hydrateRules(
   db: AppDatabase,
+  memberId: string,
   rows: (typeof categorizationRules.$inferSelect)[],
 ): CategorizationRuleDetail[] {
   const catMap = new Map(
     db
       .select({ id: categories.id, name: categories.name })
       .from(categories)
+      .where(eq(categories.memberId, memberId))
       .all()
       .map((c) => [c.id, c.name]),
   );
@@ -38,18 +41,21 @@ function hydrateRules(
 }
 
 export function createRulesRoutes(db: AppDatabase) {
-  const app = new Hono();
+  const app = new Hono<AppEnv>();
 
   app.get('/', (c) => {
+    const memberId = c.get('member').id;
     const rows = db
       .select()
       .from(categorizationRules)
+      .where(eq(categorizationRules.memberId, memberId))
       .orderBy(asc(categorizationRules.priority), asc(categorizationRules.pattern))
       .all();
-    return c.json(hydrateRules(db, rows));
+    return c.json(hydrateRules(db, memberId, rows));
   });
 
   app.post('/', async (c) => {
+    const memberId = c.get('member').id;
     const parsed = await parseJsonBody(c, createRuleSchema);
     if (!parsed.ok) return parsed.response;
 
@@ -57,7 +63,9 @@ export function createRulesRoutes(db: AppDatabase) {
       const cat = db
         .select({ id: categories.id })
         .from(categories)
-        .where(eq(categories.id, parsed.data.assignCategoryId))
+        .where(
+          and(eq(categories.id, parsed.data.assignCategoryId), eq(categories.memberId, memberId)),
+        )
         .get();
       if (!cat) return c.json({ error: 'Assigned category not found' }, 404);
     }
@@ -67,6 +75,7 @@ export function createRulesRoutes(db: AppDatabase) {
       .insert(categorizationRules)
       .values({
         id,
+        memberId,
         matchField: parsed.data.matchField,
         matchType: parsed.data.matchType,
         pattern: parsed.data.pattern,
@@ -78,15 +87,16 @@ export function createRulesRoutes(db: AppDatabase) {
       .returning()
       .get();
 
-    return c.json(hydrateRules(db, [inserted])[0], 201);
+    return c.json(hydrateRules(db, memberId, [inserted])[0], 201);
   });
 
   app.patch('/:id', async (c) => {
+    const memberId = c.get('member').id;
     const id = c.req.param('id');
     const existing = db
       .select()
       .from(categorizationRules)
-      .where(eq(categorizationRules.id, id))
+      .where(and(eq(categorizationRules.id, id), eq(categorizationRules.memberId, memberId)))
       .get();
     if (!existing) return c.json({ error: 'Rule not found' }, 404);
 
@@ -94,14 +104,16 @@ export function createRulesRoutes(db: AppDatabase) {
     if (!parsed.ok) return parsed.response;
 
     if (!hasPatchValues(parsed.data)) {
-      return c.json(hydrateRules(db, [existing])[0]);
+      return c.json(hydrateRules(db, memberId, [existing])[0]);
     }
 
     if (parsed.data.assignCategoryId) {
       const cat = db
         .select({ id: categories.id })
         .from(categories)
-        .where(eq(categories.id, parsed.data.assignCategoryId))
+        .where(
+          and(eq(categories.id, parsed.data.assignCategoryId), eq(categories.memberId, memberId)),
+        )
         .get();
       if (!cat) return c.json({ error: 'Assigned category not found' }, 404);
     }
@@ -124,28 +136,32 @@ export function createRulesRoutes(db: AppDatabase) {
             ? parsed.data.renamePayee || null
             : existing.renamePayee,
       })
-      .where(eq(categorizationRules.id, id))
+      .where(and(eq(categorizationRules.id, id), eq(categorizationRules.memberId, memberId)))
       .returning()
       .get();
 
-    return c.json(hydrateRules(db, [updated])[0]);
+    return c.json(hydrateRules(db, memberId, [updated])[0]);
   });
 
   app.delete('/:id', (c) => {
+    const memberId = c.get('member').id;
     const id = c.req.param('id');
     const existing = db
       .select()
       .from(categorizationRules)
-      .where(eq(categorizationRules.id, id))
+      .where(and(eq(categorizationRules.id, id), eq(categorizationRules.memberId, memberId)))
       .get();
     if (!existing) return c.json({ error: 'Rule not found' }, 404);
 
-    db.delete(categorizationRules).where(eq(categorizationRules.id, id)).run();
+    db.delete(categorizationRules)
+      .where(and(eq(categorizationRules.id, id), eq(categorizationRules.memberId, memberId)))
+      .run();
     return c.json({ deleted: true, id });
   });
 
   app.post('/apply', (c) => {
-    const result = applyRulesToUncategorizedTransactions(db);
+    const memberId = c.get('member').id;
+    const result = applyRulesToUncategorizedTransactions(db, memberId);
     return c.json(result);
   });
 

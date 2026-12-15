@@ -104,6 +104,7 @@ describe('Comprehensive Coverage — Shared Utils, Services & Route Edge Cases',
       const rules = compileRules([
         {
           id: 'r1',
+          memberId: 'm1',
           matchField: 'payee',
           matchType: 'exact',
           pattern: 'spotify',
@@ -114,6 +115,7 @@ describe('Comprehensive Coverage — Shared Utils, Services & Route Edge Cases',
         },
         {
           id: 'r2',
+          memberId: 'm1',
           matchField: 'payee',
           matchType: 'starts_with',
           pattern: 'amzn',
@@ -124,6 +126,7 @@ describe('Comprehensive Coverage — Shared Utils, Services & Route Edge Cases',
         },
         {
           id: 'r3',
+          memberId: 'm1',
           matchField: 'notes',
           matchType: 'regex',
           pattern: 'invoice\\s+#\\d+',

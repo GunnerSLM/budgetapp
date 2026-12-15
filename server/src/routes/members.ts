@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { eq } from 'drizzle-orm';
 import { updateMemberSchema } from '@budgetapp/shared';
 import type { AppDatabase } from '../db/index.js';
-import { members } from '../db/schema.js';
+import { members, transactions } from '../db/schema.js';
 import { hasPatchValues, parseJsonBody } from '../lib/http.js';
 import { requireOwner, type AppEnv } from '../middleware/auth.js';
 import { findMemberById, listMembers } from '../services/memberService.js';
@@ -68,7 +68,12 @@ export function createMembersRoutes(db: AppDatabase) {
       return c.json({ error: 'Owner cannot remove their own account' }, 400);
     }
 
-    db.delete(members).where(eq(members.id, id)).run();
+    db.transaction((tx) => {
+      // Delete member's transactions first so transaction_splits (ON DELETE CASCADE from transactions,
+      // ON DELETE RESTRICT from categories) are removed before categories cascade-delete.
+      tx.delete(transactions).where(eq(transactions.memberId, id)).run();
+      tx.delete(members).where(eq(members.id, id)).run();
+    });
     return c.json({ deleted: true, id });
   });
 

@@ -1,4 +1,4 @@
-import { and, asc, gte, lte } from 'drizzle-orm';
+import { and, asc, eq, gte, lte } from 'drizzle-orm';
 import {
   addMonths,
   listMonthsInclusive,
@@ -13,16 +13,22 @@ import {
   loadUncategorizedTotalsByMonth,
 } from './transactionQueries.js';
 
-export function computeMonthlyBudget(db: AppDatabase, month: string): MonthlyBudgetResponse {
+export function computeMonthlyBudget(
+  db: AppDatabase,
+  memberId: string,
+  month: string,
+): MonthlyBudgetResponse {
   const groups = db
     .select()
     .from(categoryGroups)
+    .where(eq(categoryGroups.memberId, memberId))
     .orderBy(asc(categoryGroups.sortOrder), asc(categoryGroups.name))
     .all();
 
   const allCategories = db
     .select()
     .from(categories)
+    .where(eq(categories.memberId, memberId))
     .orderBy(asc(categories.sortOrder), asc(categories.name))
     .all();
 
@@ -43,7 +49,13 @@ export function computeMonthlyBudget(db: AppDatabase, month: string): MonthlyBud
   const overrideRows = db
     .select()
     .from(monthlyBudgets)
-    .where(and(gte(monthlyBudgets.month, earliestMonth), lte(monthlyBudgets.month, month)))
+    .where(
+      and(
+        eq(monthlyBudgets.memberId, memberId),
+        gte(monthlyBudgets.month, earliestMonth),
+        lte(monthlyBudgets.month, month),
+      ),
+    )
     .all();
 
   const overrideMap = new Map<string, number>();
@@ -52,10 +64,10 @@ export function computeMonthlyBudget(db: AppDatabase, month: string): MonthlyBud
   }
 
   // Load net transaction amounts per (categoryId, month) in [earliestMonth, month]
-  const netByCatMonth = loadCategoryMonthNetAmounts(db, earliestMonth, month);
+  const netByCatMonth = loadCategoryMonthNetAmounts(db, memberId, earliestMonth, month);
 
   // Aggregate uncategorized non-transfer, non-split transactions for target month in SQL
-  const uncatTotals = loadUncategorizedTotalsByMonth(db, month, month)[0];
+  const uncatTotals = loadUncategorizedTotalsByMonth(db, memberId, month, month)[0];
   const uncategorizedExpenseCents = uncatTotals?.expenseCents ?? 0;
   const uncategorizedIncomeCents = uncatTotals?.incomeCents ?? 0;
 

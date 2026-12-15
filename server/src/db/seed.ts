@@ -1,10 +1,10 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { count } from 'drizzle-orm';
+import { count, eq } from 'drizzle-orm';
 import { currentYearMonth } from '@budgetapp/shared';
 import { createDatabase, type AppDatabase } from './index.js';
-import { settings, categoryGroups, categories } from './schema.js';
+import { settings, categoryGroups, categories, members } from './schema.js';
 
 interface SeedCategory {
   name: string;
@@ -95,24 +95,7 @@ const DEFAULT_GROUPS: SeedGroup[] = [
 
 export type SeedableDatabase = Pick<AppDatabase, 'select' | 'insert'>;
 
-export function seedDatabase(db: SeedableDatabase): void {
-  // Ensure singleton settings row exists
-  const existingSettings = db.select().from(settings).all();
-  if (existingSettings.length === 0) {
-    db.insert(settings)
-      .values({
-        id: 1,
-        currencyCode: 'USD',
-        locale: 'en-US',
-        theme: 'system',
-      })
-      .run();
-  }
-
-  // Only seed default categories if no category groups exist yet
-  const [{ value: groupCount }] = db.select({ value: count() }).from(categoryGroups).all();
-  if (groupCount > 0) return;
-
+function seedStarterCategories(db: SeedableDatabase, memberId: string | null): void {
   const startMonth = currentYearMonth();
 
   DEFAULT_GROUPS.forEach((group, groupIdx) => {
@@ -120,6 +103,7 @@ export function seedDatabase(db: SeedableDatabase): void {
     db.insert(categoryGroups)
       .values({
         id: groupId,
+        memberId,
         name: group.name,
         kind: group.kind,
         sortOrder: groupIdx,
@@ -130,6 +114,7 @@ export function seedDatabase(db: SeedableDatabase): void {
       db.insert(categories)
         .values({
           id: crypto.randomUUID(),
+          memberId,
           groupId,
           name: cat.name,
           icon: null,
@@ -145,10 +130,71 @@ export function seedDatabase(db: SeedableDatabase): void {
   });
 }
 
-export function seedMemberDefaults(db: SeedableDatabase, _memberId: string): void {
-  // Currently delegates to idempotent household defaults; Issue #3 will scope
-  // seeded settings and starter categories per member_id.
-  seedDatabase(db);
+/**
+ * Seeds default settings and starter category groups/categories for a specific Member.
+ * Idempotent: skips settings if the Member already has a settings row, and skips
+ * starter categories if the Member already has any category groups.
+ */
+export function seedMemberDefaults(db: SeedableDatabase, memberId: string): void {
+  const existingSettings = db
+    .select({ id: settings.id })
+    .from(settings)
+    .where(eq(settings.memberId, memberId))
+    .get();
+
+  if (!existingSettings) {
+    db.insert(settings)
+      .values({
+        memberId,
+        currencyCode: 'USD',
+        locale: 'en-US',
+        theme: 'system',
+      })
+      .run();
+  }
+
+  const [{ value: groupCount }] = db
+    .select({ value: count() })
+    .from(categoryGroups)
+    .where(eq(categoryGroups.memberId, memberId))
+    .all();
+
+  if (groupCount === 0) {
+    seedStarterCategories(db, memberId);
+  }
+}
+
+/**
+ * Legacy/CLI seed helper: if no Members exist yet and the database is empty,
+ * seeds unassigned starter defaults (claimed by the first-run Owner on provisioning).
+ * If Members already exist, ensures every Member has default settings & starter categories.
+ */
+export function seedDatabase(db: SeedableDatabase): void {
+  const existingMembers = db.select({ id: members.id }).from(members).all();
+  if (existingMembers.length > 0) {
+    for (const m of existingMembers) {
+      seedMemberDefaults(db, m.id);
+    }
+    return;
+  }
+
+  const existingSettings = db.select({ id: settings.id }).from(settings).all();
+  if (existingSettings.length === 0) {
+    db.insert(settings)
+      .values({
+        id: 1,
+        memberId: null,
+        currencyCode: 'USD',
+        locale: 'en-US',
+        theme: 'system',
+      })
+      .run();
+  }
+
+  const [{ value: groupCount }] = db.select({ value: count() }).from(categoryGroups).all();
+  if (groupCount === 0) {
+    seedStarterCategories(db, null);
+  }
 }
 
 // Allow running directly via `npm run db:seed`

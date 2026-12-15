@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import {
   addMonths,
   listMonthsInclusive,
@@ -25,23 +26,32 @@ const FALLBACK_COLORS = [
 
 export function computeTrends(
   db: AppDatabase,
+  memberId: string,
   months: 6 | 12,
   endMonth: string,
 ): TrendsResponse {
   const startMonth = addMonths(endMonth, -(months - 1));
   const monthList = listMonthsInclusive(startMonth, endMonth);
 
-  const groups = db.select().from(categoryGroups).all();
-  const allCategories = db.select().from(categories).all();
+  const groups = db
+    .select()
+    .from(categoryGroups)
+    .where(eq(categoryGroups.memberId, memberId))
+    .all();
+  const allCategories = db
+    .select()
+    .from(categories)
+    .where(eq(categories.memberId, memberId))
+    .all();
 
   const groupById = new Map(groups.map((g) => [g.id, g]));
   const categoryById = new Map(allCategories.map((c) => [c.id, c]));
 
   // Net transaction amounts per (categoryId, YYYY-MM)
-  const netByCatMonth = loadCategoryMonthNetAmounts(db, startMonth, endMonth);
+  const netByCatMonth = loadCategoryMonthNetAmounts(db, memberId, startMonth, endMonth);
 
   // Uncategorized non-transfer, non-split transactions aggregated per month in SQL
-  const uncatByMonth = loadUncategorizedTotalsByMonth(db, startMonth, endMonth);
+  const uncatByMonth = loadUncategorizedTotalsByMonth(db, memberId, startMonth, endMonth);
 
   const incomeByMonth = new Map<string, number>();
   const spentByMonth = new Map<string, number>();

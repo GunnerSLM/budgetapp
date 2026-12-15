@@ -1,4 +1,4 @@
-import { asc } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import type { RecurringCadence, RecurringItemDetail } from '@budgetapp/shared';
 import type { AppDatabase } from '../db/index.js';
 import { accounts, categories, recurringItems } from '../db/schema.js';
@@ -87,12 +87,13 @@ export function findMatchingRecurringItem(
 
 export function hydrateRecurringItems(
   db: AppDatabase,
+  memberId: string,
   rows: RecurringRecord[],
 ): RecurringItemDetail[] {
   if (rows.length === 0) return [];
-  const allAccounts = db.select().from(accounts).all();
+  const allAccounts = db.select().from(accounts).where(eq(accounts.memberId, memberId)).all();
   const accountMap = new Map(allAccounts.map((a) => [a.id, a.name]));
-  const allCats = db.select().from(categories).all();
+  const allCats = db.select().from(categories).where(eq(categories.memberId, memberId)).all();
   const catMap = new Map(allCats.map((c) => [c.id, c.name]));
 
   return rows.map((r) => ({
@@ -110,16 +111,20 @@ export function hydrateRecurringItems(
   }));
 }
 
-export function listUpcomingRecurring(db: AppDatabase, month: string): RecurringItemDetail[] {
+export function listUpcomingRecurring(
+  db: AppDatabase,
+  memberId: string,
+  month: string,
+): RecurringItemDetail[] {
   const allActive = db
     .select()
     .from(recurringItems)
+    .where(and(eq(recurringItems.memberId, memberId), eq(recurringItems.isActive, true)))
     .orderBy(asc(recurringItems.nextDueDate), asc(recurringItems.name))
-    .all()
-    .filter((r) => r.isActive);
+    .all();
 
   // Include active items due on or before the end of the selected month (catches overdue + this month's upcoming)
   const monthEnd = `${month}-31`;
   const relevant = allActive.filter((r) => r.nextDueDate <= monthEnd);
-  return hydrateRecurringItems(db, relevant);
+  return hydrateRecurringItems(db, memberId, relevant);
 }
