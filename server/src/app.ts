@@ -73,15 +73,15 @@ export function createApp(db: AppDatabase, options: CreateAppOptions = {}) {
 
   app.route('/api', createMembersRoutes(db));
   app.route('/api/admin', createAdminRoutes(db));
-  app.route('/api/settings', createSettingsRoutes(db));
-  app.route('/api/accounts', createAccountsRoutes(db));
-  app.route('/api', createCategoriesRoutes(db));
-  app.route('/api/transactions', createTransactionsRoutes(db));
-  app.route('/api/budgets', createBudgetsRoutes(db));
-  app.route('/api/reports', createReportsRoutes(db));
-  app.route('/api/rules', createRulesRoutes(db));
-  app.route('/api/recurring', createRecurringRoutes(db));
-  app.route('/api', createImportsRoutes(db));
+  app.route('/api/settings', createSettingsRoutes());
+  app.route('/api/accounts', createAccountsRoutes());
+  app.route('/api', createCategoriesRoutes());
+  app.route('/api/transactions', createTransactionsRoutes());
+  app.route('/api/budgets', createBudgetsRoutes());
+  app.route('/api/reports', createReportsRoutes());
+  app.route('/api/rules', createRulesRoutes());
+  app.route('/api/recurring', createRecurringRoutes());
+  app.route('/api', createImportsRoutes());
 
   const clientDistDir =
     options.clientDistDir === undefined

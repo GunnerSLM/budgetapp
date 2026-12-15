@@ -1,0 +1,252 @@
+import crypto from 'node:crypto';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import type Database from 'better-sqlite3';
+import { createDatabase, type AppDatabase } from '../db/index.js';
+import { accounts, categories, categoryGroups, members, transactions } from '../db/schema.js';
+import { createMemberWorkspace } from '../services/memberWorkspace.js';
+
+function insertMember(db: AppDatabase, id: string, role: 'owner' | 'member') {
+  db.insert(members)
+    .values({
+      id,
+      externalIdentity: `ext-${id}`,
+      email: `${id}@example.com`,
+      displayName: id,
+      role,
+      isActive: true,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    })
+    .run();
+}
+
+describe('MemberWorkspace seam', () => {
+  let sqlite: Database.Database;
+  let db: AppDatabase;
+
+  beforeEach(() => {
+    const conn = createDatabase(':memory:');
+    sqlite = conn.sqlite;
+    db = conn.db;
+    insertMember(db, 'member-a', 'owner');
+    insertMember(db, 'member-b', 'member');
+  });
+
+  afterEach(() => {
+    sqlite.close();
+  });
+
+  it('isolates scoped CRUD reads, writes, counts, and ownership checks per Member', () => {
+    const wsA = createMemberWorkspace(db, 'member-a');
+    const wsB = createMemberWorkspace(db, 'member-b');
+
+    const accA = wsA.insert(accounts, {
+      id: crypto.randomUUID(),
+      name: 'A Checking',
+      type: 'checking',
+      openingBalanceCents: 10000,
+      openingBalanceDate: '2026-01-01',
+      isArchived: false,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+    const accB = wsB.insert(accounts, {
+      id: crypto.randomUUID(),
+      name: 'B Checking',
+      type: 'checking',
+      openingBalanceCents: 20000,
+      openingBalanceDate: '2026-01-01',
+      isArchived: false,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+
+    expect(wsA.findAll(accounts).map((a) => a.id)).toEqual([accA.id]);
+    expect(wsB.findAll(accounts).map((a) => a.id)).toEqual([accB.id]);
+    expect(wsA.count(accounts)).toBe(1);
+    expect(wsA.findById(accounts, accA.id)?.name).toBe('A Checking');
+    expect(wsA.findById(accounts, accB.id)).toBeUndefined();
+    expect(wsA.findFirst(accounts, eq(accounts.id, accB.id))).toBeUndefined();
+
+    // Ownership checks reject foreign IDs
+    expect(wsA.allExist(accounts, [accA.id, accA.id])).toBe(true);
+    expect(wsA.allExist(accounts, [accA.id, accB.id])).toBe(false);
+    expect(wsA.allExist(accounts, [])).toBe(true);
+
+    // Cross-Member update and delete are no-ops
+    expect(wsA.updateById(accounts, accB.id, { name: 'Hacked' })).toBeUndefined();
+    wsA.updateWhere(accounts, eq(accounts.id, accB.id), { name: 'Hacked' });
+    wsA.deleteById(accounts, accB.id);
+    wsA.deleteWhere(accounts, eq(accounts.id, accB.id));
+    expect(wsB.findById(accounts, accB.id)?.name).toBe('B Checking');
+
+    // Same-Member update and delete succeed
+    expect(wsA.updateById(accounts, accA.id, { name: 'A Primary' })?.name).toBe('A Primary');
+    wsA.deleteById(accounts, accA.id);
+    expect(wsA.count(accounts)).toBe(0);
+    expect(wsB.count(accounts)).toBe(1);
+  });
+
+  it('isolates settings, name maps, account balances, splits, and monthly aggregates per Member', () => {
+    const wsA = createMemberWorkspace(db, 'member-a');
+    const wsB = createMemberWorkspace(db, 'member-b');
+
+    // Settings
+    const settingsA = wsA.getOrCreateSettings();
+    const settingsB = wsB.getOrCreateSettings();
+    expect(settingsA.currencyCode).toBe('USD');
+    wsA.updateSettings({ currencyCode: 'EUR' });
+    expect(wsA.getOrCreateSettings().currencyCode).toBe('EUR');
+    expect(wsB.getOrCreateSettings().currencyCode).toBe('USD');
+    expect(settingsB.id).not.toBe(settingsA.id);
+
+    // Accounts + Categories for both Members
+    const accA = wsA.insert(accounts, {
+      id: 'acc-a',
+      name: 'A Checking',
+      type: 'checking',
+      openingBalanceCents: 100000,
+      openingBalanceDate: '2026-01-01',
+      isArchived: false,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+    const accB = wsB.insert(accounts, {
+      id: 'acc-b',
+      name: 'B Checking',
+      type: 'checking',
+      openingBalanceCents: 50000,
+      openingBalanceDate: '2026-01-01',
+      isArchived: false,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+
+    const grpA = wsA.insert(categoryGroups, { id: 'grp-a', name: 'Living', kind: 'expense', sortOrder: 0 });
+    const grpB = wsB.insert(categoryGroups, { id: 'grp-b', name: 'Living', kind: 'expense', sortOrder: 0 });
+    const catA1 = wsA.insert(categories, {
+      id: 'cat-a1',
+      groupId: grpA.id,
+      name: 'Groceries',
+      defaultMonthlyLimitCents: 50000,
+      rolloverEnabled: false,
+      isArchived: false,
+      sortOrder: 0,
+    });
+    const catA2 = wsA.insert(categories, {
+      id: 'cat-a2',
+      groupId: grpA.id,
+      name: 'Household',
+      defaultMonthlyLimitCents: 20000,
+      rolloverEnabled: false,
+      isArchived: false,
+      sortOrder: 1,
+    });
+    const catB1 = wsB.insert(categories, {
+      id: 'cat-b1',
+      groupId: grpB.id,
+      name: 'B Groceries',
+      defaultMonthlyLimitCents: 50000,
+      rolloverEnabled: false,
+      isArchived: false,
+      sortOrder: 0,
+    });
+
+    // Hydration lookup maps
+    expect(wsA.getAccountNameMap().get(accA.id)).toBe('A Checking');
+    expect(wsA.getAccountNameMap().has(accB.id)).toBe(false);
+    expect(wsA.getCategoryNameMap().get(catA1.id)).toBe('Groceries');
+    expect(wsA.getCategoryNameMap().has(catB1.id)).toBe(false);
+
+    // Transactions: A has a split expense (-10000 = -6000 + -4000) and an uncategorized expense (-2500)
+    // B has a direct expense (-30000)
+    const now = '2026-03-10T00:00:00.000Z';
+    const txA1 = wsA.insert(transactions, {
+      id: 'tx-a1',
+      accountId: accA.id,
+      date: '2026-03-10',
+      payee: 'Superstore',
+      notes: null,
+      amountCents: -10000,
+      categoryId: null,
+      isTransfer: false,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    wsA.replaceSplitsForTransaction(txA1.id, [
+      { categoryId: catA1.id, amountCents: -6000, memo: 'Food' },
+      { categoryId: catA2.id, amountCents: -4000, memo: 'Soap' },
+    ]);
+    wsA.insert(transactions, {
+      id: 'tx-a2',
+      accountId: accA.id,
+      date: '2026-03-12',
+      payee: 'Corner Shop',
+      notes: null,
+      amountCents: -2500,
+      categoryId: null,
+      isTransfer: false,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    const txB1 = wsB.insert(transactions, {
+      id: 'tx-b1',
+      accountId: accB.id,
+      date: '2026-03-10',
+      payee: 'B Market',
+      notes: null,
+      amountCents: -30000,
+      categoryId: catB1.id,
+      isTransfer: false,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    // Account balances isolated
+    expect(wsA.getAccountWithBalance(accA.id)?.balanceCents).toBe(87500);
+    expect(wsA.getAccountWithBalance(accB.id)).toBeNull();
+    expect(wsB.listAccountsWithBalances(false).map((a) => ({ id: a.id, bal: a.balanceCents }))).toEqual([
+      { id: accB.id, bal: 20000 },
+    ]);
+
+    // Split queries isolated
+    expect(wsA.listSplitsForTransactions([txA1.id, txB1.id])).toHaveLength(2);
+    expect(wsB.listSplitsForTransactions([txA1.id])).toHaveLength(0);
+    expect(wsA.hasSplitReferencingCategories([catA1.id])).toBe(true);
+    expect(wsB.hasSplitReferencingCategories([catA1.id])).toBe(false);
+
+    // Cross-Member replaceSplitsForTransaction does not touch Member A's splits
+    wsB.replaceSplitsForTransaction(txA1.id, []);
+    expect(wsA.listSplitsForTransactions([txA1.id])).toHaveLength(2);
+
+    // Monthly financial aggregates isolated
+    const netA = wsA.loadCategoryMonthNetAmounts('2026-03', '2026-03');
+    expect(netA.get(`${catA1.id}|2026-03`)).toBe(-6000);
+    expect(netA.get(`${catA2.id}|2026-03`)).toBe(-4000);
+    expect(netA.has(`${catB1.id}|2026-03`)).toBe(false);
+
+    const uncatA = wsA.loadUncategorizedTotalsByMonth('2026-03', '2026-03');
+    expect(uncatA).toEqual([{ month: '2026-03', expenseCents: 2500, incomeCents: 0 }]);
+    expect(wsB.loadUncategorizedTotalsByMonth('2026-03', '2026-03')).toEqual([]);
+  });
+
+  it('keeps transactions atomic and scoped to the Member', () => {
+    const wsA = createMemberWorkspace(db, 'member-a');
+
+    expect(() => {
+      wsA.transaction((txWs) => {
+        txWs.insert(accounts, {
+          id: 'tx-rollback-acc',
+          name: 'Temp Account',
+          type: 'cash',
+          openingBalanceCents: 0,
+          openingBalanceDate: '2026-01-01',
+          isArchived: false,
+          createdAt: '2026-01-01T00:00:00.000Z',
+        });
+        throw new Error('boom');
+      });
+    }).toThrow('boom');
+
+    expect(wsA.findById(accounts, 'tx-rollback-acc')).toBeUndefined();
+  });
+});

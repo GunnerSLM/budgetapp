@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { Hono } from 'hono';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import {
   createCategoryGroupSchema,
   updateCategoryGroupSchema,
@@ -9,31 +9,25 @@ import {
   currentYearMonth,
   type CategoryGroupWithCategories,
 } from '@budgetapp/shared';
-import type { AppDatabase } from '../db/index.js';
-import { categoryGroups, categories, transactionSplits } from '../db/schema.js';
+import { categoryGroups, categories } from '../db/schema.js';
 import { hasPatchValues, parseJsonBody } from '../lib/http.js';
 import type { AppEnv } from '../middleware/auth.js';
 
-export function createCategoriesRoutes(db: AppDatabase) {
+export function createCategoriesRoutes() {
   const app = new Hono<AppEnv>();
 
   app.get('/categories', (c) => {
-    const memberId = c.get('member').id;
+    const ws = c.get('workspace');
     const includeArchived = c.req.query('includeArchived') === 'true';
 
-    const groups = db
-      .select()
-      .from(categoryGroups)
-      .where(eq(categoryGroups.memberId, memberId))
-      .orderBy(asc(categoryGroups.sortOrder), asc(categoryGroups.name))
-      .all();
+    const groups = ws.findAll(categoryGroups, {
+      orderBy: [asc(categoryGroups.sortOrder), asc(categoryGroups.name)],
+    });
 
-    const cats = db
-      .select()
-      .from(categories)
-      .where(eq(categories.memberId, memberId))
-      .orderBy(asc(categories.sortOrder), asc(categories.name))
-      .all()
+    const cats = ws
+      .findAll(categories, {
+        orderBy: [asc(categories.sortOrder), asc(categories.name)],
+      })
       .filter((cat) => includeArchived || !cat.isArchived);
 
     const byGroup = new Map<string, typeof cats>();
@@ -52,34 +46,24 @@ export function createCategoriesRoutes(db: AppDatabase) {
   });
 
   app.post('/category-groups', async (c) => {
-    const memberId = c.get('member').id;
+    const ws = c.get('workspace');
     const parsed = await parseJsonBody(c, createCategoryGroupSchema);
     if (!parsed.ok) return parsed.response;
 
-    const id = crypto.randomUUID();
-    const inserted = db
-      .insert(categoryGroups)
-      .values({
-        id,
-        memberId,
-        name: parsed.data.name,
-        kind: parsed.data.kind,
-        sortOrder: parsed.data.sortOrder ?? 0,
-      })
-      .returning()
-      .get();
+    const inserted = ws.insert(categoryGroups, {
+      id: crypto.randomUUID(),
+      name: parsed.data.name,
+      kind: parsed.data.kind,
+      sortOrder: parsed.data.sortOrder ?? 0,
+    });
 
     return c.json({ ...inserted, categories: [] }, 201);
   });
 
   app.patch('/category-groups/:id', async (c) => {
-    const memberId = c.get('member').id;
+    const ws = c.get('workspace');
     const id = c.req.param('id');
-    const existing = db
-      .select()
-      .from(categoryGroups)
-      .where(and(eq(categoryGroups.id, id), eq(categoryGroups.memberId, memberId)))
-      .get();
+    const existing = ws.findById(categoryGroups, id);
     if (!existing) return c.json({ error: 'Category group not found' }, 404);
 
     const parsed = await parseJsonBody(c, updateCategoryGroupSchema);
@@ -89,104 +73,66 @@ export function createCategoriesRoutes(db: AppDatabase) {
       return c.json(existing);
     }
 
-    const updated = db
-      .update(categoryGroups)
-      .set(parsed.data)
-      .where(and(eq(categoryGroups.id, id), eq(categoryGroups.memberId, memberId)))
-      .returning()
-      .get();
-
+    const updated = ws.updateById(categoryGroups, id, parsed.data);
     return c.json(updated);
   });
 
   app.delete('/category-groups/:id', (c) => {
-    const memberId = c.get('member').id;
+    const ws = c.get('workspace');
     const id = c.req.param('id');
-    const existing = db
-      .select()
-      .from(categoryGroups)
-      .where(and(eq(categoryGroups.id, id), eq(categoryGroups.memberId, memberId)))
-      .get();
+    const existing = ws.findById(categoryGroups, id);
     if (!existing) return c.json({ error: 'Category group not found' }, 404);
 
-    const groupCats = db
-      .select({ id: categories.id })
-      .from(categories)
-      .where(and(eq(categories.groupId, id), eq(categories.memberId, memberId)))
-      .all()
+    const groupCatIds = ws
+      .findAll(categories, { where: eq(categories.groupId, id) })
       .map((cat) => cat.id);
 
-    if (groupCats.length > 0) {
-      const referencingSplit = db
-        .select({ id: transactionSplits.id })
-        .from(transactionSplits)
-        .where(inArray(transactionSplits.categoryId, groupCats))
-        .limit(1)
-        .get();
-
-      if (referencingSplit) {
-        return c.json(
-          {
-            error:
-              'Cannot delete category group because one or more of its categories are used by split transactions. Archive them or reassign those splits first.',
-          },
-          409,
-        );
-      }
+    if (ws.hasSplitReferencingCategories(groupCatIds)) {
+      return c.json(
+        {
+          error:
+            'Cannot delete category group because one or more of its categories are used by split transactions. Archive them or reassign those splits first.',
+        },
+        409,
+      );
     }
 
-    db.delete(categoryGroups)
-      .where(and(eq(categoryGroups.id, id), eq(categoryGroups.memberId, memberId)))
-      .run();
+    ws.deleteById(categoryGroups, id);
     return c.json({ deleted: true, id });
   });
 
   app.post('/categories', async (c) => {
-    const memberId = c.get('member').id;
+    const ws = c.get('workspace');
     const parsed = await parseJsonBody(c, createCategorySchema);
     if (!parsed.ok) return parsed.response;
 
-    const group = db
-      .select()
-      .from(categoryGroups)
-      .where(and(eq(categoryGroups.id, parsed.data.groupId), eq(categoryGroups.memberId, memberId)))
-      .get();
+    const group = ws.findById(categoryGroups, parsed.data.groupId);
     if (!group) return c.json({ error: 'Category group not found' }, 404);
 
     const rolloverStartMonth = parsed.data.rolloverEnabled
       ? (parsed.data.rolloverStartMonth ?? currentYearMonth())
       : (parsed.data.rolloverStartMonth ?? null);
 
-    const id = crypto.randomUUID();
-    const inserted = db
-      .insert(categories)
-      .values({
-        id,
-        memberId,
-        groupId: parsed.data.groupId,
-        name: parsed.data.name,
-        icon: parsed.data.icon ?? null,
-        color: parsed.data.color ?? null,
-        defaultMonthlyLimitCents: parsed.data.defaultMonthlyLimitCents,
-        rolloverEnabled: parsed.data.rolloverEnabled,
-        rolloverStartMonth,
-        isArchived: false,
-        sortOrder: parsed.data.sortOrder ?? 0,
-      })
-      .returning()
-      .get();
+    const inserted = ws.insert(categories, {
+      id: crypto.randomUUID(),
+      groupId: parsed.data.groupId,
+      name: parsed.data.name,
+      icon: parsed.data.icon ?? null,
+      color: parsed.data.color ?? null,
+      defaultMonthlyLimitCents: parsed.data.defaultMonthlyLimitCents,
+      rolloverEnabled: parsed.data.rolloverEnabled,
+      rolloverStartMonth,
+      isArchived: false,
+      sortOrder: parsed.data.sortOrder ?? 0,
+    });
 
     return c.json(inserted, 201);
   });
 
   app.patch('/categories/:id', async (c) => {
-    const memberId = c.get('member').id;
+    const ws = c.get('workspace');
     const id = c.req.param('id');
-    const existing = db
-      .select()
-      .from(categories)
-      .where(and(eq(categories.id, id), eq(categories.memberId, memberId)))
-      .get();
+    const existing = ws.findById(categories, id);
     if (!existing) return c.json({ error: 'Category not found' }, 404);
 
     const parsed = await parseJsonBody(c, updateCategorySchema);
@@ -196,15 +142,8 @@ export function createCategoriesRoutes(db: AppDatabase) {
       return c.json(existing);
     }
 
-    if (parsed.data.groupId !== undefined) {
-      const group = db
-        .select({ id: categoryGroups.id })
-        .from(categoryGroups)
-        .where(
-          and(eq(categoryGroups.id, parsed.data.groupId), eq(categoryGroups.memberId, memberId)),
-        )
-        .get();
-      if (!group) return c.json({ error: 'Category group not found' }, 404);
+    if (parsed.data.groupId !== undefined && !ws.findById(categoryGroups, parsed.data.groupId)) {
+      return c.json({ error: 'Category group not found' }, 404);
     }
 
     const patchValues = { ...parsed.data };
@@ -217,34 +156,17 @@ export function createCategoriesRoutes(db: AppDatabase) {
       patchValues.rolloverStartMonth = currentYearMonth();
     }
 
-    const updated = db
-      .update(categories)
-      .set(patchValues)
-      .where(and(eq(categories.id, id), eq(categories.memberId, memberId)))
-      .returning()
-      .get();
-
+    const updated = ws.updateById(categories, id, patchValues);
     return c.json(updated);
   });
 
   app.delete('/categories/:id', (c) => {
-    const memberId = c.get('member').id;
+    const ws = c.get('workspace');
     const id = c.req.param('id');
-    const existing = db
-      .select()
-      .from(categories)
-      .where(and(eq(categories.id, id), eq(categories.memberId, memberId)))
-      .get();
+    const existing = ws.findById(categories, id);
     if (!existing) return c.json({ error: 'Category not found' }, 404);
 
-    const referencingSplit = db
-      .select({ id: transactionSplits.id })
-      .from(transactionSplits)
-      .where(eq(transactionSplits.categoryId, id))
-      .limit(1)
-      .get();
-
-    if (referencingSplit) {
+    if (ws.hasSplitReferencingCategories([id])) {
       return c.json(
         {
           error:
@@ -254,9 +176,7 @@ export function createCategoriesRoutes(db: AppDatabase) {
       );
     }
 
-    db.delete(categories)
-      .where(and(eq(categories.id, id), eq(categories.memberId, memberId)))
-      .run();
+    ws.deleteById(categories, id);
     return c.json({ deleted: true, id });
   });
 

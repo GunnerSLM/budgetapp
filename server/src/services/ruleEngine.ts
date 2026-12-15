@@ -1,7 +1,7 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { asc, eq } from 'drizzle-orm';
 import { validateSafeRegex } from '@budgetapp/shared';
-import type { AppDatabase } from '../db/index.js';
 import { categorizationRules, transactions } from '../db/schema.js';
+import type { MemberWorkspace } from './memberWorkspace.js';
 import { uncategorizedTransactionCondition } from './transactionQueries.js';
 
 export type RuleRecord = typeof categorizationRules.$inferSelect;
@@ -86,35 +86,28 @@ export function applyRulesToCandidate(
   return { payee, categoryId, matchedRuleId };
 }
 
-export function getActiveRulesOrdered(db: AppDatabase, memberId: string): CompiledRule[] {
-  const rows = db
-    .select()
-    .from(categorizationRules)
-    .where(
-      and(eq(categorizationRules.memberId, memberId), eq(categorizationRules.isActive, true)),
-    )
-    .orderBy(asc(categorizationRules.priority), asc(categorizationRules.pattern))
-    .all();
+export function getActiveRulesOrdered(workspace: MemberWorkspace): CompiledRule[] {
+  const rows = workspace.findAll(categorizationRules, {
+    where: eq(categorizationRules.isActive, true),
+    orderBy: [asc(categorizationRules.priority), asc(categorizationRules.pattern)],
+  });
   return compileRules(rows);
 }
 
 export function applyRulesToUncategorizedTransactions(
-  db: AppDatabase,
-  memberId: string,
+  workspace: MemberWorkspace,
 ): { updatedCount: number } {
-  const activeRules = getActiveRulesOrdered(db, memberId);
+  const activeRules = getActiveRulesOrdered(workspace);
   if (activeRules.length === 0) return { updatedCount: 0 };
 
-  const candidates = db
-    .select()
-    .from(transactions)
-    .where(and(eq(transactions.memberId, memberId), uncategorizedTransactionCondition()))
-    .all();
+  const candidates = workspace.findAll(transactions, {
+    where: uncategorizedTransactionCondition(),
+  });
 
   const now = new Date().toISOString();
   let updatedCount = 0;
 
-  db.transaction((tx) => {
+  workspace.transaction((tx) => {
     for (const row of candidates) {
       const matched = applyRulesToCandidate(activeRules, {
         payee: row.payee,
@@ -122,14 +115,11 @@ export function applyRulesToUncategorizedTransactions(
       });
 
       if (matched.matchedRuleId && (matched.categoryId || matched.payee !== row.payee)) {
-        tx.update(transactions)
-          .set({
-            categoryId: matched.categoryId ?? row.categoryId,
-            payee: matched.payee,
-            updatedAt: now,
-          })
-          .where(and(eq(transactions.id, row.id), eq(transactions.memberId, memberId)))
-          .run();
+        tx.updateById(transactions, row.id, {
+          categoryId: matched.categoryId ?? row.categoryId,
+          payee: matched.payee,
+          updatedAt: now,
+        });
         updatedCount++;
       }
     }

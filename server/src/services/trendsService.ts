@@ -1,4 +1,3 @@
-import { eq } from 'drizzle-orm';
 import {
   addMonths,
   listMonthsInclusive,
@@ -6,12 +5,8 @@ import {
   type TrendsMonthlyPoint,
   type TrendsResponse,
 } from '@budgetapp/shared';
-import type { AppDatabase } from '../db/index.js';
 import { categories, categoryGroups } from '../db/schema.js';
-import {
-  loadCategoryMonthNetAmounts,
-  loadUncategorizedTotalsByMonth,
-} from './transactionQueries.js';
+import type { MemberWorkspace } from './memberWorkspace.js';
 
 const FALLBACK_COLORS = [
   '#3D7A5A',
@@ -25,33 +20,24 @@ const FALLBACK_COLORS = [
 ];
 
 export function computeTrends(
-  db: AppDatabase,
-  memberId: string,
+  workspace: MemberWorkspace,
   months: 6 | 12,
   endMonth: string,
 ): TrendsResponse {
   const startMonth = addMonths(endMonth, -(months - 1));
   const monthList = listMonthsInclusive(startMonth, endMonth);
 
-  const groups = db
-    .select()
-    .from(categoryGroups)
-    .where(eq(categoryGroups.memberId, memberId))
-    .all();
-  const allCategories = db
-    .select()
-    .from(categories)
-    .where(eq(categories.memberId, memberId))
-    .all();
+  const groups = workspace.findAll(categoryGroups);
+  const allCategories = workspace.findAll(categories);
 
   const groupById = new Map(groups.map((g) => [g.id, g]));
   const categoryById = new Map(allCategories.map((c) => [c.id, c]));
 
   // Net transaction amounts per (categoryId, YYYY-MM)
-  const netByCatMonth = loadCategoryMonthNetAmounts(db, memberId, startMonth, endMonth);
+  const netByCatMonth = workspace.loadCategoryMonthNetAmounts(startMonth, endMonth);
 
   // Uncategorized non-transfer, non-split transactions aggregated per month in SQL
-  const uncatByMonth = loadUncategorizedTotalsByMonth(db, memberId, startMonth, endMonth);
+  const uncatByMonth = workspace.loadUncategorizedTotalsByMonth(startMonth, endMonth);
 
   const incomeByMonth = new Map<string, number>();
   const spentByMonth = new Map<string, number>();

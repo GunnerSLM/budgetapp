@@ -5,9 +5,14 @@ import {
   resolveOrProvisionMember,
   type AuthenticatedIdentity,
 } from '../services/memberService.js';
+import {
+  createMemberWorkspace,
+  type MemberWorkspace,
+} from '../services/memberWorkspace.js';
 
 export interface AppVariables {
   member: Member;
+  workspace: MemberWorkspace;
 }
 
 export type AppEnv = {
@@ -131,6 +136,7 @@ export function createAuthMiddleware(
     }
 
     c.set('member', member);
+    c.set('workspace', createMemberWorkspace(db, member.id));
     return next();
   };
 }

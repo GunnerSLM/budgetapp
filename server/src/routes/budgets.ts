@@ -2,27 +2,26 @@ import crypto from 'node:crypto';
 import { Hono } from 'hono';
 import { and, eq } from 'drizzle-orm';
 import { setMonthlyBudgetSchema, yearMonthSchema } from '@budgetapp/shared';
-import type { AppDatabase } from '../db/index.js';
 import { categories, monthlyBudgets } from '../db/schema.js';
 import { parseJsonBody } from '../lib/http.js';
 import type { AppEnv } from '../middleware/auth.js';
 import { computeMonthlyBudget } from '../services/budgetService.js';
 
-export function createBudgetsRoutes(db: AppDatabase) {
+export function createBudgetsRoutes() {
   const app = new Hono<AppEnv>();
 
   app.get('/:month', (c) => {
-    const memberId = c.get('member').id;
+    const ws = c.get('workspace');
     const month = c.req.param('month');
     if (!yearMonthSchema.safeParse(month).success) {
       return c.json({ error: 'Invalid month format. Expected YYYY-MM.' }, 400);
     }
 
-    return c.json(computeMonthlyBudget(db, memberId, month));
+    return c.json(computeMonthlyBudget(ws, month));
   });
 
   app.put('/:month/categories/:categoryId', async (c) => {
-    const memberId = c.get('member').id;
+    const ws = c.get('workspace');
     const month = c.req.param('month');
     const categoryId = c.req.param('categoryId');
 
@@ -30,11 +29,7 @@ export function createBudgetsRoutes(db: AppDatabase) {
       return c.json({ error: 'Invalid month format. Expected YYYY-MM.' }, 400);
     }
 
-    const cat = db
-      .select()
-      .from(categories)
-      .where(and(eq(categories.id, categoryId), eq(categories.memberId, memberId)))
-      .get();
+    const cat = ws.findById(categories, categoryId);
     if (!cat) {
       return c.json({ error: 'Category not found' }, 404);
     }
@@ -44,59 +39,38 @@ export function createBudgetsRoutes(db: AppDatabase) {
 
     const { limitCents, applyToDefault } = parsed.data;
 
-    db.transaction((tx) => {
+    ws.transaction((tx) => {
       if (applyToDefault) {
-        tx.update(categories)
-          .set({ defaultMonthlyLimitCents: limitCents })
-          .where(and(eq(categories.id, categoryId), eq(categories.memberId, memberId)))
-          .run();
+        tx.updateById(categories, categoryId, { defaultMonthlyLimitCents: limitCents });
         // Remove month-specific override if it matches default
-        tx.delete(monthlyBudgets)
-          .where(
-            and(
-              eq(monthlyBudgets.memberId, memberId),
-              eq(monthlyBudgets.categoryId, categoryId),
-              eq(monthlyBudgets.month, month),
-            ),
-          )
-          .run();
+        tx.deleteWhere(
+          monthlyBudgets,
+          and(eq(monthlyBudgets.categoryId, categoryId), eq(monthlyBudgets.month, month))!,
+        );
       } else {
-        const existing = tx
-          .select()
-          .from(monthlyBudgets)
-          .where(
-            and(
-              eq(monthlyBudgets.memberId, memberId),
-              eq(monthlyBudgets.categoryId, categoryId),
-              eq(monthlyBudgets.month, month),
-            ),
-          )
-          .get();
+        const existing = tx.findFirst(
+          monthlyBudgets,
+          and(eq(monthlyBudgets.categoryId, categoryId), eq(monthlyBudgets.month, month)),
+        );
 
         if (existing) {
-          tx.update(monthlyBudgets)
-            .set({ limitCents })
-            .where(and(eq(monthlyBudgets.id, existing.id), eq(monthlyBudgets.memberId, memberId)))
-            .run();
+          tx.updateById(monthlyBudgets, existing.id, { limitCents });
         } else {
-          tx.insert(monthlyBudgets)
-            .values({
-              id: crypto.randomUUID(),
-              memberId,
-              categoryId,
-              month,
-              limitCents,
-            })
-            .run();
+          tx.insert(monthlyBudgets, {
+            id: crypto.randomUUID(),
+            categoryId,
+            month,
+            limitCents,
+          });
         }
       }
     });
 
-    return c.json(computeMonthlyBudget(db, memberId, month));
+    return c.json(computeMonthlyBudget(ws, month));
   });
 
   app.delete('/:month/categories/:categoryId', (c) => {
-    const memberId = c.get('member').id;
+    const ws = c.get('workspace');
     const month = c.req.param('month');
     const categoryId = c.req.param('categoryId');
 
@@ -104,26 +78,17 @@ export function createBudgetsRoutes(db: AppDatabase) {
       return c.json({ error: 'Invalid month format. Expected YYYY-MM.' }, 400);
     }
 
-    const cat = db
-      .select({ id: categories.id })
-      .from(categories)
-      .where(and(eq(categories.id, categoryId), eq(categories.memberId, memberId)))
-      .get();
+    const cat = ws.findById(categories, categoryId);
     if (!cat) {
       return c.json({ error: 'Category not found' }, 404);
     }
 
-    db.delete(monthlyBudgets)
-      .where(
-        and(
-          eq(monthlyBudgets.memberId, memberId),
-          eq(monthlyBudgets.categoryId, categoryId),
-          eq(monthlyBudgets.month, month),
-        ),
-      )
-      .run();
+    ws.deleteWhere(
+      monthlyBudgets,
+      and(eq(monthlyBudgets.categoryId, categoryId), eq(monthlyBudgets.month, month))!,
+    );
 
-    return c.json(computeMonthlyBudget(db, memberId, month));
+    return c.json(computeMonthlyBudget(ws, month));
   });
 
   return app;

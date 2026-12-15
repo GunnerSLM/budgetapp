@@ -9,8 +9,8 @@ import {
   type ImportPreviewResponse,
   type ImportPreviewRow,
 } from '@budgetapp/shared';
-import type { AppDatabase } from '../db/index.js';
-import { categories, recurringItems, transactions } from '../db/schema.js';
+import { recurringItems, transactions } from '../db/schema.js';
+import type { MemberWorkspace } from './memberWorkspace.js';
 import { applyRulesToCandidate, getActiveRulesOrdered } from './ruleEngine.js';
 import {
   advanceDueDate,
@@ -224,8 +224,7 @@ export function parseOfxTransactions(content: string): {
 }
 
 export function previewImport(
-  db: AppDatabase,
-  memberId: string,
+  workspace: MemberWorkspace,
   input: ImportPreviewRequest,
 ): ImportPreviewResponse {
   const lowerName = input.fileName.toLowerCase();
@@ -342,23 +341,9 @@ export function previewImport(
         ? or(dateRangeCondition, inArray(transactions.externalId, batchExternalIds))
         : dateRangeCondition;
 
-    existingTx = db
-      .select({
-        date: transactions.date,
-        payee: transactions.payee,
-        amountCents: transactions.amountCents,
-        importHash: transactions.importHash,
-        externalId: transactions.externalId,
-      })
-      .from(transactions)
-      .where(
-        and(
-          eq(transactions.memberId, memberId),
-          eq(transactions.accountId, input.accountId),
-          scopeCondition,
-        ),
-      )
-      .all();
+    existingTx = workspace.findAll(transactions, {
+      where: and(eq(transactions.accountId, input.accountId), scopeCondition),
+    });
   }
 
   const existingExternalIds = new Set(
@@ -373,20 +358,11 @@ export function previewImport(
     existingTupleCounts.set(tupleHash, (existingTupleCounts.get(tupleHash) ?? 0) + 1);
   }
 
-  const activeRules = getActiveRulesOrdered(db, memberId);
-  const activeRecurring = db
-    .select()
-    .from(recurringItems)
-    .where(and(eq(recurringItems.memberId, memberId), eq(recurringItems.isActive, true)))
-    .all();
-  const catMap = new Map(
-    db
-      .select({ id: categories.id, name: categories.name })
-      .from(categories)
-      .where(eq(categories.memberId, memberId))
-      .all()
-      .map((c) => [c.id, c.name]),
-  );
+  const activeRules = getActiveRulesOrdered(workspace);
+  const activeRecurring = workspace.findAll(recurringItems, {
+    where: eq(recurringItems.isActive, true),
+  });
+  const catMap = workspace.getCategoryNameMap();
 
   const seenExternalIdsInBatch = new Set<string>();
   const rawOccurrenceInBatch = new Map<string, number>();
@@ -495,8 +471,7 @@ export function previewImport(
 }
 
 export function commitImport(
-  db: AppDatabase,
-  memberId: string,
+  workspace: MemberWorkspace,
   input: ImportCommitRequest,
 ): { importedCount: number } {
   const now = new Date().toISOString();
@@ -505,48 +480,38 @@ export function commitImport(
   // even when the uploaded bank statement is in reverse-chronological order.
   const orderedRows = [...input.rows].sort((a, b) => a.date.localeCompare(b.date));
 
-  db.transaction((tx) => {
+  workspace.transaction((tx) => {
     for (const row of orderedRows) {
       const hash =
         row.importHash ??
         computeImportHash(input.accountId, row.date, row.amountCents, row.payee);
 
-      tx.insert(transactions)
-        .values({
-          id: crypto.randomUUID(),
-          memberId,
-          accountId: input.accountId,
-          date: row.date,
-          payee: row.payee,
-          notes: row.notes ?? null,
-          amountCents: row.amountCents,
-          categoryId: row.categoryId ?? null,
-          isTransfer: false,
-          transferPeerId: null,
-          recurringItemId: row.recurringItemId ?? null,
-          importHash: hash,
-          externalId: row.externalId ?? null,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .run();
+      tx.insert(transactions, {
+        id: crypto.randomUUID(),
+        accountId: input.accountId,
+        date: row.date,
+        payee: row.payee,
+        notes: row.notes ?? null,
+        amountCents: row.amountCents,
+        categoryId: row.categoryId ?? null,
+        isTransfer: false,
+        transferPeerId: null,
+        recurringItemId: row.recurringItemId ?? null,
+        importHash: hash,
+        externalId: row.externalId ?? null,
+        createdAt: now,
+        updatedAt: now,
+      });
 
       // Advance recurring item's nextDueDate only when the imported row falls within the current due window
       if (row.recurringItemId) {
-        const rec = tx
-          .select()
-          .from(recurringItems)
-          .where(
-            and(eq(recurringItems.id, row.recurringItemId), eq(recurringItems.memberId, memberId)),
-          )
-          .get();
+        const rec = tx.findById(recurringItems, row.recurringItemId);
         if (rec) {
           const windowDays = recurringMatchWindowDays(rec.cadence);
           if (daysBetween(rec.nextDueDate, row.date) <= windowDays) {
-            tx.update(recurringItems)
-              .set({ nextDueDate: advanceDueDate(rec.nextDueDate, rec.cadence) })
-              .where(and(eq(recurringItems.id, rec.id), eq(recurringItems.memberId, memberId)))
-              .run();
+            tx.updateById(recurringItems, rec.id, {
+              nextDueDate: advanceDueDate(rec.nextDueDate, rec.cadence),
+            });
           }
         }
       }

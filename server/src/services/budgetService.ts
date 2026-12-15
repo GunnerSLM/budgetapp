@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, lte } from 'drizzle-orm';
+import { and, asc, gte, lte } from 'drizzle-orm';
 import {
   addMonths,
   listMonthsInclusive,
@@ -6,31 +6,20 @@ import {
   type MonthlyBudgetGroup,
   type MonthlyBudgetResponse,
 } from '@budgetapp/shared';
-import type { AppDatabase } from '../db/index.js';
 import { categories, categoryGroups, monthlyBudgets } from '../db/schema.js';
-import {
-  loadCategoryMonthNetAmounts,
-  loadUncategorizedTotalsByMonth,
-} from './transactionQueries.js';
+import type { MemberWorkspace } from './memberWorkspace.js';
 
 export function computeMonthlyBudget(
-  db: AppDatabase,
-  memberId: string,
+  workspace: MemberWorkspace,
   month: string,
 ): MonthlyBudgetResponse {
-  const groups = db
-    .select()
-    .from(categoryGroups)
-    .where(eq(categoryGroups.memberId, memberId))
-    .orderBy(asc(categoryGroups.sortOrder), asc(categoryGroups.name))
-    .all();
+  const groups = workspace.findAll(categoryGroups, {
+    orderBy: [asc(categoryGroups.sortOrder), asc(categoryGroups.name)],
+  });
 
-  const allCategories = db
-    .select()
-    .from(categories)
-    .where(eq(categories.memberId, memberId))
-    .orderBy(asc(categories.sortOrder), asc(categories.name))
-    .all();
+  const allCategories = workspace.findAll(categories, {
+    orderBy: [asc(categories.sortOrder), asc(categories.name)],
+  });
 
   // Determine earliest month needed for rollover carryover calculations
   let earliestMonth = month;
@@ -46,17 +35,9 @@ export function computeMonthlyBudget(
   }
 
   // Load overrides in [earliestMonth, month]
-  const overrideRows = db
-    .select()
-    .from(monthlyBudgets)
-    .where(
-      and(
-        eq(monthlyBudgets.memberId, memberId),
-        gte(monthlyBudgets.month, earliestMonth),
-        lte(monthlyBudgets.month, month),
-      ),
-    )
-    .all();
+  const overrideRows = workspace.findAll(monthlyBudgets, {
+    where: and(gte(monthlyBudgets.month, earliestMonth), lte(monthlyBudgets.month, month)),
+  });
 
   const overrideMap = new Map<string, number>();
   for (const o of overrideRows) {
@@ -64,10 +45,10 @@ export function computeMonthlyBudget(
   }
 
   // Load net transaction amounts per (categoryId, month) in [earliestMonth, month]
-  const netByCatMonth = loadCategoryMonthNetAmounts(db, memberId, earliestMonth, month);
+  const netByCatMonth = workspace.loadCategoryMonthNetAmounts(earliestMonth, month);
 
   // Aggregate uncategorized non-transfer, non-split transactions for target month in SQL
-  const uncatTotals = loadUncategorizedTotalsByMonth(db, memberId, month, month)[0];
+  const uncatTotals = workspace.loadUncategorizedTotalsByMonth(month, month)[0];
   const uncategorizedExpenseCents = uncatTotals?.expenseCents ?? 0;
   const uncategorizedIncomeCents = uncatTotals?.incomeCents ?? 0;
 

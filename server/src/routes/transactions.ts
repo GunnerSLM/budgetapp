@@ -7,31 +7,22 @@ import {
   type TransactionDetail,
   type TransactionSplit,
 } from '@budgetapp/shared';
-import type { AppDatabase } from '../db/index.js';
-import { accounts, categories, transactions, transactionSplits } from '../db/schema.js';
+import { accounts, categories, transactions } from '../db/schema.js';
 import { hasPatchValues, parseJsonBody } from '../lib/http.js';
 import type { AppEnv } from '../middleware/auth.js';
+import type { MemberWorkspace } from '../services/memberWorkspace.js';
 import { uncategorizedTransactionCondition } from '../services/transactionQueries.js';
 
 export function hydrateTransactions(
-  db: AppDatabase,
-  memberId: string,
+  workspace: MemberWorkspace,
   rows: (typeof transactions.$inferSelect)[],
 ): TransactionDetail[] {
   if (rows.length === 0) return [];
 
   const txIds = rows.map((r) => r.id);
-  const allAccounts = db.select().from(accounts).where(eq(accounts.memberId, memberId)).all();
-  const accountMap = new Map(allAccounts.map((a) => [a.id, a.name]));
-
-  const allCategories = db.select().from(categories).where(eq(categories.memberId, memberId)).all();
-  const categoryMap = new Map(allCategories.map((c) => [c.id, c.name]));
-
-  const splitRows = db
-    .select()
-    .from(transactionSplits)
-    .where(inArray(transactionSplits.transactionId, txIds))
-    .all();
+  const accountMap = workspace.getAccountNameMap();
+  const categoryMap = workspace.getCategoryNameMap();
+  const splitRows = workspace.listSplitsForTransactions(txIds);
 
   const splitsByTx = new Map<string, TransactionSplit[]>();
   for (const s of splitRows) {
@@ -50,11 +41,9 @@ export function hydrateTransactions(
   const peerIds = rows.map((r) => r.transferPeerId).filter((id): id is string => Boolean(id));
   const peerAccountByPeerTx = new Map<string, string>();
   if (peerIds.length > 0) {
-    const peerRows = db
-      .select({ id: transactions.id, accountId: transactions.accountId })
-      .from(transactions)
-      .where(and(eq(transactions.memberId, memberId), inArray(transactions.id, peerIds)))
-      .all();
+    const peerRows = workspace.findAll(transactions, {
+      where: inArray(transactions.id, peerIds),
+    });
     for (const p of peerRows) {
       peerAccountByPeerTx.set(p.id, p.accountId);
     }
@@ -87,11 +76,11 @@ export function hydrateTransactions(
   });
 }
 
-export function createTransactionsRoutes(db: AppDatabase) {
+export function createTransactionsRoutes() {
   const app = new Hono<AppEnv>();
 
   app.get('/', (c) => {
-    const memberId = c.get('member').id;
+    const ws = c.get('workspace');
     const month = c.req.query('month');
     const accountId = c.req.query('accountId');
     const categoryId = c.req.query('categoryId');
@@ -99,11 +88,14 @@ export function createTransactionsRoutes(db: AppDatabase) {
     const uncategorizedOnly = c.req.query('uncategorizedOnly') === 'true';
     const transfersOnly = c.req.query('transfersOnly') === 'true';
     const rawLimit = Number(c.req.query('limit') ?? 100);
-    const limit = Math.max(1, Math.min(Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : 100, 500));
+    const limit = Math.max(
+      1,
+      Math.min(Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : 100, 500),
+    );
     const rawOffset = Number(c.req.query('offset') ?? 0);
     const offset = Math.max(Number.isFinite(rawOffset) ? rawOffset : 0, 0);
 
-    const conditions: (SQL | undefined)[] = [eq(transactions.memberId, memberId)];
+    const conditions: (SQL | undefined)[] = [];
 
     if (month && /^\d{4}-\d{2}$/.test(month)) {
       conditions.push(gte(transactions.date, `${month}-01`));
@@ -144,41 +136,30 @@ export function createTransactionsRoutes(db: AppDatabase) {
 
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
-    const totalRow = db
-      .select({ count: sql<number>`COUNT(*)` })
-      .from(transactions)
-      .where(whereClause)
-      .get();
-
-    const rows = db
-      .select()
-      .from(transactions)
-      .where(whereClause)
-      .orderBy(desc(transactions.date), desc(transactions.createdAt))
-      .limit(limit)
-      .offset(offset)
-      .all();
+    const total = ws.count(transactions, whereClause);
+    const rows = ws.findAll(transactions, {
+      where: whereClause,
+      orderBy: [desc(transactions.date), desc(transactions.createdAt)],
+      limit,
+      offset,
+    });
 
     return c.json({
-      transactions: hydrateTransactions(db, memberId, rows),
-      total: Number(totalRow?.count ?? 0),
+      transactions: hydrateTransactions(ws, rows),
+      total,
     });
   });
 
   app.get('/:id', (c) => {
-    const memberId = c.get('member').id;
+    const ws = c.get('workspace');
     const id = c.req.param('id');
-    const row = db
-      .select()
-      .from(transactions)
-      .where(and(eq(transactions.id, id), eq(transactions.memberId, memberId)))
-      .get();
+    const row = ws.findById(transactions, id);
     if (!row) return c.json({ error: 'Transaction not found' }, 404);
-    return c.json(hydrateTransactions(db, memberId, [row])[0]);
+    return c.json(hydrateTransactions(ws, [row])[0]);
   });
 
   app.post('/', async (c) => {
-    const memberId = c.get('member').id;
+    const ws = c.get('workspace');
     const parsed = await parseJsonBody(c, createTransactionSchema);
     if (!parsed.ok) return parsed.response;
 
@@ -186,16 +167,8 @@ export function createTransactionsRoutes(db: AppDatabase) {
 
     if (parsed.data.kind === 'transfer') {
       const { fromAccountId, toAccountId, date, amountCents, payee, notes } = parsed.data;
-      const fromAccount = db
-        .select()
-        .from(accounts)
-        .where(and(eq(accounts.id, fromAccountId), eq(accounts.memberId, memberId)))
-        .get();
-      const toAccount = db
-        .select()
-        .from(accounts)
-        .where(and(eq(accounts.id, toAccountId), eq(accounts.memberId, memberId)))
-        .get();
+      const fromAccount = ws.findById(accounts, fromAccountId);
+      const toAccount = ws.findById(accounts, toAccountId);
 
       if (!fromAccount || !toAccount) {
         return c.json({ error: 'Source or destination account not found' }, 404);
@@ -204,56 +177,43 @@ export function createTransactionsRoutes(db: AppDatabase) {
       const fromTxId = crypto.randomUUID();
       const toTxId = crypto.randomUUID();
 
-      db.transaction((tx) => {
-        tx.insert(transactions)
-          .values({
-            id: fromTxId,
-            memberId,
-            accountId: fromAccountId,
-            date,
-            payee: payee?.trim() || `Transfer to ${toAccount.name}`,
-            notes: notes ?? null,
-            amountCents: -amountCents,
-            categoryId: null,
-            isTransfer: true,
-            transferPeerId: null,
-            createdAt: now,
-            updatedAt: now,
-          })
-          .run();
+      ws.transaction((tx) => {
+        tx.insert(transactions, {
+          id: fromTxId,
+          accountId: fromAccountId,
+          date,
+          payee: payee?.trim() || `Transfer to ${toAccount.name}`,
+          notes: notes ?? null,
+          amountCents: -amountCents,
+          categoryId: null,
+          isTransfer: true,
+          transferPeerId: null,
+          createdAt: now,
+          updatedAt: now,
+        });
 
-        tx.insert(transactions)
-          .values({
-            id: toTxId,
-            memberId,
-            accountId: toAccountId,
-            date,
-            payee: payee?.trim() || `Transfer from ${fromAccount.name}`,
-            notes: notes ?? null,
-            amountCents: amountCents,
-            categoryId: null,
-            isTransfer: true,
-            transferPeerId: fromTxId,
-            createdAt: now,
-            updatedAt: now,
-          })
-          .run();
+        tx.insert(transactions, {
+          id: toTxId,
+          accountId: toAccountId,
+          date,
+          payee: payee?.trim() || `Transfer from ${fromAccount.name}`,
+          notes: notes ?? null,
+          amountCents: amountCents,
+          categoryId: null,
+          isTransfer: true,
+          transferPeerId: fromTxId,
+          createdAt: now,
+          updatedAt: now,
+        });
 
-        tx.update(transactions)
-          .set({ transferPeerId: toTxId })
-          .where(and(eq(transactions.id, fromTxId), eq(transactions.memberId, memberId)))
-          .run();
+        tx.updateById(transactions, fromTxId, { transferPeerId: toTxId });
       });
 
-      const createdRows = db
-        .select()
-        .from(transactions)
-        .where(
-          and(eq(transactions.memberId, memberId), inArray(transactions.id, [fromTxId, toTxId])),
-        )
-        .all();
+      const createdRows = ws.findAll(transactions, {
+        where: inArray(transactions.id, [fromTxId, toTxId]),
+      });
 
-      const hydrated = hydrateTransactions(db, memberId, createdRows);
+      const hydrated = hydrateTransactions(ws, createdRows);
       const fromCreated = hydrated.find((t) => t.id === fromTxId)!;
       const toCreated = hydrated.find((t) => t.id === toTxId)!;
 
@@ -262,84 +222,49 @@ export function createTransactionsRoutes(db: AppDatabase) {
 
     // Standard transaction (single category or split)
     const { accountId, date, payee, notes, amountCents, categoryId, splits } = parsed.data;
-    const account = db
-      .select()
-      .from(accounts)
-      .where(and(eq(accounts.id, accountId), eq(accounts.memberId, memberId)))
-      .get();
-    if (!account) return c.json({ error: 'Account not found' }, 404);
+    if (!ws.findById(accounts, accountId)) {
+      return c.json({ error: 'Account not found' }, 404);
+    }
 
     const hasSplits = Boolean(splits && splits.length >= 2);
     if (hasSplits && splits) {
-      const splitCatIds = Array.from(new Set(splits.map((s) => s.categoryId)));
-      const foundCats = db
-        .select({ id: categories.id })
-        .from(categories)
-        .where(and(eq(categories.memberId, memberId), inArray(categories.id, splitCatIds)))
-        .all();
-      if (foundCats.length !== splitCatIds.length) {
+      if (!ws.allExist(categories, splits.map((s) => s.categoryId))) {
         return c.json({ error: 'One or more split categories were not found' }, 404);
       }
-    } else if (categoryId) {
-      const cat = db
-        .select({ id: categories.id })
-        .from(categories)
-        .where(and(eq(categories.id, categoryId), eq(categories.memberId, memberId)))
-        .get();
-      if (!cat) return c.json({ error: 'Category not found' }, 404);
+    } else if (categoryId && !ws.findById(categories, categoryId)) {
+      return c.json({ error: 'Category not found' }, 404);
     }
 
     const id = crypto.randomUUID();
 
-    db.transaction((tx) => {
-      tx.insert(transactions)
-        .values({
-          id,
-          memberId,
-          accountId,
-          date,
-          payee,
-          notes: notes ?? null,
-          amountCents,
-          categoryId: hasSplits ? null : (categoryId ?? null),
-          isTransfer: false,
-          transferPeerId: null,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .run();
+    ws.transaction((tx) => {
+      tx.insert(transactions, {
+        id,
+        accountId,
+        date,
+        payee,
+        notes: notes ?? null,
+        amountCents,
+        categoryId: hasSplits ? null : (categoryId ?? null),
+        isTransfer: false,
+        transferPeerId: null,
+        createdAt: now,
+        updatedAt: now,
+      });
 
       if (hasSplits && splits) {
-        for (const s of splits) {
-          tx.insert(transactionSplits)
-            .values({
-              id: crypto.randomUUID(),
-              transactionId: id,
-              categoryId: s.categoryId,
-              amountCents: s.amountCents,
-              memo: s.memo ?? null,
-            })
-            .run();
-        }
+        tx.replaceSplitsForTransaction(id, splits);
       }
     });
 
-    const created = db
-      .select()
-      .from(transactions)
-      .where(and(eq(transactions.id, id), eq(transactions.memberId, memberId)))
-      .get()!;
-    return c.json(hydrateTransactions(db, memberId, [created])[0], 201);
+    const created = ws.findById(transactions, id)!;
+    return c.json(hydrateTransactions(ws, [created])[0], 201);
   });
 
   app.patch('/:id', async (c) => {
-    const memberId = c.get('member').id;
+    const ws = c.get('workspace');
     const id = c.req.param('id');
-    const existing = db
-      .select()
-      .from(transactions)
-      .where(and(eq(transactions.id, id), eq(transactions.memberId, memberId)))
-      .get();
+    const existing = ws.findById(transactions, id);
     if (!existing) return c.json({ error: 'Transaction not found' }, 404);
 
     const parsed = await parseJsonBody(c, updateTransactionSchema);
@@ -349,101 +274,64 @@ export function createTransactionsRoutes(db: AppDatabase) {
     const data = parsed.data;
 
     if (!hasPatchValues(data)) {
-      return c.json(hydrateTransactions(db, memberId, [existing])[0]);
+      return c.json(hydrateTransactions(ws, [existing])[0]);
     }
 
-    if (data.accountId !== undefined) {
-      const account = db
-        .select({ id: accounts.id })
-        .from(accounts)
-        .where(and(eq(accounts.id, data.accountId), eq(accounts.memberId, memberId)))
-        .get();
-      if (!account) return c.json({ error: 'Account not found' }, 404);
+    if (data.accountId !== undefined && !ws.findById(accounts, data.accountId)) {
+      return c.json({ error: 'Account not found' }, 404);
     }
 
     // Transfer updates keep peer in sync and enforce transfer invariants
     if (existing.isTransfer) {
       if (existing.transferPeerId && data.accountId !== undefined) {
-        const peer = db
-          .select({ id: transactions.id, accountId: transactions.accountId })
-          .from(transactions)
-          .where(
-            and(eq(transactions.id, existing.transferPeerId), eq(transactions.memberId, memberId)),
-          )
-          .get();
+        const peer = ws.findById(transactions, existing.transferPeerId);
         if (peer && data.accountId === peer.accountId) {
           return c.json({ error: 'Source and destination accounts must be different' }, 400);
         }
       }
 
-      db.transaction((tx) => {
-        tx.update(transactions)
-          .set({
-            accountId: data.accountId ?? existing.accountId,
-            date: data.date ?? existing.date,
-            payee: data.payee ?? existing.payee,
-            notes: data.notes !== undefined ? data.notes : existing.notes,
-            amountCents: data.amountCents ?? existing.amountCents,
-            updatedAt: now,
-          })
-          .where(and(eq(transactions.id, id), eq(transactions.memberId, memberId)))
-          .run();
+      ws.transaction((tx) => {
+        tx.updateById(transactions, id, {
+          accountId: data.accountId ?? existing.accountId,
+          date: data.date ?? existing.date,
+          payee: data.payee ?? existing.payee,
+          notes: data.notes !== undefined ? data.notes : existing.notes,
+          amountCents: data.amountCents ?? existing.amountCents,
+          updatedAt: now,
+        });
 
         if (existing.transferPeerId) {
-          const peerUpdates: Partial<typeof transactions.$inferInsert> = {
+          const peerUpdates: {
+            updatedAt: string;
+            date?: string;
+            notes?: string | null;
+            amountCents?: number;
+          } = {
             updatedAt: now,
           };
           if (data.date !== undefined) peerUpdates.date = data.date;
           if (data.notes !== undefined) peerUpdates.notes = data.notes;
           if (data.amountCents !== undefined) peerUpdates.amountCents = -data.amountCents;
 
-          tx.update(transactions)
-            .set(peerUpdates)
-            .where(
-              and(
-                eq(transactions.id, existing.transferPeerId),
-                eq(transactions.memberId, memberId),
-              ),
-            )
-            .run();
+          tx.updateById(transactions, existing.transferPeerId, peerUpdates);
         }
       });
 
-      const updated = db
-        .select()
-        .from(transactions)
-        .where(and(eq(transactions.id, id), eq(transactions.memberId, memberId)))
-        .get()!;
-      return c.json(hydrateTransactions(db, memberId, [updated])[0]);
+      const updated = ws.findById(transactions, id)!;
+      return c.json(hydrateTransactions(ws, [updated])[0]);
     }
 
     // Validate referenced categories for standard transaction updates
     if (data.splits && data.splits.length >= 2) {
-      const splitCatIds = Array.from(new Set(data.splits.map((s) => s.categoryId)));
-      const foundCats = db
-        .select({ id: categories.id })
-        .from(categories)
-        .where(and(eq(categories.memberId, memberId), inArray(categories.id, splitCatIds)))
-        .all();
-      if (foundCats.length !== splitCatIds.length) {
+      if (!ws.allExist(categories, data.splits.map((s) => s.categoryId))) {
         return c.json({ error: 'One or more split categories were not found' }, 404);
       }
-    } else if (data.categoryId) {
-      const cat = db
-        .select({ id: categories.id })
-        .from(categories)
-        .where(and(eq(categories.id, data.categoryId), eq(categories.memberId, memberId)))
-        .get();
-      if (!cat) return c.json({ error: 'Category not found' }, 404);
+    } else if (data.categoryId && !ws.findById(categories, data.categoryId)) {
+      return c.json({ error: 'Category not found' }, 404);
     }
 
     // Standard transaction update
-    const existingSplits = db
-      .select()
-      .from(transactionSplits)
-      .where(eq(transactionSplits.transactionId, id))
-      .all();
-
+    const existingSplits = ws.listSplitsForTransactions([id]);
     const effectiveAmount = data.amountCents ?? existing.amountCents;
 
     if (data.splits !== undefined) {
@@ -468,7 +356,7 @@ export function createTransactionsRoutes(db: AppDatabase) {
       }
     }
 
-    db.transaction((tx) => {
+    ws.transaction((tx) => {
       const hasNewSplits = data.splits !== undefined && data.splits.length >= 2;
       const clearedSplits = data.splits !== undefined && data.splits.length === 0;
       const keepsExistingSplits = data.splits === undefined && existingSplits.length > 0;
@@ -482,77 +370,39 @@ export function createTransactionsRoutes(db: AppDatabase) {
               ? (data.categoryId ?? null)
               : existing.categoryId;
 
-      tx.update(transactions)
-        .set({
-          accountId: data.accountId ?? existing.accountId,
-          date: data.date ?? existing.date,
-          payee: data.payee ?? existing.payee,
-          notes: data.notes !== undefined ? data.notes : existing.notes,
-          amountCents: effectiveAmount,
-          categoryId: nextCategoryId,
-          updatedAt: now,
-        })
-        .where(and(eq(transactions.id, id), eq(transactions.memberId, memberId)))
-        .run();
+      tx.updateById(transactions, id, {
+        accountId: data.accountId ?? existing.accountId,
+        date: data.date ?? existing.date,
+        payee: data.payee ?? existing.payee,
+        notes: data.notes !== undefined ? data.notes : existing.notes,
+        amountCents: effectiveAmount,
+        categoryId: nextCategoryId,
+        updatedAt: now,
+      });
 
       if (data.splits !== undefined) {
-        tx.delete(transactionSplits).where(eq(transactionSplits.transactionId, id)).run();
-        for (const s of data.splits) {
-          tx.insert(transactionSplits)
-            .values({
-              id: crypto.randomUUID(),
-              transactionId: id,
-              categoryId: s.categoryId,
-              amountCents: s.amountCents,
-              memo: s.memo ?? null,
-            })
-            .run();
-        }
+        tx.replaceSplitsForTransaction(id, data.splits);
       }
     });
 
-    const updated = db
-      .select()
-      .from(transactions)
-      .where(and(eq(transactions.id, id), eq(transactions.memberId, memberId)))
-      .get()!;
-    return c.json(hydrateTransactions(db, memberId, [updated])[0]);
+    const updated = ws.findById(transactions, id)!;
+    return c.json(hydrateTransactions(ws, [updated])[0]);
   });
 
   app.delete('/:id', (c) => {
-    const memberId = c.get('member').id;
+    const ws = c.get('workspace');
     const id = c.req.param('id');
-    const existing = db
-      .select()
-      .from(transactions)
-      .where(and(eq(transactions.id, id), eq(transactions.memberId, memberId)))
-      .get();
+    const existing = ws.findById(transactions, id);
     if (!existing) return c.json({ error: 'Transaction not found' }, 404);
 
-    db.transaction((tx) => {
+    ws.transaction((tx) => {
       if (existing.isTransfer && existing.transferPeerId) {
         // Clear self-referencing FK before deleting both rows
-        tx.update(transactions)
-          .set({ transferPeerId: null })
-          .where(
-            and(
-              eq(transactions.memberId, memberId),
-              inArray(transactions.id, [id, existing.transferPeerId]),
-            ),
-          )
-          .run();
-        tx.delete(transactions)
-          .where(
-            and(
-              eq(transactions.memberId, memberId),
-              inArray(transactions.id, [id, existing.transferPeerId]),
-            ),
-          )
-          .run();
+        const pair = inArray(transactions.id, [id, existing.transferPeerId]);
+        tx.updateWhere(transactions, pair, { transferPeerId: null });
+        tx.deleteWhere(transactions, pair);
       } else {
-        tx.delete(transactions)
-          .where(and(eq(transactions.id, id), eq(transactions.memberId, memberId)))
-          .run();
+        tx.deleteById(transactions, id);
       }
     });
 
