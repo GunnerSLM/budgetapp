@@ -3,6 +3,8 @@ import { useSearchParams } from 'react-router-dom';
 import {
   CalendarClock,
   Check,
+  Database,
+  Download,
   FolderPlus,
   Pencil,
   Plus,
@@ -55,6 +57,7 @@ import {
 } from '../components/ui';
 import { PageSkeleton } from '../components/Skeletons';
 import { useToast } from '../components/ToastProvider';
+import { api } from '../lib/api';
 
 type Tab = 'categories' | 'rules' | 'recurring' | 'preferences' | 'household';
 const VALID_TABS: Tab[] = ['categories', 'rules', 'recurring', 'preferences', 'household'];
@@ -77,6 +80,7 @@ export function SettingsPage() {
   );
   const [pendingDeleteMember, setPendingDeleteMember] = useState<Member | null>(null);
   const [togglingMemberId, setTogglingMemberId] = useState<string | null>(null);
+  const [downloadingBackup, setDownloadingBackup] = useState(false);
 
   const { data: me, isLoading: meLoading } = useMe();
   const isOwner = me?.role === 'owner';
@@ -166,6 +170,26 @@ export function SettingsPage() {
     } catch (err) {
       setPendingDeleteMember(null);
       showToast(err instanceof Error ? err.message : 'Failed to remove Member');
+    }
+  };
+
+  const handleDownloadBackup = async () => {
+    setDownloadingBackup(true);
+    try {
+      const { blob, filename } = await api.downloadAdminBackup();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast(`Downloaded ${filename}`, 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to download database backup');
+    } finally {
+      setDownloadingBackup(false);
     }
   };
 
@@ -663,88 +687,114 @@ export function SettingsPage() {
           </Card>
 
           {isOwner && (
-            <Card className="overflow-hidden">
-              <div className="border-b border-border-soft px-5 py-3.5 flex items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-sm font-semibold text-ink flex items-center gap-2">
-                    <Users className="h-4 w-4 text-ink-muted" />
-                    Household Members
-                  </h2>
-                  <p className="text-xs text-ink-muted mt-0.5">
-                    New identities authenticated by your reverse proxy are provisioned
-                    automatically. Deactivate or remove Members to revoke access.
-                  </p>
+            <>
+              <Card className="overflow-hidden">
+                <div className="border-b border-border-soft px-5 py-3.5 flex items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-semibold text-ink flex items-center gap-2">
+                      <Users className="h-4 w-4 text-ink-muted" />
+                      Household Members
+                    </h2>
+                    <p className="text-xs text-ink-muted mt-0.5">
+                      New identities authenticated by your reverse proxy are provisioned
+                      automatically. Deactivate or remove Members to revoke access.
+                    </p>
+                  </div>
                 </div>
-              </div>
 
-              {membersLoading ? (
-                <div className="p-5">
-                  <PageSkeleton />
-                </div>
-              ) : membersList.length === 0 ? (
-                <div className="px-5 py-6 text-xs text-ink-muted">No Members provisioned yet.</div>
-              ) : (
-                <div className="divide-y divide-border-soft">
-                  {membersList.map((member) => {
-                    const isSelf = member.id === me?.id;
-                    return (
-                      <div
-                        key={member.id}
-                        className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-sm"
-                      >
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-medium text-ink">{member.displayName}</span>
-                            <Badge tone={member.role === 'owner' ? 'sage' : 'neutral'}>
-                              {member.role === 'owner' ? 'Owner' : 'Member'}
-                            </Badge>
-                            {!member.isActive && <Badge tone="terracotta">Deactivated</Badge>}
-                            {isSelf && <Badge tone="neutral">You</Badge>}
+                {membersLoading ? (
+                  <div className="p-5">
+                    <PageSkeleton />
+                  </div>
+                ) : membersList.length === 0 ? (
+                  <div className="px-5 py-6 text-xs text-ink-muted">No Members provisioned yet.</div>
+                ) : (
+                  <div className="divide-y divide-border-soft">
+                    {membersList.map((member) => {
+                      const isSelf = member.id === me?.id;
+                      return (
+                        <div
+                          key={member.id}
+                          className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-sm"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-medium text-ink">{member.displayName}</span>
+                              <Badge tone={member.role === 'owner' ? 'sage' : 'neutral'}>
+                                {member.role === 'owner' ? 'Owner' : 'Member'}
+                              </Badge>
+                              {!member.isActive && <Badge tone="terracotta">Deactivated</Badge>}
+                              {isSelf && <Badge tone="neutral">You</Badge>}
+                            </div>
+                            <div className="text-xs text-ink-muted mt-0.5">
+                              {member.externalIdentity}
+                              {member.email ? ` · ${member.email}` : ''} · Joined{' '}
+                              {formatDisplayDate(member.createdAt.slice(0, 10), locale)}
+                            </div>
                           </div>
-                          <div className="text-xs text-ink-muted mt-0.5">
-                            {member.externalIdentity}
-                            {member.email ? ` · ${member.email}` : ''} · Joined{' '}
-                            {formatDisplayDate(member.createdAt.slice(0, 10), locale)}
-                          </div>
+
+                          {!isSelf && (
+                            <div className="flex items-center gap-2">
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                disabled={togglingMemberId === member.id}
+                                onClick={() => handleToggleMemberActive(member)}
+                              >
+                                {member.isActive ? (
+                                  <>
+                                    <UserX className="h-3.5 w-3.5 text-amber" />
+                                    Deactivate
+                                  </>
+                                ) : (
+                                  <>
+                                    <UserCheck className="h-3.5 w-3.5 text-sage" />
+                                    Reactivate
+                                  </>
+                                )}
+                              </Button>
+                              <button
+                                type="button"
+                                onClick={() => setPendingDeleteMember(member)}
+                                className="rounded-lg p-1.5 text-ink-muted hover:bg-terracotta-soft hover:text-terracotta cursor-pointer"
+                                title="Remove Member"
+                                aria-label={`Remove Member ${member.displayName}`}
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </div>
+                          )}
                         </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </Card>
 
-                        {!isSelf && (
-                          <div className="flex items-center gap-2">
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              disabled={togglingMemberId === member.id}
-                              onClick={() => handleToggleMemberActive(member)}
-                            >
-                              {member.isActive ? (
-                                <>
-                                  <UserX className="h-3.5 w-3.5 text-amber" />
-                                  Deactivate
-                                </>
-                              ) : (
-                                <>
-                                  <UserCheck className="h-3.5 w-3.5 text-sage" />
-                                  Reactivate
-                                </>
-                              )}
-                            </Button>
-                            <button
-                              type="button"
-                              onClick={() => setPendingDeleteMember(member)}
-                              className="rounded-lg p-1.5 text-ink-muted hover:bg-terracotta-soft hover:text-terracotta cursor-pointer"
-                              title="Remove Member"
-                              aria-label={`Remove Member ${member.displayName}`}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
+              <Card className="p-5">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <h2 className="text-sm font-semibold text-ink flex items-center gap-2">
+                      <Database className="h-4 w-4 text-ink-muted" />
+                      Database Backup
+                    </h2>
+                    <p className="text-xs text-ink-muted mt-0.5">
+                      Download a consistent SQLite snapshot of the live Household database without
+                      interrupting active sessions.
+                    </p>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={downloadingBackup}
+                    onClick={handleDownloadBackup}
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    {downloadingBackup ? 'Preparing backup...' : 'Download database backup'}
+                  </Button>
                 </div>
-              )}
-            </Card>
+              </Card>
+            </>
           )}
         </div>
       )}

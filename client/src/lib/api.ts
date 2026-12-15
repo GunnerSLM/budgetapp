@@ -1,5 +1,6 @@
-import type {
-  AccountWithBalance,
+import {
+  todayIsoDate,
+  type AccountWithBalance,
   CategorizationRuleDetail,
   Category,
   CategoryGroupWithCategories,
@@ -33,6 +34,24 @@ import type {
   UpdateTransactionInput,
 } from '@budgetapp/shared';
 
+async function extractErrorMessage(res: Response): Promise<string> {
+  let message = `Request failed (${res.status})`;
+  try {
+    const data = await res.json();
+    if (typeof data?.error === 'string') {
+      message = data.error;
+    } else if (data?.error?.formErrors?.length) {
+      message = data.error.formErrors.join(', ');
+    } else if (data?.error?.fieldErrors) {
+      const first = Object.values(data.error.fieldErrors).flat()[0];
+      if (typeof first === 'string') message = first;
+    }
+  } catch {
+    // ignore json parse errors
+  }
+  return message;
+}
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     ...init,
@@ -43,21 +62,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   });
 
   if (!res.ok) {
-    let message = `Request failed (${res.status})`;
-    try {
-      const data = await res.json();
-      if (typeof data?.error === 'string') {
-        message = data.error;
-      } else if (data?.error?.formErrors?.length) {
-        message = data.error.formErrors.join(', ');
-      } else if (data?.error?.fieldErrors) {
-        const first = Object.values(data.error.fieldErrors).flat()[0];
-        if (typeof first === 'string') message = first;
-      }
-    } catch {
-      // ignore json parse errors
-    }
-    throw new Error(message);
+    throw new Error(await extractErrorMessage(res));
   }
 
   return res.json() as Promise<T>;
@@ -84,6 +89,17 @@ export const api = {
     }),
   deleteAdminMember: (id: string) =>
     request<{ deleted: boolean; id: string }>(`/api/admin/members/${id}`, { method: 'DELETE' }),
+  downloadAdminBackup: async (): Promise<{ blob: Blob; filename: string }> => {
+    const res = await fetch('/api/admin/backup');
+    if (!res.ok) {
+      throw new Error(await extractErrorMessage(res));
+    }
+    const disposition = res.headers.get('Content-Disposition') ?? '';
+    const match = disposition.match(/filename="?([^";]+)"?/i);
+    const filename = match?.[1] || `budget-${todayIsoDate()}.db`;
+    const blob = await res.blob();
+    return { blob, filename };
+  },
 
   getSettings: () => request<Settings>('/api/settings'),
   updateSettings: (input: UpdateSettingsInput) =>
