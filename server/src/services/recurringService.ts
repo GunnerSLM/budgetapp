@@ -1,11 +1,60 @@
+import crypto from 'node:crypto';
 import { asc, eq } from 'drizzle-orm';
-import type { RecurringCadence, RecurringItemDetail } from '@budgetapp/shared';
-import { recurringItems } from '../db/schema.js';
+import type {
+  LogRecurringInput,
+  RecurringCadence,
+  RecurringItemDetail,
+  TransactionDetail,
+} from '@budgetapp/shared';
+import { recurringItems, transactions } from '../db/schema.js';
 import type { MemberWorkspace } from './memberWorkspace.js';
+import { hydrateTransactions } from './ledgerService.js';
 
 export type RecurringRecord = typeof recurringItems.$inferSelect;
 
-export function advanceDueDate(isoDate: string, cadence: RecurringCadence): string {
+export type RecurringErrorCode = 'NOT_FOUND';
+
+export class RecurringError extends Error {
+  constructor(
+    public readonly code: RecurringErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'RecurringError';
+  }
+}
+
+export function recurringErrorStatus(error: RecurringError): 404 {
+  switch (error.code) {
+    case 'NOT_FOUND':
+      return 404;
+  }
+}
+
+export interface LogOccurrenceResult {
+  transaction: TransactionDetail;
+  recurringItem: RecurringItemDetail;
+}
+
+export interface ImportRecurringCandidate {
+  accountId: string;
+  date: string;
+  payee: string;
+  amountCents: number;
+}
+
+export interface RecurringImportMatch {
+  id: string;
+  name: string;
+  categoryId: string;
+}
+
+export interface ReconcileImportRow {
+  date: string;
+  recurringItemId?: string | null;
+}
+
+function advanceDueDate(isoDate: string, cadence: RecurringCadence): string {
   const [y, m, d] = isoDate.split('-').map(Number);
   if (!y || !m || !d) return isoDate;
 
@@ -25,17 +74,17 @@ export function advanceDueDate(isoDate: string, cadence: RecurringCadence): stri
   return `${targetYear}-${String(normalizedMonth + 1).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`;
 }
 
-export function daysBetween(isoA: string, isoB: string): number {
+function daysBetween(isoA: string, isoB: string): number {
   const a = Date.parse(`${isoA}T00:00:00Z`);
   const b = Date.parse(`${isoB}T00:00:00Z`);
   return Math.round(Math.abs(a - b) / 86_400_000);
 }
 
 /**
- * Returns the maximum number of days around `nextDueDate` within which an imported
+ * Maximum number of days around `nextDueDate` within which an imported
  * transaction is considered to satisfy that recurring occurrence.
  */
-export function recurringMatchWindowDays(cadence: RecurringCadence): number {
+function recurringMatchWindowDays(cadence: RecurringCadence): number {
   switch (cadence) {
     case 'weekly':
       return 3;
@@ -46,14 +95,9 @@ export function recurringMatchWindowDays(cadence: RecurringCadence): number {
   }
 }
 
-export function findMatchingRecurringItem(
+function findMatchingRecurringItem(
   items: RecurringRecord[],
-  candidate: {
-    accountId: string;
-    date: string;
-    payee: string;
-    amountCents: number;
-  },
+  candidate: ImportRecurringCandidate,
 ): RecurringRecord | null {
   const payeeLower = candidate.payee.toLowerCase();
 
@@ -108,16 +152,108 @@ export function hydrateRecurringItems(
   }));
 }
 
-export function listUpcomingRecurring(
+/**
+ * Atomically logs a recurring occurrence to the ledger and advances the item's `nextDueDate`.
+ */
+export function logOccurrence(
   workspace: MemberWorkspace,
-  month: string,
-): RecurringItemDetail[] {
+  recurringItemId: string,
+  overrides: LogRecurringInput = {},
+): LogOccurrenceResult {
+  const existing = workspace.findById(recurringItems, recurringItemId);
+  if (!existing) {
+    throw new RecurringError('NOT_FOUND', 'Recurring item not found');
+  }
+
+  const txDate = overrides.date ?? existing.nextDueDate;
+  const txAmount = overrides.amountCents ?? existing.amountCents;
+  const txNotes = overrides.notes ?? null;
+  const nextDue = advanceDueDate(existing.nextDueDate, existing.cadence);
+  const now = new Date().toISOString();
+  const txId = crypto.randomUUID();
+
+  workspace.transaction((tx) => {
+    tx.insert(transactions, {
+      id: txId,
+      accountId: existing.accountId,
+      date: txDate,
+      payee: existing.name,
+      notes: txNotes,
+      amountCents: txAmount,
+      categoryId: existing.categoryId,
+      isTransfer: false,
+      transferPeerId: null,
+      recurringItemId: existing.id,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    tx.updateById(recurringItems, existing.id, { nextDueDate: nextDue });
+  });
+
+  const createdTx = workspace.findById(transactions, txId)!;
+  const updatedRecurring = workspace.findById(recurringItems, existing.id)!;
+
+  return {
+    transaction: hydrateTransactions(workspace, [createdTx])[0],
+    recurringItem: hydrateRecurringItems(workspace, [updatedRecurring])[0],
+  };
+}
+
+/**
+ * Dry-run import matching against the Member's active recurring items (zero DB writes).
+ */
+export function matchImportCandidates(
+  workspace: MemberWorkspace,
+  candidates: ImportRecurringCandidate[],
+): (RecurringImportMatch | null)[] {
+  if (candidates.length === 0) return [];
+
+  const activeRecurring = workspace.findAll(recurringItems, {
+    where: eq(recurringItems.isActive, true),
+  });
+
+  return candidates.map((candidate) => {
+    const match = findMatchingRecurringItem(activeRecurring, candidate);
+    return match ? { id: match.id, name: match.name, categoryId: match.categoryId } : null;
+  });
+}
+
+/**
+ * Advances `nextDueDate` chronologically for imported rows linked to recurring items
+ * when each row falls within the item's current due window.
+ *
+ * Call inside the caller's `workspace.transaction(...)` so transaction inserts and
+ * recurring due-date updates commit atomically.
+ */
+export function reconcileImport(workspace: MemberWorkspace, rows: ReconcileImportRow[]): void {
+  const linkedRows = rows
+    .filter((row): row is { date: string; recurringItemId: string } => Boolean(row.recurringItemId))
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  for (const row of linkedRows) {
+    const rec = workspace.findById(recurringItems, row.recurringItemId);
+    if (!rec) continue;
+
+    const windowDays = recurringMatchWindowDays(rec.cadence);
+    if (daysBetween(rec.nextDueDate, row.date) <= windowDays) {
+      workspace.updateById(recurringItems, rec.id, {
+        nextDueDate: advanceDueDate(rec.nextDueDate, rec.cadence),
+      });
+    }
+  }
+}
+
+/**
+ * Returns hydrated active recurring items due on or before the end of `month`
+ * (including overdue items), ordered by due date then name.
+ */
+export function listUpcoming(workspace: MemberWorkspace, month: string): RecurringItemDetail[] {
   const allActive = workspace.findAll(recurringItems, {
     where: eq(recurringItems.isActive, true),
     orderBy: [asc(recurringItems.nextDueDate), asc(recurringItems.name)],
   });
 
-  // Include active items due on or before the end of the selected month (catches overdue + this month's upcoming)
   const monthEnd = `${month}-31`;
   const relevant = allActive.filter((r) => r.nextDueDate <= monthEnd);
   return hydrateRecurringItems(workspace, relevant);

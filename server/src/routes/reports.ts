@@ -1,17 +1,17 @@
 import { Hono } from 'hono';
-import { and, desc, gte, lte } from 'drizzle-orm';
 import {
   currentYearMonth,
   yearMonthSchema,
   type OverviewResponse,
 } from '@budgetapp/shared';
-import { transactions } from '../db/schema.js';
 import type { AppEnv } from '../middleware/auth.js';
 import { computeMonthlyBudget } from '../services/budgetService.js';
+import {
+  countUncategorizedTransactionsForMonth,
+  listTransactions,
+} from '../services/ledgerService.js';
 import { computeTrends } from '../services/trendsService.js';
-import { listUpcomingRecurring } from '../services/recurringService.js';
-import { uncategorizedTransactionCondition } from '../services/transactionQueries.js';
-import { hydrateTransactions } from './transactions.js';
+import { listUpcoming } from '../services/recurringService.js';
 
 export function createReportsRoutes() {
   const app = new Hono<AppEnv>();
@@ -25,20 +25,8 @@ export function createReportsRoutes() {
 
     const budget = computeMonthlyBudget(ws, month);
 
-    const uncategorizedCount = ws.count(
-      transactions,
-      and(
-        uncategorizedTransactionCondition(),
-        gte(transactions.date, `${month}-01`),
-        lte(transactions.date, `${month}-31`),
-      ),
-    );
-
-    const recentRows = ws.findAll(transactions, {
-      where: and(gte(transactions.date, `${month}-01`), lte(transactions.date, `${month}-31`)),
-      orderBy: [desc(transactions.date), desc(transactions.createdAt)],
-      limit: 8,
-    });
+    const uncategorizedCount = countUncategorizedTransactionsForMonth(ws, month);
+    const { transactions: recentTransactions } = listTransactions(ws, { month, limit: 8 });
 
     // Build budget snapshot: expense categories with activity or limits, prioritized by attention needed
     const expenseCategories = budget.groups
@@ -77,8 +65,8 @@ export function createReportsRoutes() {
         uncategorizedCount,
       },
       budgetSnapshot,
-      recentTransactions: hydrateTransactions(ws, recentRows),
-      upcomingRecurring: listUpcomingRecurring(ws, month),
+      recentTransactions,
+      upcomingRecurring: listUpcoming(ws, month),
     };
 
     return c.json(response);

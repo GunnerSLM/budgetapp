@@ -9,15 +9,10 @@ import {
   type ImportPreviewResponse,
   type ImportPreviewRow,
 } from '@budgetapp/shared';
-import { recurringItems, transactions } from '../db/schema.js';
+import { transactions } from '../db/schema.js';
 import type { MemberWorkspace } from './memberWorkspace.js';
 import { applyRulesToCandidate, getActiveRulesOrdered } from './ruleEngine.js';
-import {
-  advanceDueDate,
-  daysBetween,
-  findMatchingRecurringItem,
-  recurringMatchWindowDays,
-} from './recurringService.js';
+import { matchImportCandidates, reconcileImport } from './recurringService.js';
 
 export function normalizePayee(raw: string): string {
   return raw.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -359,21 +354,33 @@ export function previewImport(
   }
 
   const activeRules = getActiveRulesOrdered(workspace);
-  const activeRecurring = workspace.findAll(recurringItems, {
-    where: eq(recurringItems.isActive, true),
-  });
   const catMap = workspace.getCategoryNameMap();
+
+  // Apply auto-categorization rules first so deduplication checks both raw and rule-renamed payees
+  // and recurring matching uses the rule-normalized payee.
+  const ruleResults = rawItems.map((item) =>
+    applyRulesToCandidate(activeRules, {
+      payee: item.payee,
+      notes: item.notes,
+    }),
+  );
+
+  const recurringMatches = matchImportCandidates(
+    workspace,
+    rawItems.map((item, idx) => ({
+      accountId: input.accountId,
+      date: item.date,
+      payee: ruleResults[idx].payee,
+      amountCents: item.amountCents,
+    })),
+  );
 
   const seenExternalIdsInBatch = new Set<string>();
   const rawOccurrenceInBatch = new Map<string, number>();
   const normalizedOccurrenceInBatch = new Map<string, number>();
 
   const rows: ImportPreviewRow[] = rawItems.map((item, idx) => {
-    // Apply auto-categorization rules first so deduplication checks both raw and rule-renamed payees
-    const ruleResult = applyRulesToCandidate(activeRules, {
-      payee: item.payee,
-      notes: item.notes,
-    });
+    const ruleResult = ruleResults[idx];
 
     const rawBaseHash = computeImportHash(input.accountId, item.date, item.amountCents, item.payee);
     const rawOccurrence = (rawOccurrenceInBatch.get(rawBaseHash) ?? 0) + 1;
@@ -433,12 +440,7 @@ export function previewImport(
     }
 
     // Check recurring bill/income match
-    const recurringMatch = findMatchingRecurringItem(activeRecurring, {
-      accountId: input.accountId,
-      date: item.date,
-      payee: ruleResult.payee,
-      amountCents: item.amountCents,
-    });
+    const recurringMatch = recurringMatches[idx];
 
     const resolvedCategoryId = ruleResult.categoryId ?? recurringMatch?.categoryId ?? null;
 
@@ -502,20 +504,9 @@ export function commitImport(
         createdAt: now,
         updatedAt: now,
       });
-
-      // Advance recurring item's nextDueDate only when the imported row falls within the current due window
-      if (row.recurringItemId) {
-        const rec = tx.findById(recurringItems, row.recurringItemId);
-        if (rec) {
-          const windowDays = recurringMatchWindowDays(rec.cadence);
-          if (daysBetween(rec.nextDueDate, row.date) <= windowDays) {
-            tx.updateById(recurringItems, rec.id, {
-              nextDueDate: advanceDueDate(rec.nextDueDate, rec.cadence),
-            });
-          }
-        }
-      }
     }
+
+    reconcileImport(tx, orderedRows);
   });
 
   return { importedCount: input.rows.length };

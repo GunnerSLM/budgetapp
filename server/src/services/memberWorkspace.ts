@@ -18,7 +18,7 @@ import {
 import {
   uncategorizedTransactionCondition,
   type UncategorizedMonthTotals,
-} from './transactionQueries.js';
+} from './ledgerService.js';
 
 export type MemberScopedTable =
   | typeof settings

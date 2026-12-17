@@ -13,7 +13,6 @@ import {
 import { createDatabase } from '../db/index.js';
 import { seedDatabase } from '../db/seed.js';
 import { createApp } from '../app.js';
-import { advanceDueDate } from '../services/recurringService.js';
 import { compileRules, applyRulesToCandidate } from '../services/ruleEngine.js';
 
 describe('Comprehensive Coverage — Shared Utils, Services & Route Edge Cases', () => {
@@ -85,17 +84,6 @@ describe('Comprehensive Coverage — Shared Utils, Services & Route Edge Cases',
       expect(isValidLocale('de-DE')).toBe(true);
       expect(isValidLocale('123-bad')).toBe(false);
       expect(isValidLocale('')).toBe(false);
-    });
-  });
-
-  describe('Recurring date advancement', () => {
-    it('clamps month-end and leap-year dates across all cadences', () => {
-      expect(advanceDueDate('2026-01-31', 'monthly')).toBe('2026-02-28');
-      expect(advanceDueDate('2024-01-31', 'monthly')).toBe('2024-02-29');
-      expect(advanceDueDate('2024-02-29', 'yearly')).toBe('2025-02-28');
-      expect(advanceDueDate('2026-01-31', 'quarterly')).toBe('2026-04-30');
-      expect(advanceDueDate('2026-03-01', 'weekly')).toBe('2026-03-08');
-      expect(advanceDueDate('2026-03-01', 'biweekly')).toBe('2026-03-15');
     });
   });
 
@@ -327,6 +315,25 @@ describe('Comprehensive Coverage — Shared Utils, Services & Route Edge Cases',
         body: JSON.stringify({ accountId: 'nonexistent-account' }),
       });
       expect(missingAccountRes.status).toBe(404);
+
+      // Attempting to attach a category or splits to a transfer must return 400
+      const { category } = await getFirstExpenseCategory();
+      const catOnTransferRes = await req(`/api/transactions/${created.transaction.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ categoryId: category.id }),
+      });
+      expect(catOnTransferRes.status).toBe(400);
+
+      const splitsOnTransferRes = await req(`/api/transactions/${created.transaction.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          splits: [
+            { categoryId: category.id, amountCents: -10000 },
+            { categoryId: category.id, amountCents: -15000 },
+          ],
+        }),
+      });
+      expect(splitsOnTransferRes.status).toBe(400);
     });
 
     it('handles empty PATCH payloads, malformed JSON, invalid FKs, and invalid settings cleanly', async () => {

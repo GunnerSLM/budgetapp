@@ -1,0 +1,524 @@
+import crypto from 'node:crypto';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type Database from 'better-sqlite3';
+import { createDatabase, type AppDatabase } from '../db/index.js';
+import { accounts, categories, categoryGroups, members } from '../db/schema.js';
+import {
+  countUncategorizedTransactionsForMonth,
+  createTransaction,
+  deleteAccount,
+  deleteTransaction,
+  getTransaction,
+  LedgerError,
+  listTransactions,
+  updateTransaction,
+  type TransferCreationResult,
+} from '../services/ledgerService.js';
+import { createMemberWorkspace, type MemberWorkspace } from '../services/memberWorkspace.js';
+
+function insertMember(db: AppDatabase, id: string, role: 'owner' | 'member') {
+  db.insert(members)
+    .values({
+      id,
+      externalIdentity: `ext-${id}`,
+      email: `${id}@example.com`,
+      displayName: id,
+      role,
+      isActive: true,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    })
+    .run();
+}
+
+function seedMemberFixtures(ws: MemberWorkspace, prefix: string) {
+  const checking = ws.insert(accounts, {
+    id: `${prefix}-checking`,
+    name: `${prefix} Checking`,
+    type: 'checking',
+    openingBalanceCents: 100000,
+    openingBalanceDate: '2026-01-01',
+    isArchived: false,
+    createdAt: '2026-01-01T00:00:00.000Z',
+  });
+  const savings = ws.insert(accounts, {
+    id: `${prefix}-savings`,
+    name: `${prefix} Savings`,
+    type: 'savings',
+    openingBalanceCents: 50000,
+    openingBalanceDate: '2026-01-01',
+    isArchived: false,
+    createdAt: '2026-01-01T00:00:00.000Z',
+  });
+  const expenseGroup = ws.insert(categoryGroups, {
+    id: `${prefix}-grp-exp`,
+    name: 'Living',
+    kind: 'expense',
+    sortOrder: 0,
+  });
+  const groceries = ws.insert(categories, {
+    id: `${prefix}-cat-groceries`,
+    groupId: expenseGroup.id,
+    name: 'Groceries',
+    icon: null,
+    color: null,
+    defaultMonthlyLimitCents: 50000,
+    rolloverEnabled: false,
+    rolloverStartMonth: null,
+    isArchived: false,
+    sortOrder: 0,
+  });
+  const household = ws.insert(categories, {
+    id: `${prefix}-cat-household`,
+    groupId: expenseGroup.id,
+    name: 'Household',
+    icon: null,
+    color: null,
+    defaultMonthlyLimitCents: 20000,
+    rolloverEnabled: false,
+    rolloverStartMonth: null,
+    isArchived: false,
+    sortOrder: 1,
+  });
+
+  return { checking, savings, groceries, household };
+}
+
+function expectLedgerError(fn: () => unknown, code: LedgerError['code']): LedgerError {
+  try {
+    fn();
+  } catch (err) {
+    expect(err).toBeInstanceOf(LedgerError);
+    expect((err as LedgerError).code).toBe(code);
+    return err as LedgerError;
+  }
+  throw new Error(`Expected LedgerError(${code}), but no error was thrown`);
+}
+
+describe('Ledger module (MemberWorkspace seam)', () => {
+  let sqlite: Database.Database;
+  let db: AppDatabase;
+  let wsA: MemberWorkspace;
+  let wsB: MemberWorkspace;
+  let a: ReturnType<typeof seedMemberFixtures>;
+  let b: ReturnType<typeof seedMemberFixtures>;
+
+  beforeEach(() => {
+    const conn = createDatabase(':memory:');
+    sqlite = conn.sqlite;
+    db = conn.db;
+    insertMember(db, 'member-a', 'owner');
+    insertMember(db, 'member-b', 'member');
+    wsA = createMemberWorkspace(db, 'member-a');
+    wsB = createMemberWorkspace(db, 'member-b');
+    a = seedMemberFixtures(wsA, 'a');
+    b = seedMemberFixtures(wsB, 'b');
+  });
+
+  afterEach(() => {
+    sqlite.close();
+  });
+
+  it('lists and hydrates transactions with filters, escaped LIKE search, and pagination', () => {
+    const t1 = createTransaction(wsA, {
+      kind: 'standard',
+      accountId: a.checking.id,
+      date: '2026-03-05',
+      payee: '100% Organic_Market\\West',
+      notes: 'Weekly produce',
+      amountCents: -4500,
+      categoryId: a.groceries.id,
+    });
+    const t2 = createTransaction(wsA, {
+      kind: 'standard',
+      accountId: a.checking.id,
+      date: '2026-03-10',
+      payee: 'Target',
+      notes: 'Split run',
+      amountCents: -8000,
+      splits: [
+        { categoryId: a.groceries.id, amountCents: -5000, memo: 'food' },
+        { categoryId: a.household.id, amountCents: -3000, memo: 'soap' },
+      ],
+    });
+    const t3 = createTransaction(wsA, {
+      kind: 'standard',
+      accountId: a.savings.id,
+      date: '2026-03-15',
+      payee: 'Mystery Charge',
+      notes: null,
+      amountCents: -1200,
+      categoryId: null,
+    });
+    const transfer = createTransaction(wsA, {
+      kind: 'transfer',
+      fromAccountId: a.checking.id,
+      toAccountId: a.savings.id,
+      date: '2026-03-20',
+      amountCents: 25000,
+    }) as TransferCreationResult;
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: a.checking.id,
+      date: '2026-04-02',
+      payee: 'April Bakery',
+      amountCents: -900,
+      categoryId: a.groceries.id,
+    });
+    // Member B transaction must never appear in Member A queries
+    createTransaction(wsB, {
+      kind: 'standard',
+      accountId: b.checking.id,
+      date: '2026-03-12',
+      payee: '100% Organic_Market\\West',
+      amountCents: -9999,
+      categoryId: b.groceries.id,
+    });
+
+    // Month filter + total + hydration
+    const march = listTransactions(wsA, { month: '2026-03' });
+    expect(march.total).toBe(5);
+    expect(march.transactions).toHaveLength(5);
+
+    const hydratedTransfer = march.transactions.find((t) => t.id === transfer.transaction.id)!;
+    expect(hydratedTransfer.accountName).toBe('a Checking');
+    expect(hydratedTransfer.transferPeerAccountId).toBe(a.savings.id);
+    expect(hydratedTransfer.transferPeerAccountName).toBe('a Savings');
+
+    const hydratedSplit = march.transactions.find((t) => t.id === ('id' in t2 ? t2.id : ''))!;
+    expect(hydratedSplit.categoryId).toBeNull();
+    expect(hydratedSplit.splits).toHaveLength(2);
+    expect(hydratedSplit.splits.map((s) => s.categoryName).sort()).toEqual([
+      'Groceries',
+      'Household',
+    ]);
+
+    // Date range filter
+    const midMarch = listTransactions(wsA, { startDate: '2026-03-08', endDate: '2026-03-16' });
+    expect(midMarch.total).toBe(2);
+
+    // Account filter
+    const savingsOnly = listTransactions(wsA, { accountId: a.savings.id });
+    expect(savingsOnly.total).toBe(2);
+    expect(savingsOnly.transactions.every((t) => t.accountId === a.savings.id)).toBe(true);
+
+    // Category filter matches both direct and split transactions
+    const householdRes = listTransactions(wsA, { categoryId: a.household.id });
+    expect(householdRes.total).toBe(1);
+    expect(householdRes.transactions[0].payee).toBe('Target');
+
+    // Uncategorized filter excludes splits and transfers
+    const uncat = listTransactions(wsA, { uncategorizedOnly: true });
+    expect(uncat.total).toBe(1);
+    expect(uncat.transactions[0].id).toBe('id' in t3 ? t3.id : '');
+    expect(countUncategorizedTransactionsForMonth(wsA, '2026-03')).toBe(1);
+
+    // Transfers-only filter
+    const transfers = listTransactions(wsA, { transfersOnly: true });
+    expect(transfers.total).toBe(2);
+    expect(transfers.transactions.every((t) => t.isTransfer)).toBe(true);
+
+    // Escaped LIKE wildcard search (%, _, \ match literally)
+    const wildcardMatch = listTransactions(wsA, { search: '100% organic_market\\w' });
+    expect(wildcardMatch.total).toBe(1);
+    expect(wildcardMatch.transactions[0].id).toBe('id' in t1 ? t1.id : '');
+    expect(listTransactions(wsA, { search: '100X' }).total).toBe(0);
+
+    // Pagination
+    const page1 = listTransactions(wsA, { month: '2026-03', limit: 2, offset: 0 });
+    const page2 = listTransactions(wsA, { month: '2026-03', limit: 2, offset: 2 });
+    expect(page1.total).toBe(5);
+    expect(page1.transactions).toHaveLength(2);
+    expect(page2.transactions).toHaveLength(2);
+    expect(page1.transactions[0].id).not.toBe(page2.transactions[0].id);
+  });
+
+  it('enforces creation invariants for standard, split, and transfer transactions and rejects cross-Member FKs', () => {
+    // Standard transaction updates account balance
+    const std = createTransaction(wsA, {
+      kind: 'standard',
+      accountId: a.checking.id,
+      date: '2026-03-01',
+      payee: 'Coffee Shop',
+      amountCents: -650,
+      categoryId: a.groceries.id,
+    });
+    expect('id' in std && std.categoryName).toBe('Groceries');
+    expect(wsA.getAccountWithBalance(a.checking.id)?.balanceCents).toBe(100000 - 650);
+
+    // Split transaction clears parent categoryId even if supplied
+    const split = createTransaction(wsA, {
+      kind: 'standard',
+      accountId: a.checking.id,
+      date: '2026-03-02',
+      payee: 'Superstore',
+      amountCents: -10000,
+      categoryId: a.groceries.id,
+      splits: [
+        { categoryId: a.groceries.id, amountCents: -7000 },
+        { categoryId: a.household.id, amountCents: -3000 },
+      ],
+    });
+    expect('id' in split && split.categoryId).toBeNull();
+    expect('id' in split && split.splits).toHaveLength(2);
+
+    // Split validation failures: sum mismatch, single split, zero split, wrong-sign split
+    expectLedgerError(
+      () =>
+        createTransaction(wsA, {
+          kind: 'standard',
+          accountId: a.checking.id,
+          date: '2026-03-02',
+          payee: 'Bad Sum',
+          amountCents: -10000,
+          splits: [
+            { categoryId: a.groceries.id, amountCents: -6000 },
+            { categoryId: a.household.id, amountCents: -3000 },
+          ],
+        }),
+      'VALIDATION',
+    );
+    expectLedgerError(
+      () =>
+        createTransaction(wsA, {
+          kind: 'standard',
+          accountId: a.checking.id,
+          date: '2026-03-02',
+          payee: 'Single Split',
+          amountCents: -5000,
+          splits: [{ categoryId: a.groceries.id, amountCents: -5000 }],
+        }),
+      'VALIDATION',
+    );
+    expectLedgerError(
+      () =>
+        createTransaction(wsA, {
+          kind: 'standard',
+          accountId: a.checking.id,
+          date: '2026-03-02',
+          payee: 'Zero Split',
+          amountCents: -5000,
+          splits: [
+            { categoryId: a.groceries.id, amountCents: -5000 },
+            { categoryId: a.household.id, amountCents: 0 },
+          ],
+        }),
+      'VALIDATION',
+    );
+    expectLedgerError(
+      () =>
+        createTransaction(wsA, {
+          kind: 'standard',
+          accountId: a.checking.id,
+          date: '2026-03-02',
+          payee: 'Wrong Sign Split',
+          amountCents: -5000,
+          splits: [
+            { categoryId: a.groceries.id, amountCents: -6000 },
+            { categoryId: a.household.id, amountCents: 1000 },
+          ],
+        }),
+      'VALIDATION',
+    );
+
+    // Self-transfer rejected
+    expectLedgerError(
+      () =>
+        createTransaction(wsA, {
+          kind: 'transfer',
+          fromAccountId: a.checking.id,
+          toAccountId: a.checking.id,
+          date: '2026-03-03',
+          amountCents: 5000,
+        }),
+      'VALIDATION',
+    );
+
+    // Cross-Member FK rejections
+    expectLedgerError(
+      () =>
+        createTransaction(wsA, {
+          kind: 'standard',
+          accountId: b.checking.id,
+          date: '2026-03-03',
+          payee: 'Foreign Account',
+          amountCents: -1000,
+        }),
+      'NOT_FOUND',
+    );
+    expectLedgerError(
+      () =>
+        createTransaction(wsA, {
+          kind: 'standard',
+          accountId: a.checking.id,
+          date: '2026-03-03',
+          payee: 'Foreign Category',
+          amountCents: -1000,
+          categoryId: b.groceries.id,
+        }),
+      'NOT_FOUND',
+    );
+    expectLedgerError(
+      () =>
+        createTransaction(wsA, {
+          kind: 'standard',
+          accountId: a.checking.id,
+          date: '2026-03-03',
+          payee: 'Foreign Split Category',
+          amountCents: -1000,
+          splits: [
+            { categoryId: a.groceries.id, amountCents: -500 },
+            { categoryId: b.household.id, amountCents: -500 },
+          ],
+        }),
+      'NOT_FOUND',
+    );
+    expectLedgerError(
+      () =>
+        createTransaction(wsA, {
+          kind: 'transfer',
+          fromAccountId: a.checking.id,
+          toAccountId: b.savings.id,
+          date: '2026-03-03',
+          amountCents: 5000,
+        }),
+      'NOT_FOUND',
+    );
+  });
+
+  it('synchronizes transfer peers on update, rejects category/splits on transfers, and handles split transitions', () => {
+    const transfer = createTransaction(wsA, {
+      kind: 'transfer',
+      fromAccountId: a.checking.id,
+      toAccountId: a.savings.id,
+      date: '2026-03-10',
+      amountCents: 20000,
+      notes: 'Initial note',
+    }) as TransferCreationResult;
+
+    // Sync amount, date, notes to peer
+    const updatedTransfer = updateTransaction(wsA, transfer.transaction.id, {
+      amountCents: -30000,
+      date: '2026-03-12',
+      notes: 'Updated note',
+    });
+    expect(updatedTransfer.amountCents).toBe(-30000);
+    expect(updatedTransfer.date).toBe('2026-03-12');
+    expect(updatedTransfer.notes).toBe('Updated note');
+
+    const peer = getTransaction(wsA, transfer.peerTransaction.id);
+    expect(peer.amountCents).toBe(30000);
+    expect(peer.date).toBe('2026-03-12');
+    expect(peer.notes).toBe('Updated note');
+
+    // Reject self-transfer, category, and splits on transfer
+    expectLedgerError(
+      () => updateTransaction(wsA, transfer.transaction.id, { accountId: a.savings.id }),
+      'VALIDATION',
+    );
+    expectLedgerError(
+      () => updateTransaction(wsA, transfer.transaction.id, { categoryId: a.groceries.id }),
+      'VALIDATION',
+    );
+    expectLedgerError(
+      () =>
+        updateTransaction(wsA, transfer.transaction.id, {
+          splits: [
+            { categoryId: a.groceries.id, amountCents: -20000 },
+            { categoryId: a.household.id, amountCents: -10000 },
+          ],
+        }),
+      'VALIDATION',
+    );
+
+    // Standard -> Split -> Standard transitions
+    const std = createTransaction(wsA, {
+      kind: 'standard',
+      accountId: a.checking.id,
+      date: '2026-03-15',
+      payee: 'Corner Store',
+      amountCents: -4000,
+      categoryId: a.groceries.id,
+    });
+    if (!('id' in std)) throw new Error('Expected standard transaction');
+
+    // Standard -> Split clears categoryId
+    const asSplit = updateTransaction(wsA, std.id, {
+      splits: [
+        { categoryId: a.groceries.id, amountCents: -2500 },
+        { categoryId: a.household.id, amountCents: -1500 },
+      ],
+    });
+    expect(asSplit.categoryId).toBeNull();
+    expect(asSplit.splits).toHaveLength(2);
+
+    // Changing amount without updated splits is rejected
+    expectLedgerError(() => updateTransaction(wsA, std.id, { amountCents: -5000 }), 'VALIDATION');
+
+    // Editing notes preserves splits and keeps categoryId null
+    const editedNotes = updateTransaction(wsA, std.id, { notes: 'Receipt saved' });
+    expect(editedNotes.categoryId).toBeNull();
+    expect(editedNotes.splits).toHaveLength(2);
+    expect(editedNotes.notes).toBe('Receipt saved');
+
+    // Split -> Standard clears splits and assigns category
+    const backToStd = updateTransaction(wsA, std.id, {
+      splits: [],
+      categoryId: a.household.id,
+    });
+    expect(backToStd.splits).toEqual([]);
+    expect(backToStd.categoryId).toBe(a.household.id);
+
+    // Cross-Member update rejected
+    expectLedgerError(() => updateTransaction(wsB, std.id, { payee: 'Hacked' }), 'NOT_FOUND');
+  });
+
+  it('deletes transfer pairs atomically and cleans up surviving transfer peers when deleting an Account', () => {
+    const transfer1 = createTransaction(wsA, {
+      kind: 'transfer',
+      fromAccountId: a.checking.id,
+      toAccountId: a.savings.id,
+      date: '2026-03-01',
+      amountCents: 15000,
+    }) as TransferCreationResult;
+
+    // Deleting one side deletes its peer
+    const delResult = deleteTransaction(wsA, transfer1.transaction.id);
+    expect(delResult).toEqual({
+      deleted: true,
+      id: transfer1.transaction.id,
+      deletedPeerId: transfer1.peerTransaction.id,
+    });
+    expectLedgerError(() => getTransaction(wsA, transfer1.transaction.id), 'NOT_FOUND');
+    expectLedgerError(() => getTransaction(wsA, transfer1.peerTransaction.id), 'NOT_FOUND');
+
+    // Create another transfer, then delete the source Account
+    const transfer2 = createTransaction(wsA, {
+      kind: 'transfer',
+      fromAccountId: a.checking.id,
+      toAccountId: a.savings.id,
+      date: '2026-03-05',
+      amountCents: 20000,
+    }) as TransferCreationResult;
+
+    // Member B cannot delete Member A's account
+    expectLedgerError(() => deleteAccount(wsB, a.checking.id), 'NOT_FOUND');
+
+    const accDel = deleteAccount(wsA, a.checking.id);
+    expect(accDel).toEqual({ deleted: true, id: a.checking.id });
+
+    // Surviving peer in Savings is converted to a normal non-transfer transaction (no orphan)
+    const survivingPeer = getTransaction(wsA, transfer2.peerTransaction.id);
+    expect(survivingPeer.isTransfer).toBe(false);
+    expect(survivingPeer.transferPeerId).toBeNull();
+    expect(survivingPeer.amountCents).toBe(20000);
+    expect(wsA.getAccountWithBalance(a.savings.id)?.balanceCents).toBe(50000 + 20000);
+
+    // Zero orphaned half-transfers remain
+    const allRemaining = listTransactions(wsA).transactions;
+    expect(allRemaining.filter((t) => t.isTransfer && !t.transferPeerId)).toEqual([]);
+
+    // Nonexistent delete throws NOT_FOUND
+    expectLedgerError(() => deleteTransaction(wsA, crypto.randomUUID()), 'NOT_FOUND');
+    expectLedgerError(() => deleteAccount(wsA, crypto.randomUUID()), 'NOT_FOUND');
+  });
+});

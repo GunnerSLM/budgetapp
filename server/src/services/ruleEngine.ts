@@ -2,7 +2,7 @@ import { asc, eq } from 'drizzle-orm';
 import { validateSafeRegex } from '@budgetapp/shared';
 import { categorizationRules, transactions } from '../db/schema.js';
 import type { MemberWorkspace } from './memberWorkspace.js';
-import { uncategorizedTransactionCondition } from './transactionQueries.js';
+import { uncategorizedTransactionCondition } from './ledgerService.js';
 
 export type RuleRecord = typeof categorizationRules.$inferSelect;
 

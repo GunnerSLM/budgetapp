@@ -1,16 +1,27 @@
 import crypto from 'node:crypto';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { asc } from 'drizzle-orm';
 import {
   createRecurringSchema,
   logRecurringSchema,
   updateRecurringSchema,
 } from '@budgetapp/shared';
-import { accounts, categories, recurringItems, transactions } from '../db/schema.js';
+import { accounts, categories, recurringItems } from '../db/schema.js';
 import { hasPatchValues, parseJsonBody } from '../lib/http.js';
 import type { AppEnv } from '../middleware/auth.js';
-import { advanceDueDate, hydrateRecurringItems } from '../services/recurringService.js';
-import { hydrateTransactions } from './transactions.js';
+import {
+  hydrateRecurringItems,
+  logOccurrence,
+  RecurringError,
+  recurringErrorStatus,
+} from '../services/recurringService.js';
+
+function handleRecurringError(c: Context<AppEnv>, err: unknown): Response {
+  if (err instanceof RecurringError) {
+    return c.json({ error: err.message }, recurringErrorStatus(err));
+  }
+  throw err;
+}
 
 export function createRecurringRoutes() {
   const app = new Hono<AppEnv>();
@@ -89,8 +100,6 @@ export function createRecurringRoutes() {
   app.post('/:id/log', async (c) => {
     const ws = c.get('workspace');
     const id = c.req.param('id');
-    const existing = ws.findById(recurringItems, id);
-    if (!existing) return c.json({ error: 'Recurring item not found' }, 404);
 
     let body: unknown = {};
     try {
@@ -101,42 +110,11 @@ export function createRecurringRoutes() {
     const parsed = logRecurringSchema.safeParse(body);
     if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
 
-    const txDate = parsed.data.date ?? existing.nextDueDate;
-    const txAmount = parsed.data.amountCents ?? existing.amountCents;
-    const txNotes = parsed.data.notes ?? null;
-    const nextDue = advanceDueDate(existing.nextDueDate, existing.cadence);
-    const now = new Date().toISOString();
-    const txId = crypto.randomUUID();
-
-    ws.transaction((tx) => {
-      tx.insert(transactions, {
-        id: txId,
-        accountId: existing.accountId,
-        date: txDate,
-        payee: existing.name,
-        notes: txNotes,
-        amountCents: txAmount,
-        categoryId: existing.categoryId,
-        isTransfer: false,
-        transferPeerId: null,
-        recurringItemId: existing.id,
-        createdAt: now,
-        updatedAt: now,
-      });
-
-      tx.updateById(recurringItems, existing.id, { nextDueDate: nextDue });
-    });
-
-    const createdTx = ws.findById(transactions, txId)!;
-    const updatedRecurring = ws.findById(recurringItems, existing.id)!;
-
-    return c.json(
-      {
-        transaction: hydrateTransactions(ws, [createdTx])[0],
-        recurringItem: hydrateRecurringItems(ws, [updatedRecurring])[0],
-      },
-      201,
-    );
+    try {
+      return c.json(logOccurrence(ws, id, parsed.data), 201);
+    } catch (err) {
+      return handleRecurringError(c, err);
+    }
   });
 
   return app;
