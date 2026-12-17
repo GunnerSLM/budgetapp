@@ -11,6 +11,8 @@
     "build": "npm run build -w @budgetapp/shared && npm run build -w @budgetapp/server && npm run build -w @budgetapp/client",
     "start": "npm run start -w @budgetapp/server",
     "test": "npm run test -w @budgetapp/server",
+    "check": "npm test && npm run build",
+    "prepare": "node -e \"const { execSync } = require('node:child_process'); try { execSync('git rev-parse --is-inside-work-tree', { stdio: 'ignore' }); execSync('git config core.hooksPath .githooks', { stdio: 'ignore' }); } catch {}\"",
     "db:generate": "npm run db:generate -w @budgetapp/server",
     "db:seed": "npm run db:seed -w @budgetapp/server"
   },
