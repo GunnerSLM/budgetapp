@@ -1,18 +1,307 @@
-import { and, asc, gte, lte } from 'drizzle-orm';
+import crypto from 'node:crypto';
+import { and, asc, eq, gte, lte } from 'drizzle-orm';
 import {
   addMonths,
+  currentYearMonth,
   listMonthsInclusive,
+  yearMonthSchema,
+  type CategoryGroupWithCategories,
+  type CreateCategoryGroupInput,
+  type CreateCategoryInput,
   type MonthlyBudgetCategory,
   type MonthlyBudgetGroup,
   type MonthlyBudgetResponse,
+  type SetMonthlyBudgetInput,
+  type UpdateCategoryGroupInput,
+  type UpdateCategoryInput,
 } from '@budgetapp/shared';
 import { categories, categoryGroups, monthlyBudgets } from '../db/schema.js';
+import { hasPatchValues } from '../lib/http.js';
 import type { MemberWorkspace } from './memberWorkspace.js';
+
+export type BudgetErrorCode = 'VALIDATION' | 'NOT_FOUND' | 'CONFLICT';
+
+export class BudgetError extends Error {
+  constructor(
+    public readonly code: BudgetErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'BudgetError';
+  }
+}
+
+export function budgetErrorStatus(error: BudgetError): 400 | 404 | 409 {
+  switch (error.code) {
+    case 'VALIDATION':
+      return 400;
+    case 'NOT_FOUND':
+      return 404;
+    case 'CONFLICT':
+      return 409;
+  }
+}
+
+export type CategoryGroupRecord = typeof categoryGroups.$inferSelect;
+export type CategoryRecord = typeof categories.$inferSelect;
+
+export interface DeleteBudgetEntityResult {
+  deleted: true;
+  id: string;
+}
+
+export function listCategoryGroups(
+  workspace: MemberWorkspace,
+  options?: { includeArchived?: boolean },
+): CategoryGroupWithCategories[] {
+  const includeArchived = options?.includeArchived ?? false;
+
+  const groups = workspace.findAll(categoryGroups, {
+    orderBy: [asc(categoryGroups.sortOrder), asc(categoryGroups.name)],
+  });
+
+  const cats = workspace
+    .findAll(categories, {
+      orderBy: [asc(categories.sortOrder), asc(categories.name)],
+    })
+    .filter((cat) => includeArchived || !cat.isArchived);
+
+  const byGroup = new Map<string, typeof cats>();
+  for (const cat of cats) {
+    const list = byGroup.get(cat.groupId) ?? [];
+    list.push(cat);
+    byGroup.set(cat.groupId, list);
+  }
+
+  return groups.map((g) => ({
+    ...g,
+    categories: byGroup.get(g.id) ?? [],
+  }));
+}
+
+export function createCategoryGroup(
+  workspace: MemberWorkspace,
+  input: CreateCategoryGroupInput,
+): CategoryGroupWithCategories {
+  const inserted = workspace.insert(categoryGroups, {
+    id: crypto.randomUUID(),
+    name: input.name,
+    kind: input.kind,
+    sortOrder: input.sortOrder ?? 0,
+  });
+
+  return { ...inserted, categories: [] };
+}
+
+export function updateCategoryGroup(
+  workspace: MemberWorkspace,
+  id: string,
+  input: UpdateCategoryGroupInput,
+): CategoryGroupRecord {
+  const existing = workspace.findById(categoryGroups, id);
+  if (!existing) {
+    throw new BudgetError('NOT_FOUND', 'Category group not found');
+  }
+
+  if (!hasPatchValues(input)) {
+    return existing;
+  }
+
+  return workspace.updateById(categoryGroups, id, input)!;
+}
+
+export function deleteCategoryGroup(
+  workspace: MemberWorkspace,
+  id: string,
+): DeleteBudgetEntityResult {
+  const existing = workspace.findById(categoryGroups, id);
+  if (!existing) {
+    throw new BudgetError('NOT_FOUND', 'Category group not found');
+  }
+
+  const groupCatIds = workspace
+    .findAll(categories, { where: eq(categories.groupId, id) })
+    .map((cat) => cat.id);
+
+  if (workspace.hasSplitReferencingCategories(groupCatIds)) {
+    throw new BudgetError(
+      'CONFLICT',
+      'Cannot delete category group because one or more of its categories are used by split transactions. Archive them or reassign those splits first.',
+    );
+  }
+
+  workspace.deleteById(categoryGroups, id);
+  return { deleted: true, id };
+}
+
+function resolveRolloverStartMonth(
+  rolloverEnabled: boolean,
+  requestedStartMonth: string | null | undefined,
+  existingStartMonth: string | null = null,
+): string | null | undefined {
+  if (rolloverEnabled) {
+    if (requestedStartMonth !== undefined) {
+      return requestedStartMonth ?? currentYearMonth();
+    }
+    return existingStartMonth ?? currentYearMonth();
+  }
+  return requestedStartMonth;
+}
+
+export function createCategory(
+  workspace: MemberWorkspace,
+  input: CreateCategoryInput,
+): CategoryRecord {
+  const group = workspace.findById(categoryGroups, input.groupId);
+  if (!group) {
+    throw new BudgetError('NOT_FOUND', 'Category group not found');
+  }
+
+  const rolloverStartMonth =
+    resolveRolloverStartMonth(input.rolloverEnabled, input.rolloverStartMonth) ?? null;
+
+  return workspace.insert(categories, {
+    id: crypto.randomUUID(),
+    groupId: input.groupId,
+    name: input.name,
+    icon: input.icon ?? null,
+    color: input.color ?? null,
+    defaultMonthlyLimitCents: input.defaultMonthlyLimitCents,
+    rolloverEnabled: input.rolloverEnabled,
+    rolloverStartMonth,
+    isArchived: false,
+    sortOrder: input.sortOrder ?? 0,
+  });
+}
+
+export function updateCategory(
+  workspace: MemberWorkspace,
+  id: string,
+  input: UpdateCategoryInput,
+): CategoryRecord {
+  const existing = workspace.findById(categories, id);
+  if (!existing) {
+    throw new BudgetError('NOT_FOUND', 'Category not found');
+  }
+
+  if (!hasPatchValues(input)) {
+    return existing;
+  }
+
+  if (input.groupId !== undefined && !workspace.findById(categoryGroups, input.groupId)) {
+    throw new BudgetError('NOT_FOUND', 'Category group not found');
+  }
+
+  const patchValues: UpdateCategoryInput = { ...input };
+  const effectiveRolloverEnabled = patchValues.rolloverEnabled ?? existing.rolloverEnabled;
+  const resolvedStartMonth = resolveRolloverStartMonth(
+    effectiveRolloverEnabled,
+    patchValues.rolloverStartMonth,
+    existing.rolloverStartMonth,
+  );
+  if (resolvedStartMonth !== undefined) {
+    patchValues.rolloverStartMonth = resolvedStartMonth;
+  }
+
+  return workspace.updateById(categories, id, patchValues)!;
+}
+
+export function deleteCategory(
+  workspace: MemberWorkspace,
+  id: string,
+): DeleteBudgetEntityResult {
+  const existing = workspace.findById(categories, id);
+  if (!existing) {
+    throw new BudgetError('NOT_FOUND', 'Category not found');
+  }
+
+  if (workspace.hasSplitReferencingCategories([id])) {
+    throw new BudgetError(
+      'CONFLICT',
+      'Cannot delete category because it is used by split transactions. Archive it or reassign those splits first.',
+    );
+  }
+
+  workspace.deleteById(categories, id);
+  return { deleted: true, id };
+}
+
+function assertValidMonth(month: string): void {
+  if (!yearMonthSchema.safeParse(month).success) {
+    throw new BudgetError('VALIDATION', 'Invalid month format. Expected YYYY-MM.');
+  }
+}
+
+function monthlyBudgetKey(categoryId: string, month: string) {
+  return and(eq(monthlyBudgets.categoryId, categoryId), eq(monthlyBudgets.month, month))!;
+}
+
+function assertValidMonthAndCategory(
+  workspace: MemberWorkspace,
+  month: string,
+  categoryId: string,
+): CategoryRecord {
+  assertValidMonth(month);
+
+  const cat = workspace.findById(categories, categoryId);
+  if (!cat) {
+    throw new BudgetError('NOT_FOUND', 'Category not found');
+  }
+  return cat;
+}
+
+export function setMonthlyBudgetOverride(
+  workspace: MemberWorkspace,
+  month: string,
+  categoryId: string,
+  input: SetMonthlyBudgetInput,
+): MonthlyBudgetResponse {
+  assertValidMonthAndCategory(workspace, month, categoryId);
+
+  const { limitCents, applyToDefault } = input;
+  const overrideKey = monthlyBudgetKey(categoryId, month);
+
+  workspace.transaction((tx) => {
+    if (applyToDefault) {
+      tx.updateById(categories, categoryId, { defaultMonthlyLimitCents: limitCents });
+      tx.deleteWhere(monthlyBudgets, overrideKey);
+    } else {
+      const existing = tx.findFirst(monthlyBudgets, overrideKey);
+
+      if (existing) {
+        tx.updateById(monthlyBudgets, existing.id, { limitCents });
+      } else {
+        tx.insert(monthlyBudgets, {
+          id: crypto.randomUUID(),
+          categoryId,
+          month,
+          limitCents,
+        });
+      }
+    }
+  });
+
+  return computeMonthlyBudget(workspace, month);
+}
+
+export function clearMonthlyBudgetOverride(
+  workspace: MemberWorkspace,
+  month: string,
+  categoryId: string,
+): MonthlyBudgetResponse {
+  assertValidMonthAndCategory(workspace, month, categoryId);
+
+  workspace.deleteWhere(monthlyBudgets, monthlyBudgetKey(categoryId, month));
+
+  return computeMonthlyBudget(workspace, month);
+}
 
 export function computeMonthlyBudget(
   workspace: MemberWorkspace,
   month: string,
 ): MonthlyBudgetResponse {
+  assertValidMonth(month);
+
   const groups = workspace.findAll(categoryGroups, {
     orderBy: [asc(categoryGroups.sortOrder), asc(categoryGroups.name)],
   });
