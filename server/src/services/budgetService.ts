@@ -45,7 +45,7 @@ export function budgetErrorStatus(error: BudgetError): 400 | 404 | 409 {
 export type CategoryGroupRecord = typeof categoryGroups.$inferSelect;
 export type CategoryRecord = typeof categories.$inferSelect;
 
-export interface DeleteResult {
+export interface DeleteBudgetEntityResult {
   deleted: true;
   id: string;
 }
@@ -110,7 +110,10 @@ export function updateCategoryGroup(
   return workspace.updateById(categoryGroups, id, input)!;
 }
 
-export function deleteCategoryGroup(workspace: MemberWorkspace, id: string): DeleteResult {
+export function deleteCategoryGroup(
+  workspace: MemberWorkspace,
+  id: string,
+): DeleteBudgetEntityResult {
   const existing = workspace.findById(categoryGroups, id);
   if (!existing) {
     throw new BudgetError('NOT_FOUND', 'Category group not found');
@@ -203,7 +206,10 @@ export function updateCategory(
   return workspace.updateById(categories, id, patchValues)!;
 }
 
-export function deleteCategory(workspace: MemberWorkspace, id: string): DeleteResult {
+export function deleteCategory(
+  workspace: MemberWorkspace,
+  id: string,
+): DeleteBudgetEntityResult {
   const existing = workspace.findById(categories, id);
   if (!existing) {
     throw new BudgetError('NOT_FOUND', 'Category not found');
@@ -226,33 +232,41 @@ function assertValidMonth(month: string): void {
   }
 }
 
-export function setMonthlyBudgetOverride(
+function monthlyBudgetKey(categoryId: string, month: string) {
+  return and(eq(monthlyBudgets.categoryId, categoryId), eq(monthlyBudgets.month, month))!;
+}
+
+function assertValidMonthAndCategory(
   workspace: MemberWorkspace,
   month: string,
   categoryId: string,
-  input: SetMonthlyBudgetInput,
-): MonthlyBudgetResponse {
+): CategoryRecord {
   assertValidMonth(month);
 
   const cat = workspace.findById(categories, categoryId);
   if (!cat) {
     throw new BudgetError('NOT_FOUND', 'Category not found');
   }
+  return cat;
+}
+
+export function setMonthlyBudgetOverride(
+  workspace: MemberWorkspace,
+  month: string,
+  categoryId: string,
+  input: SetMonthlyBudgetInput,
+): MonthlyBudgetResponse {
+  assertValidMonthAndCategory(workspace, month, categoryId);
 
   const { limitCents, applyToDefault } = input;
+  const overrideKey = monthlyBudgetKey(categoryId, month);
 
   workspace.transaction((tx) => {
     if (applyToDefault) {
       tx.updateById(categories, categoryId, { defaultMonthlyLimitCents: limitCents });
-      tx.deleteWhere(
-        monthlyBudgets,
-        and(eq(monthlyBudgets.categoryId, categoryId), eq(monthlyBudgets.month, month))!,
-      );
+      tx.deleteWhere(monthlyBudgets, overrideKey);
     } else {
-      const existing = tx.findFirst(
-        monthlyBudgets,
-        and(eq(monthlyBudgets.categoryId, categoryId), eq(monthlyBudgets.month, month)),
-      );
+      const existing = tx.findFirst(monthlyBudgets, overrideKey);
 
       if (existing) {
         tx.updateById(monthlyBudgets, existing.id, { limitCents });
@@ -275,17 +289,9 @@ export function clearMonthlyBudgetOverride(
   month: string,
   categoryId: string,
 ): MonthlyBudgetResponse {
-  assertValidMonth(month);
+  assertValidMonthAndCategory(workspace, month, categoryId);
 
-  const cat = workspace.findById(categories, categoryId);
-  if (!cat) {
-    throw new BudgetError('NOT_FOUND', 'Category not found');
-  }
-
-  workspace.deleteWhere(
-    monthlyBudgets,
-    and(eq(monthlyBudgets.categoryId, categoryId), eq(monthlyBudgets.month, month))!,
-  );
+  workspace.deleteWhere(monthlyBudgets, monthlyBudgetKey(categoryId, month));
 
   return computeMonthlyBudget(workspace, month);
 }

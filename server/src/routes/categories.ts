@@ -1,4 +1,4 @@
-import { Hono, type Context } from 'hono';
+import { Hono } from 'hono';
 import {
   createCategoryGroupSchema,
   createCategorySchema,
@@ -8,8 +8,6 @@ import {
 import { parseJsonBody } from '../lib/http.js';
 import type { AppEnv } from '../middleware/auth.js';
 import {
-  BudgetError,
-  budgetErrorStatus,
   createCategory,
   createCategoryGroup,
   deleteCategory,
@@ -18,13 +16,7 @@ import {
   updateCategory,
   updateCategoryGroup,
 } from '../services/budgetService.js';
-
-function handleBudgetError(c: Context<AppEnv>, err: unknown): Response {
-  if (err instanceof BudgetError) {
-    return c.json({ error: err.message }, budgetErrorStatus(err));
-  }
-  throw err;
-}
+import { handleBudgetError } from './budgetError.js';
 
 export function createCategoriesRoutes() {
   const app = new Hono<AppEnv>();

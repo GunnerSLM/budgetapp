@@ -1,21 +1,13 @@
-import { Hono, type Context } from 'hono';
+import { Hono } from 'hono';
 import { setMonthlyBudgetSchema } from '@budgetapp/shared';
 import { parseJsonBody } from '../lib/http.js';
 import type { AppEnv } from '../middleware/auth.js';
 import {
-  BudgetError,
-  budgetErrorStatus,
   clearMonthlyBudgetOverride,
   computeMonthlyBudget,
   setMonthlyBudgetOverride,
 } from '../services/budgetService.js';
-
-function handleBudgetError(c: Context<AppEnv>, err: unknown): Response {
-  if (err instanceof BudgetError) {
-    return c.json({ error: err.message }, budgetErrorStatus(err));
-  }
-  throw err;
-}
+import { handleBudgetError } from './budgetError.js';
 
 export function createBudgetsRoutes() {
   const app = new Hono<AppEnv>();
