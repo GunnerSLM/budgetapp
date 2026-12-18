@@ -9,11 +9,11 @@ const SERVER_SRC_DIR = path.resolve(THIS_DIR, '..');
 const ROUTES_DIR = path.join(SERVER_SRC_DIR, 'routes');
 
 /**
- * Household/Owner admin routes legitimately receive `AppDatabase` directly
+ * Household Owner routes legitimately receive `AppDatabase` directly
  * (see AGENTS.md §5). All other route files are Member-scoped and must go
  * through `MemberWorkspace` / domain services.
  */
-const HOUSEHOLD_ADMIN_ROUTES = new Set(['admin.ts', 'members.ts']);
+const HOUSEHOLD_OWNER_ROUTES = new Set(['admin.ts', 'members.ts']);
 
 /**
  * Ratchet allowlist for Member-scoped route files that still touch Drizzle or
@@ -33,11 +33,11 @@ const LEGACY_ROUTE_DB_IMPORTS = new Set([
 
 const DISALLOWED_ROUTE_IMPORT_PATTERNS = [
   /^drizzle-orm(?:\/.*)?$/,
-  /^\.\.\/db\/(?:schema|index)(?:\.js)?$/,
+  /^(?:\.\.\/)+db\/(?:schema|index)(?:\.js)?$/,
 ];
 
-function extractModuleSpecifiers(source: string, fileName = 'sample.ts'): string[] {
-  const sourceFile = ts.createSourceFile(fileName, source, ts.ScriptTarget.ES2022, false);
+function extractModuleSpecifiers(source: string): string[] {
+  const sourceFile = ts.createSourceFile('sample.ts', source, ts.ScriptTarget.ES2022, false);
   const specifiers: string[] = [];
 
   function visit(node: ts.Node): void {
@@ -54,6 +54,12 @@ function extractModuleSpecifiers(source: string, fileName = 'sample.ts'): string
       ts.isStringLiteral(node.arguments[0])
     ) {
       specifiers.push(node.arguments[0].text);
+    } else if (
+      ts.isImportTypeNode(node) &&
+      ts.isLiteralTypeNode(node.argument) &&
+      ts.isStringLiteral(node.argument.literal)
+    ) {
+      specifiers.push(node.argument.literal.text);
     }
     ts.forEachChild(node, visit);
   }
@@ -96,7 +102,8 @@ describe('architecture check helpers', () => {
         eq,
       } from 'drizzle-orm';
       import type { AppDatabase } from '../db/index.js';
-      import { accounts } from '../db/schema.js';
+      import { accounts } from '../../db/schema.js';
+      type DbRef = import('../db/index.js').AppDatabase;
       // import { eq } from 'drizzle-orm';
       export { something } from '../services/budgetService.js';
     `;
@@ -104,7 +111,8 @@ describe('architecture check helpers', () => {
     expect(findDisallowedRouteImports(sample)).toEqual([
       'drizzle-orm',
       '../db/index.js',
-      '../db/schema.js',
+      '../../db/schema.js',
+      '../db/index.js',
     ]);
   });
 
@@ -130,25 +138,23 @@ describe('architecture check helpers', () => {
 
 describe('server architecture guardrails', () => {
   it('forbids Drizzle and DB schema/index imports in Member-scoped route adapters (ratcheted)', () => {
-    const routeFiles = fs
-      .readdirSync(ROUTES_DIR)
-      .filter((name) => name.endsWith('.ts'))
-      .sort();
+    const routeFiles = walkTsFiles(ROUTES_DIR);
 
     const unexpectedViolations: string[] = [];
     const staleAllowlistEntries: string[] = [];
 
-    for (const fileName of routeFiles) {
-      if (HOUSEHOLD_ADMIN_ROUTES.has(fileName)) continue;
+    for (const filePath of routeFiles) {
+      const relPath = path.relative(ROUTES_DIR, filePath).replaceAll(path.sep, '/');
+      if (HOUSEHOLD_OWNER_ROUTES.has(relPath)) continue;
 
-      const source = fs.readFileSync(path.join(ROUTES_DIR, fileName), 'utf8');
+      const source = fs.readFileSync(filePath, 'utf8');
       const disallowed = findDisallowedRouteImports(source);
 
-      if (disallowed.length > 0 && !LEGACY_ROUTE_DB_IMPORTS.has(fileName)) {
-        unexpectedViolations.push(`${fileName}: ${disallowed.join(', ')}`);
+      if (disallowed.length > 0 && !LEGACY_ROUTE_DB_IMPORTS.has(relPath)) {
+        unexpectedViolations.push(`${relPath}: ${disallowed.join(', ')}`);
       }
-      if (disallowed.length === 0 && LEGACY_ROUTE_DB_IMPORTS.has(fileName)) {
-        staleAllowlistEntries.push(fileName);
+      if (disallowed.length === 0 && LEGACY_ROUTE_DB_IMPORTS.has(relPath)) {
+        staleAllowlistEntries.push(relPath);
       }
     }
 
