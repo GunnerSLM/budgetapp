@@ -6,56 +6,9 @@ import {
 } from '@budgetapp/shared';
 import { Badge, Input } from './ui';
 import { CategorySelect } from './CategorySelect';
+import { validateAndBuildSplits, type SplitRow } from '../lib/transactionForm';
 
-export interface SplitRow {
-  categoryId: string;
-  amount: string;
-  memo: string;
-}
-
-export function validateAndBuildSplits(
-  splits: SplitRow[],
-  totalAbsCents: number,
-  sign: 1 | -1,
-):
-  | { ok: true; splits: { categoryId: string; amountCents: number; memo: string | null }[] }
-  | { ok: false; error: string } {
-  if (splits.length < 2) {
-    return { ok: false, error: 'A split transaction needs at least 2 split lines.' };
-  }
-
-  let absSum = 0;
-  const built: { categoryId: string; amountCents: number; memo: string | null }[] = [];
-
-  for (let i = 0; i < splits.length; i++) {
-    const row = splits[i];
-    if (!row.categoryId) {
-      return { ok: false, error: `Split line ${i + 1} needs a category.` };
-    }
-    const parsed = parseCurrencyToCents(row.amount);
-    if (parsed === null || parsed <= 0) {
-      return {
-        ok: false,
-        error: `Split line ${i + 1} must be a positive amount greater than zero.`,
-      };
-    }
-    absSum += parsed;
-    built.push({
-      categoryId: row.categoryId,
-      amountCents: parsed * sign,
-      memo: row.memo.trim() || null,
-    });
-  }
-
-  if (absSum !== totalAbsCents) {
-    return {
-      ok: false,
-      error: 'Split amounts must add up to the total transaction amount.',
-    };
-  }
-
-  return { ok: true, splits: built };
-}
+export { validateAndBuildSplits, type SplitRow };
 
 export function SplitEditor({
   splits,

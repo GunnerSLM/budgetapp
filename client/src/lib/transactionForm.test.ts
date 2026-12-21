@@ -1,0 +1,549 @@
+import { describe, expect, it } from 'vitest';
+import type { CategoryGroupWithCategories, TransactionDetail } from '@budgetapp/shared';
+import {
+  backfillTransactionFormAccounts,
+  buildCreateTransactionPayload,
+  buildUpdateTransactionPayload,
+  changeTransferFromAccount,
+  createEditTransactionFormState,
+  createInitialTransactionFormState,
+  filterCategoryGroupsForMode,
+  switchTransactionFormMode,
+  validateAndBuildSplits,
+} from './transactionForm';
+
+const ACCOUNTS = [
+  { id: 'acc-checking', name: 'Checking' },
+  { id: 'acc-savings', name: 'Savings' },
+];
+
+describe('transactionForm: create payload & sign conventions', () => {
+  it('builds a negative-cents standard payload for an expense', () => {
+    const state = {
+      ...createInitialTransactionFormState({
+        initialMode: 'expense',
+        accounts: ACCOUNTS,
+        today: '2026-04-15',
+      }),
+      amount: '42.50',
+      payee: '  Trader Joes  ',
+      categoryId: 'cat-groceries',
+      notes: '  weekly groceries  ',
+    };
+
+    const result = buildCreateTransactionPayload(state);
+    expect(result).toEqual({
+      ok: true,
+      payload: {
+        kind: 'standard',
+        accountId: 'acc-checking',
+        date: '2026-04-15',
+        payee: 'Trader Joes',
+        notes: 'weekly groceries',
+        amountCents: -4250,
+        categoryId: 'cat-groceries',
+      },
+    });
+  });
+
+  it('builds a positive-cents standard payload for income', () => {
+    const state = {
+      ...createInitialTransactionFormState({
+        initialMode: 'income',
+        accounts: ACCOUNTS,
+        today: '2026-04-15',
+      }),
+      amount: '2500',
+      payee: 'Acme Payroll',
+      categoryId: 'cat-salary',
+      notes: '   ',
+    };
+
+    const result = buildCreateTransactionPayload(state);
+    expect(result).toEqual({
+      ok: true,
+      payload: {
+        kind: 'standard',
+        accountId: 'acc-checking',
+        date: '2026-04-15',
+        payee: 'Acme Payroll',
+        notes: null,
+        amountCents: 250000,
+        categoryId: 'cat-salary',
+      },
+    });
+  });
+
+  it('builds a positive-cents transfer payload with distinct source and destination accounts', () => {
+    const state = {
+      ...createInitialTransactionFormState({
+        initialMode: 'transfer',
+        accounts: ACCOUNTS,
+        today: '2026-04-15',
+      }),
+      amount: '500.00',
+      payee: '   ',
+      notes: '',
+    };
+
+    const result = buildCreateTransactionPayload(state);
+    expect(result).toEqual({
+      ok: true,
+      payload: {
+        kind: 'transfer',
+        fromAccountId: 'acc-checking',
+        toAccountId: 'acc-savings',
+        date: '2026-04-15',
+        amountCents: 50000,
+        payee: undefined,
+        notes: null,
+      },
+    });
+  });
+
+  it('rejects non-positive or unparseable amounts', () => {
+    const base = createInitialTransactionFormState({
+      initialMode: 'expense',
+      accounts: ACCOUNTS,
+      today: '2026-04-15',
+    });
+
+    expect(buildCreateTransactionPayload({ ...base, amount: '0' })).toEqual({
+      ok: false,
+      error: 'Please enter a positive amount.',
+    });
+    expect(buildCreateTransactionPayload({ ...base, amount: '-10.00' })).toEqual({
+      ok: false,
+      error: 'Please enter a positive amount.',
+    });
+    expect(buildCreateTransactionPayload({ ...base, amount: 'abc' })).toEqual({
+      ok: false,
+      error: 'Please enter a positive amount.',
+    });
+  });
+
+  it('rejects self-transfers and missing transfer accounts', () => {
+    const base = createInitialTransactionFormState({
+      initialMode: 'transfer',
+      accounts: ACCOUNTS,
+      today: '2026-04-15',
+    });
+
+    expect(
+      buildCreateTransactionPayload({
+        ...base,
+        amount: '100',
+        accountId: 'acc-checking',
+        toAccountId: 'acc-checking',
+      }),
+    ).toEqual({
+      ok: false,
+      error: 'Source and destination accounts must be different.',
+    });
+
+    expect(
+      buildCreateTransactionPayload({
+        ...base,
+        amount: '100',
+        accountId: 'acc-checking',
+        toAccountId: '',
+      }),
+    ).toEqual({
+      ok: false,
+      error: 'Select both source and destination accounts.',
+    });
+  });
+});
+
+describe('transactionForm: split validation & split payloads', () => {
+  it('builds a signed split payload with parent categoryId null for an expense', () => {
+    const state = {
+      ...createInitialTransactionFormState({
+        initialMode: 'expense',
+        accounts: ACCOUNTS,
+        today: '2026-04-15',
+      }),
+      amount: '100.00',
+      payee: 'Target',
+      categoryId: 'cat-ignored',
+      isSplit: true,
+      splits: [
+        { categoryId: 'cat-groceries', amount: '65.25', memo: '  food  ' },
+        { categoryId: 'cat-home', amount: '34.75', memo: '' },
+      ],
+    };
+
+    const result = buildCreateTransactionPayload(state);
+    expect(result).toEqual({
+      ok: true,
+      payload: {
+        kind: 'standard',
+        accountId: 'acc-checking',
+        date: '2026-04-15',
+        payee: 'Target',
+        notes: null,
+        amountCents: -10000,
+        categoryId: null,
+        splits: [
+          { categoryId: 'cat-groceries', amountCents: -6525, memo: 'food' },
+          { categoryId: 'cat-home', amountCents: -3475, memo: null },
+        ],
+      },
+    });
+  });
+
+  it('applies positive signs to split lines for income', () => {
+    const state = {
+      ...createInitialTransactionFormState({
+        initialMode: 'income',
+        accounts: ACCOUNTS,
+        today: '2026-04-15',
+      }),
+      amount: '1000.00',
+      payee: 'Bonus & Salary',
+      isSplit: true,
+      splits: [
+        { categoryId: 'cat-salary', amount: '800', memo: '' },
+        { categoryId: 'cat-bonus', amount: '200', memo: 'Q1' },
+      ],
+    };
+
+    const result = buildCreateTransactionPayload(state);
+    expect(result).toEqual({
+      ok: true,
+      payload: {
+        kind: 'standard',
+        accountId: 'acc-checking',
+        date: '2026-04-15',
+        payee: 'Bonus & Salary',
+        notes: null,
+        amountCents: 100000,
+        categoryId: null,
+        splits: [
+          { categoryId: 'cat-salary', amountCents: 80000, memo: null },
+          { categoryId: 'cat-bonus', amountCents: 20000, memo: 'Q1' },
+        ],
+      },
+    });
+  });
+
+  it('rejects fewer than 2 rows, missing categories, non-positive row amounts, and sum mismatches', () => {
+    expect(
+      validateAndBuildSplits([{ categoryId: 'cat-1', amount: '10', memo: '' }], 1000, -1),
+    ).toEqual({
+      ok: false,
+      error: 'A split transaction needs at least 2 split lines.',
+    });
+
+    expect(
+      validateAndBuildSplits(
+        [
+          { categoryId: 'cat-1', amount: '6', memo: '' },
+          { categoryId: '', amount: '4', memo: '' },
+        ],
+        1000,
+        -1,
+      ),
+    ).toEqual({
+      ok: false,
+      error: 'Split line 2 needs a category.',
+    });
+
+    expect(
+      validateAndBuildSplits(
+        [
+          { categoryId: 'cat-1', amount: '12', memo: '' },
+          { categoryId: 'cat-2', amount: '-2', memo: '' },
+        ],
+        1000,
+        -1,
+      ),
+    ).toEqual({
+      ok: false,
+      error: 'Split line 2 must be a positive amount greater than zero.',
+    });
+
+    expect(
+      validateAndBuildSplits(
+        [
+          { categoryId: 'cat-1', amount: '0', memo: '' },
+          { categoryId: 'cat-2', amount: '10', memo: '' },
+        ],
+        1000,
+        -1,
+      ),
+    ).toEqual({
+      ok: false,
+      error: 'Split line 1 must be a positive amount greater than zero.',
+    });
+
+    expect(
+      validateAndBuildSplits(
+        [
+          { categoryId: 'cat-1', amount: '6.00', memo: '' },
+          { categoryId: 'cat-2', amount: '3.99', memo: '' },
+        ],
+        1000,
+        -1,
+      ),
+    ).toEqual({
+      ok: false,
+      error: 'Split amounts must add up to the total transaction amount.',
+    });
+  });
+});
+
+function makeTransaction(overrides: Partial<TransactionDetail> = {}): TransactionDetail {
+  return {
+    id: 'tx-1',
+    accountId: 'acc-checking',
+    accountName: 'Checking',
+    date: '2026-04-10',
+    payee: 'Coffee Shop',
+    notes: 'morning latte',
+    amountCents: -575,
+    categoryId: 'cat-dining',
+    categoryName: 'Dining',
+    isTransfer: false,
+    transferPeerId: null,
+    transferPeerAccountId: null,
+    transferPeerAccountName: null,
+    recurringItemId: null,
+    createdAt: '2026-04-10T10:00:00.000Z',
+    updatedAt: '2026-04-10T10:00:00.000Z',
+    splits: [],
+    ...overrides,
+  };
+}
+
+describe('transactionForm: edit state & update payload', () => {
+  it('hydrates a single-category expense and sends splits: [] on update to clear splits', () => {
+    const tx = makeTransaction();
+    const state = createEditTransactionFormState(tx);
+
+    expect(state.mode).toBe('expense');
+    expect(state.amount).toBe('5.75');
+    expect(state.isSplit).toBe(false);
+    expect(state.splits[0].categoryId).toBe('cat-dining');
+
+    const result = buildUpdateTransactionPayload({ ...state, amount: '6.25' }, false);
+    expect(result).toEqual({
+      ok: true,
+      payload: {
+        accountId: 'acc-checking',
+        date: '2026-04-10',
+        payee: 'Coffee Shop',
+        notes: 'morning latte',
+        amountCents: -625,
+        categoryId: 'cat-dining',
+        splits: [],
+      },
+    });
+  });
+
+  it('hydrates a split transaction and updates signed split lines', () => {
+    const tx = makeTransaction({
+      amountCents: -10000,
+      categoryId: null,
+      splits: [
+        { id: 'sp-1', transactionId: 'tx-1', categoryId: 'cat-a', amountCents: -7000, memo: 'first' },
+        { id: 'sp-2', transactionId: 'tx-1', categoryId: 'cat-b', amountCents: -3000, memo: null },
+      ],
+    });
+    const state = createEditTransactionFormState(tx);
+
+    expect(state.isSplit).toBe(true);
+    expect(state.splits).toEqual([
+      { categoryId: 'cat-a', amount: '70.00', memo: 'first' },
+      { categoryId: 'cat-b', amount: '30.00', memo: '' },
+    ]);
+
+    const result = buildUpdateTransactionPayload(state, false);
+    expect(result).toEqual({
+      ok: true,
+      payload: {
+        accountId: 'acc-checking',
+        date: '2026-04-10',
+        payee: 'Coffee Shop',
+        notes: 'morning latte',
+        amountCents: -10000,
+        categoryId: null,
+        splits: [
+          { categoryId: 'cat-a', amountCents: -7000, memo: 'first' },
+          { categoryId: 'cat-b', amountCents: -3000, memo: null },
+        ],
+      },
+    });
+  });
+
+  it('preserves original transfer sign (outflow or inflow) when updating a paired transfer', () => {
+    const outflowTransfer = makeTransaction({
+      isTransfer: true,
+      amountCents: -25000,
+      categoryId: null,
+      transferPeerId: 'tx-2',
+      transferPeerAccountId: 'acc-savings',
+    });
+    const inflowTransfer = makeTransaction({
+      id: 'tx-2',
+      accountId: 'acc-savings',
+      isTransfer: true,
+      amountCents: 25000,
+      categoryId: null,
+      transferPeerId: 'tx-1',
+      transferPeerAccountId: 'acc-checking',
+    });
+
+    const outState = createEditTransactionFormState(outflowTransfer);
+    expect(buildUpdateTransactionPayload({ ...outState, amount: '300.00' }, true)).toEqual({
+      ok: true,
+      payload: {
+        date: '2026-04-10',
+        payee: 'Coffee Shop',
+        notes: 'morning latte',
+        amountCents: -30000,
+      },
+    });
+
+    const inState = createEditTransactionFormState(inflowTransfer);
+    expect(buildUpdateTransactionPayload({ ...inState, amount: '300.00' }, true)).toEqual({
+      ok: true,
+      payload: {
+        date: '2026-04-10',
+        payee: 'Coffee Shop',
+        notes: 'morning latte',
+        amountCents: 30000,
+      },
+    });
+  });
+});
+
+describe('transactionForm: mode switches, account transitions & category filtering', () => {
+  it('clears categoryId and split row categories when switching between expense and income', () => {
+    const initial = {
+      ...createInitialTransactionFormState({
+        initialMode: 'expense',
+        accounts: ACCOUNTS,
+        today: '2026-04-15',
+      }),
+      categoryId: 'cat-groceries',
+      isSplit: true,
+      splits: [
+        { categoryId: 'cat-groceries', amount: '40', memo: 'food' },
+        { categoryId: 'cat-home', amount: '60', memo: 'soap' },
+      ],
+    };
+
+    const switched = switchTransactionFormMode(initial, 'income', ACCOUNTS);
+    expect(switched.mode).toBe('income');
+    expect(switched.categoryId).toBe('');
+    expect(switched.isSplit).toBe(true);
+    expect(switched.splits).toEqual([
+      { categoryId: '', amount: '40', memo: 'food' },
+      { categoryId: '', amount: '60', memo: 'soap' },
+    ]);
+
+    // Switching to the same mode is a no-op
+    expect(switchTransactionFormMode(switched, 'income', ACCOUNTS)).toBe(switched);
+  });
+
+  it('disables splits and ensures a distinct destination account when switching to transfer', () => {
+    const initial = {
+      ...createInitialTransactionFormState({
+        initialMode: 'expense',
+        accounts: ACCOUNTS,
+        today: '2026-04-15',
+      }),
+      accountId: 'acc-checking',
+      toAccountId: 'acc-checking',
+      categoryId: 'cat-groceries',
+      isSplit: true,
+    };
+
+    const switched = switchTransactionFormMode(initial, 'transfer', ACCOUNTS);
+    expect(switched.mode).toBe('transfer');
+    expect(switched.isSplit).toBe(false);
+    expect(switched.categoryId).toBe('');
+    expect(switched.toAccountId).toBe('acc-savings');
+  });
+
+  it('auto-selects a different destination account when transfer source matches destination', () => {
+    const initial = createInitialTransactionFormState({
+      initialMode: 'transfer',
+      accounts: ACCOUNTS,
+      today: '2026-04-15',
+    });
+
+    const changed = changeTransferFromAccount(initial, 'acc-savings', ACCOUNTS);
+    expect(changed.accountId).toBe('acc-savings');
+    expect(changed.toAccountId).toBe('acc-checking');
+  });
+
+  it('backfills empty account IDs once accounts load without overwriting user choices', () => {
+    const empty = createInitialTransactionFormState({
+      initialMode: 'transfer',
+      accounts: [],
+      today: '2026-04-15',
+    });
+    expect(empty.accountId).toBe('');
+    expect(empty.toAccountId).toBe('');
+
+    const filled = backfillTransactionFormAccounts(empty, ACCOUNTS);
+    expect(filled.accountId).toBe('acc-checking');
+    expect(filled.toAccountId).toBe('acc-savings');
+
+    // Already-chosen accounts are preserved (same object reference)
+    const custom = { ...filled, accountId: 'acc-savings', toAccountId: 'acc-checking' };
+    expect(backfillTransactionFormAccounts(custom, ACCOUNTS)).toBe(custom);
+  });
+
+  it('filters category groups by transaction mode and separates non-empty groups', () => {
+    const groups: CategoryGroupWithCategories[] = [
+      {
+        id: 'grp-living',
+        name: 'Living',
+        kind: 'expense',
+        sortOrder: 0,
+        categories: [
+          {
+            id: 'cat-rent',
+            groupId: 'grp-living',
+            name: 'Rent',
+            icon: null,
+            color: null,
+            defaultMonthlyLimitCents: 0,
+            rolloverEnabled: false,
+            rolloverStartMonth: null,
+            isArchived: false,
+            sortOrder: 0,
+          },
+        ],
+      },
+      {
+        id: 'grp-empty-expense',
+        name: 'Empty Expense',
+        kind: 'expense',
+        sortOrder: 1,
+        categories: [],
+      },
+      {
+        id: 'grp-income',
+        name: 'Income',
+        kind: 'income',
+        sortOrder: 2,
+        categories: [],
+      },
+    ];
+
+    const expenseFiltered = filterCategoryGroupsForMode(groups, 'expense');
+    expect(expenseFiltered.groupsForMode.map((g) => g.id)).toEqual([
+      'grp-living',
+      'grp-empty-expense',
+    ]);
+    expect(expenseFiltered.relevantGroups.map((g) => g.id)).toEqual(['grp-living']);
+
+    const incomeFiltered = filterCategoryGroupsForMode(groups, 'income');
+    expect(incomeFiltered.groupsForMode.map((g) => g.id)).toEqual(['grp-income']);
+    expect(incomeFiltered.relevantGroups).toEqual([]);
+  });
+});
