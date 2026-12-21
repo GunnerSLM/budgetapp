@@ -1,6 +1,7 @@
 {
   "name": "budgetapp",
   "private": true,
+  "license": "MIT",
   "workspaces": [
     "shared",
     "server",
