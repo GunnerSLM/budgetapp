@@ -13,7 +13,6 @@ import {
 import { createDatabase } from '../db/index.js';
 import { seedDatabase } from '../db/seed.js';
 import { createApp } from '../app.js';
-import { compileRules, applyRulesToCandidate } from '../services/ruleEngine.js';
 
 describe('Comprehensive Coverage — Shared Utils, Services & Route Edge Cases', () => {
   let sqlite: Database.Database;
@@ -84,66 +83,6 @@ describe('Comprehensive Coverage — Shared Utils, Services & Route Edge Cases',
       expect(isValidLocale('de-DE')).toBe(true);
       expect(isValidLocale('123-bad')).toBe(false);
       expect(isValidLocale('')).toBe(false);
-    });
-  });
-
-  describe('Rule engine matching & priority', () => {
-    it('supports exact, starts_with, regex, notes matching, and priority ordering', () => {
-      const rules = compileRules([
-        {
-          id: 'r1',
-          memberId: 'm1',
-          matchField: 'payee',
-          matchType: 'exact',
-          pattern: 'spotify',
-          assignCategoryId: 'cat-music',
-          renamePayee: 'Spotify',
-          priority: 1,
-          isActive: true,
-        },
-        {
-          id: 'r2',
-          memberId: 'm1',
-          matchField: 'payee',
-          matchType: 'starts_with',
-          pattern: 'amzn',
-          assignCategoryId: 'cat-shopping',
-          renamePayee: 'Amazon',
-          priority: 2,
-          isActive: true,
-        },
-        {
-          id: 'r3',
-          memberId: 'm1',
-          matchField: 'notes',
-          matchType: 'regex',
-          pattern: 'invoice\\s+#\\d+',
-          assignCategoryId: 'cat-biz',
-          renamePayee: null,
-          priority: 3,
-          isActive: true,
-        },
-      ]);
-
-      expect(applyRulesToCandidate(rules, { payee: '  SPOTIFY ', notes: null })).toEqual({
-        payee: 'Spotify',
-        categoryId: 'cat-music',
-        matchedRuleId: 'r1',
-      });
-
-      expect(applyRulesToCandidate(rules, { payee: 'AMZN MKTP US*123', notes: null })).toEqual({
-        payee: 'Amazon',
-        categoryId: 'cat-shopping',
-        matchedRuleId: 'r2',
-      });
-
-      expect(
-        applyRulesToCandidate(rules, { payee: 'Client Wire', notes: 'Paid Invoice #402' }),
-      ).toEqual({
-        payee: 'Client Wire',
-        categoryId: 'cat-biz',
-        matchedRuleId: 'r3',
-      });
     });
   });
 

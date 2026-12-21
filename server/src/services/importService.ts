@@ -11,7 +11,7 @@ import {
 } from '@budgetapp/shared';
 import { transactions } from '../db/schema.js';
 import type { MemberWorkspace } from './memberWorkspace.js';
-import { applyRulesToCandidate, getActiveRulesOrdered } from './ruleEngine.js';
+import { matchRuleCandidates } from './ruleEngine.js';
 import { matchImportCandidates, reconcileImport } from './recurringService.js';
 
 export function normalizePayee(raw: string): string {
@@ -353,16 +353,16 @@ export function previewImport(
     existingTupleCounts.set(tupleHash, (existingTupleCounts.get(tupleHash) ?? 0) + 1);
   }
 
-  const activeRules = getActiveRulesOrdered(workspace);
   const catMap = workspace.getCategoryNameMap();
 
   // Apply auto-categorization rules first so deduplication checks both raw and rule-renamed payees
   // and recurring matching uses the rule-normalized payee.
-  const ruleResults = rawItems.map((item) =>
-    applyRulesToCandidate(activeRules, {
+  const ruleResults = matchRuleCandidates(
+    workspace,
+    rawItems.map((item) => ({
       payee: item.payee,
       notes: item.notes,
-    }),
+    })),
   );
 
   const recurringMatches = matchImportCandidates(
