@@ -1,0 +1,29 @@
+# Coding Standards
+
+Judgement-call standards for BudgetApp code and reviews. Mechanical rules (ESM `.js` extensions, route-boundary Drizzle/schema import bans, TypeScript types, unit/integration tests) are enforced by `npm run check` and `server/src/__tests__/architecture.test.ts` and are omitted here.
+
+## Domain Vocabulary
+
+- Use [GLOSSARY.md](./GLOSSARY.md) terms (**Household**, **Member**, **Owner**, **Account**) in API error messages, UI copy, symbols, and tests.
+- Reserve **Account** for financial accounts; never write "user account", "user", "tenant", or "admin" when referring to a **Member** or **Owner**.
+
+## Backend
+
+- **Thin HTTP adapters**: route modules validate inputs with `parseJsonBody(c, schema)` (`server/src/lib/http.ts`), delegate business logic to domain services (`MemberWorkspace` or `memberService`), map typed domain errors to HTTP statuses, and stream responses.
+- **Domain error mapping**: domain services throw a typed `<Domain>Error` with a `<domain>ErrorStatus` mapper (matching `BudgetError`, `LedgerError`, `RecurringError`, `HouseholdError`) caught by route adapters. Let unexpected failures fall through to `app.onError` (sanitized `500`).
+- **Minimal public seams**: expose only what production callers need on service return types; do not leak internal details (such as temporary filesystem paths) solely for tests.
+- **Safe Drizzle `PATCH` updates**: guard `.set(...)` with `hasPatchValues(data)` so empty `{}` payloads return `400` cleanly instead of throwing Drizzle's `No values to set`.
+- **Explicit FK & input validation**: validate referenced foreign-key IDs (`accountId`, `categoryId`, `groupId`, etc.) before insert/update (`400`/`404`/`409`). Enforce Hono `bodyLimit` + Zod `.max()` bounds on import endpoints, clamp pagination `limit` (`1..500`), and escape `%`, `_`, `\` in `LIKE` search patterns with `ESCAPE '\'`.
+
+## Frontend
+
+- **Semantic theme tokens**: use Tailwind v4 semantic classes (`bg-canvas`, `bg-surface`, `bg-surface-subtle`, `border-soft`, `text-ink`, `text-ink-muted`, `sage`, `amber`, `terracotta`, and `-soft` variants) instead of hardcoded hex colors or inline `var(--...)`. Apply `.tabular-nums` to all monetary figures.
+- **Data fetching & cache invalidation**: route all API requests through `client/src/lib/api.ts` and TanStack Query hooks in `client/src/hooks/useApi.ts`. Any mutation affecting balances, budgets, or transactions must call `invalidateFinancialViews(qc)`. Surface query errors with the shared error/retry UI in `client/src/components/ui.tsx` and mutation feedback via `useToast()`.
+- **Accessible overlays**: reuse `<Modal>`, `<Drawer>`, and `<ConfirmDialog>` from `client/src/components/ui.tsx` instead of `window.confirm` or custom backdrops (they manage focus trap, scroll lock, stacked `Escape`, and `data-overlay-open`).
+- **Form reset rule**: initialize modal/drawer form state only when `open` transitions `false -> true`—never reset on React Query array reference changes (`accounts`, `groups`, etc.), or background refetches will wipe user input.
+- **Reusable domain UI & URL state**: use `<CategorySelect>` and `<SplitEditor>` for category pickers and splits; sync page filters, active month, and Settings tabs with `useSearchParams`; keep heavy pages (especially `TrendsPage`) lazy-loaded in `client/src/App.tsx`.
+
+## Testing
+
+- **Test at the right seam**: test domain service invariants directly against SQLite (`createDatabase(':memory:')` or temp directories for WAL backups) without proxy-header HTTP boilerplate; use `app.request('/api/...')` tests for routing, auth, and HTTP status mapping.
+- **Cleanup**: always close `sqlite` and remove temporary directories in `afterEach`/`afterAll`.
