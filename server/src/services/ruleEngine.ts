@@ -154,12 +154,12 @@ export interface RuleMatchResult {
 }
 
 interface CompiledRule extends RuleRecord {
-  compiledRegex?: RegExp | null;
+  compiledRegex: RegExp | null;
 }
 
 function compileRules(rules: RuleRecord[]): CompiledRule[] {
   return rules.map((rule) => {
-    if (rule.matchType !== 'regex') return rule;
+    if (rule.matchType !== 'regex') return { ...rule, compiledRegex: null };
     const check = validateSafeRegex(rule.pattern);
     if (!check.valid) {
       return { ...rule, compiledRegex: null };
@@ -187,18 +187,8 @@ function ruleMatches(
       return hayLower.trim() === patLower.trim();
     case 'starts_with':
       return hayLower.trim().startsWith(patLower.trim());
-    case 'regex': {
-      if (rule.compiledRegex !== undefined) {
-        return rule.compiledRegex ? rule.compiledRegex.test(haystack) : false;
-      }
-      const check = validateSafeRegex(rule.pattern);
-      if (!check.valid) return false;
-      try {
-        return new RegExp(rule.pattern, 'i').test(haystack);
-      } catch {
-        return false;
-      }
-    }
+    case 'regex':
+      return rule.compiledRegex ? rule.compiledRegex.test(haystack) : false;
     default:
       return false;
   }
@@ -237,7 +227,7 @@ function getActiveRulesOrdered(workspace: MemberWorkspace): CompiledRule[] {
   return compileRules(rows);
 }
 
-export function matchImportCandidates(
+export function matchRuleCandidates(
   workspace: MemberWorkspace,
   candidates: readonly RuleMatchCandidate[],
 ): RuleMatchResult[] {

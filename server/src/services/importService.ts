@@ -11,7 +11,7 @@ import {
 } from '@budgetapp/shared';
 import { transactions } from '../db/schema.js';
 import type { MemberWorkspace } from './memberWorkspace.js';
-import { matchImportCandidates as matchRuleCandidates } from './ruleEngine.js';
+import { matchRuleCandidates } from './ruleEngine.js';
 import { matchImportCandidates, reconcileImport } from './recurringService.js';
 
 export function normalizePayee(raw: string): string {

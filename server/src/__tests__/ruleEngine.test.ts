@@ -15,7 +15,7 @@ import {
   createRule,
   deleteRule,
   listRules,
-  matchImportCandidates,
+  matchRuleCandidates,
   RuleError,
   ruleErrorStatus,
   updateRule,
@@ -331,7 +331,7 @@ describe('Categorization Rules module (ruleEngine)', () => {
     });
   });
 
-  describe('Batch matching for statement imports (matchImportCandidates)', () => {
+  describe('Batch matching for statement imports (matchRuleCandidates)', () => {
     it('supports contains, exact, starts_with, regex, notes matching, priority order, inactive filtering, and member isolation', () => {
       const rExact = createRule(wsA, {
         matchField: 'payee',
@@ -391,7 +391,7 @@ describe('Categorization Rules module (ruleEngine)', () => {
         isActive: true,
       });
 
-      const results = matchImportCandidates(wsA, [
+      const results = matchRuleCandidates(wsA, [
         { payee: '  SPOTIFY ', notes: null },
         { payee: 'AMZN MKTP US*123', notes: null },
         { payee: 'Client Wire', notes: 'Paid Invoice #402' },
@@ -407,9 +407,9 @@ describe('Categorization Rules module (ruleEngine)', () => {
     });
 
     it('handles empty candidate lists and workspaces with zero active rules', () => {
-      expect(matchImportCandidates(wsA, [])).toEqual([]);
+      expect(matchRuleCandidates(wsA, [])).toEqual([]);
       expect(
-        matchImportCandidates(wsA, [
+        matchRuleCandidates(wsA, [
           { payee: 'Coffee', notes: null },
           { payee: 'Bakery', notes: 'morning' },
         ]),
