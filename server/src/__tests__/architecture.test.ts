@@ -28,7 +28,6 @@ const LEGACY_ROUTE_DB_IMPORTS = new Set([
   'accounts.ts',
   'imports.ts', // Issue #16
   'recurring.ts',
-  'rules.ts', // Issue #13
 ]);
 
 const DISALLOWED_ROUTE_IMPORT_PATTERNS = [
