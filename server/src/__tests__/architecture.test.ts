@@ -67,9 +67,12 @@ function extractModuleSpecifiers(source: string): string[] {
   return specifiers;
 }
 
-function findDisallowedRouteImports(source: string): string[] {
+function findDisallowedRouteImports(
+  source: string,
+  patterns: readonly RegExp[] = DISALLOWED_ROUTE_IMPORT_PATTERNS,
+): string[] {
   return extractModuleSpecifiers(source).filter((spec) =>
-    DISALLOWED_ROUTE_IMPORT_PATTERNS.some((pattern) => pattern.test(spec)),
+    patterns.some((pattern) => pattern.test(spec)),
   );
 }
 
@@ -164,6 +167,28 @@ describe('server architecture guardrails', () => {
     expect(
       staleAllowlistEntries,
       'Remove refactored routes from LEGACY_ROUTE_DB_IMPORTS once they no longer import Drizzle/DB',
+    ).toEqual([]);
+  });
+
+  it('forbids Drizzle and DB schema imports in Household Owner route adapters', () => {
+    const disallowedOwnerPatterns = [
+      /^drizzle-orm(?:\/.*)?$/,
+      /^(?:\.\.\/)+db\/schema(?:\.js)?$/,
+    ];
+    const violations: string[] = [];
+
+    for (const relPath of HOUSEHOLD_OWNER_ROUTES) {
+      const filePath = path.join(ROUTES_DIR, relPath);
+      const source = fs.readFileSync(filePath, 'utf8');
+      const disallowed = findDisallowedRouteImports(source, disallowedOwnerPatterns);
+      if (disallowed.length > 0) {
+        violations.push(`${relPath}: ${disallowed.join(', ')}`);
+      }
+    }
+
+    expect(
+      violations,
+      'Household Owner route adapters must delegate to memberService instead of importing Drizzle or db/schema',
     ).toEqual([]);
   });
 
