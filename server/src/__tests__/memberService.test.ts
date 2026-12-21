@@ -301,12 +301,21 @@ describe('Household memberService', () => {
       })
       .run();
 
+    const listBackupTempDirs = () =>
+      fs.readdirSync(os.tmpdir()).filter((entry) => entry.startsWith('budgetapp-backup-'));
+
+    const beforeSnapshotDirs = new Set(listBackupTempDirs());
     const snapshot = await createHouseholdBackupSnapshot(db);
-    const snapshotDir = path.dirname(snapshot.filePath);
+    const createdSnapshotDirs = listBackupTempDirs().filter(
+      (entry) => !beforeSnapshotDirs.has(entry),
+    );
+    expect(createdSnapshotDirs).toHaveLength(1);
+    const snapshotDir = path.join(os.tmpdir(), createdSnapshotDirs[0]);
+
     try {
       expect(snapshot.filename).toMatch(/^budget-\d{4}-\d{2}-\d{2}\.db$/);
       expect(snapshot.sizeBytes).toBeGreaterThan(0);
-      expect(fs.existsSync(snapshot.filePath)).toBe(true);
+      expect(fs.existsSync(snapshotDir)).toBe(true);
 
       // Stream snapshot bytes and verify SQLite header + size
       const chunks: Buffer[] = [];
@@ -317,8 +326,10 @@ describe('Household memberService', () => {
       expect(bytes.length).toBe(snapshot.sizeBytes);
       expect(bytes.subarray(0, 16).toString('utf8')).toBe('SQLite format 3\0');
 
-      // Open snapshot directly with better-sqlite3 and verify integrity + WAL data
-      const restoredDb = new Database(snapshot.filePath, { readonly: true });
+      // Write streamed bytes to a test-owned file and open with better-sqlite3 to verify integrity + WAL data
+      const restoredDbPath = path.join(workDir, 'restored.db');
+      fs.writeFileSync(restoredDbPath, bytes);
+      const restoredDb = new Database(restoredDbPath, { readonly: true });
       try {
         expect(restoredDb.pragma('integrity_check', { simple: true })).toBe('ok');
         const restoredAccounts = restoredDb
@@ -339,14 +350,10 @@ describe('Household memberService', () => {
     await expect(snapshot.cleanup()).resolves.toBeUndefined();
 
     // Error path cleans up temp directory when backup fails (e.g., closed database)
-    const beforeTempDirs = new Set(
-      fs.readdirSync(os.tmpdir()).filter((entry) => entry.startsWith('budgetapp-backup-')),
-    );
+    const beforeErrorDirs = new Set(listBackupTempDirs());
     sqlite.close();
     await expect(createHouseholdBackupSnapshot(db)).rejects.toThrow();
-    const leakedTempDirs = fs
-      .readdirSync(os.tmpdir())
-      .filter((entry) => entry.startsWith('budgetapp-backup-') && !beforeTempDirs.has(entry));
+    const leakedTempDirs = listBackupTempDirs().filter((entry) => !beforeErrorDirs.has(entry));
     expect(leakedTempDirs).toEqual([]);
   });
 });

@@ -67,9 +67,12 @@ function extractModuleSpecifiers(source: string): string[] {
   return specifiers;
 }
 
-function findDisallowedRouteImports(source: string): string[] {
+function findDisallowedRouteImports(
+  source: string,
+  patterns: readonly RegExp[] = DISALLOWED_ROUTE_IMPORT_PATTERNS,
+): string[] {
   return extractModuleSpecifiers(source).filter((spec) =>
-    DISALLOWED_ROUTE_IMPORT_PATTERNS.some((pattern) => pattern.test(spec)),
+    patterns.some((pattern) => pattern.test(spec)),
   );
 }
 
@@ -177,9 +180,7 @@ describe('server architecture guardrails', () => {
     for (const relPath of HOUSEHOLD_OWNER_ROUTES) {
       const filePath = path.join(ROUTES_DIR, relPath);
       const source = fs.readFileSync(filePath, 'utf8');
-      const disallowed = extractModuleSpecifiers(source).filter((spec) =>
-        disallowedOwnerPatterns.some((pattern) => pattern.test(spec)),
-      );
+      const disallowed = findDisallowedRouteImports(source, disallowedOwnerPatterns);
       if (disallowed.length > 0) {
         violations.push(`${relPath}: ${disallowed.join(', ')}`);
       }

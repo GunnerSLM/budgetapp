@@ -223,7 +223,6 @@ export function removeMember(
 }
 
 export interface HouseholdBackupSnapshot {
-  filePath: string;
   filename: string;
   sizeBytes: number;
   createReadStream: () => fs.ReadStream;
@@ -254,7 +253,6 @@ export async function createHouseholdBackupSnapshot(
   }
 
   return {
-    filePath,
     filename: `budget-${todayIsoDate()}.db`,
     sizeBytes,
     createReadStream: () => fs.createReadStream(filePath),
