@@ -167,6 +167,30 @@ describe('server architecture guardrails', () => {
     ).toEqual([]);
   });
 
+  it('forbids Drizzle and DB schema imports in Household Owner route adapters', () => {
+    const disallowedOwnerPatterns = [
+      /^drizzle-orm(?:\/.*)?$/,
+      /^(?:\.\.\/)+db\/schema(?:\.js)?$/,
+    ];
+    const violations: string[] = [];
+
+    for (const relPath of HOUSEHOLD_OWNER_ROUTES) {
+      const filePath = path.join(ROUTES_DIR, relPath);
+      const source = fs.readFileSync(filePath, 'utf8');
+      const disallowed = extractModuleSpecifiers(source).filter((spec) =>
+        disallowedOwnerPatterns.some((pattern) => pattern.test(spec)),
+      );
+      if (disallowed.length > 0) {
+        violations.push(`${relPath}: ${disallowed.join(', ')}`);
+      }
+    }
+
+    expect(
+      violations,
+      'Household Owner route adapters must delegate to memberService instead of importing Drizzle or db/schema',
+    ).toEqual([]);
+  });
+
   it('requires .js (or .json) extensions on all relative imports in server/src', () => {
     const violations: string[] = [];
 

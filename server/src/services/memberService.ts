@@ -1,6 +1,14 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { asc, count, eq, isNull } from 'drizzle-orm';
-import type { Member, MemberRole } from '@budgetapp/shared';
+import {
+  todayIsoDate,
+  type Member,
+  type MemberRole,
+  type UpdateMemberInput,
+} from '@budgetapp/shared';
 import type { AppDatabase } from '../db/index.js';
 import {
   accounts,
@@ -15,6 +23,28 @@ import {
   transactions,
 } from '../db/schema.js';
 import { seedMemberDefaults } from '../db/seed.js';
+import { hasPatchValues } from '../lib/http.js';
+
+export type HouseholdErrorCode = 'VALIDATION' | 'NOT_FOUND';
+
+export class HouseholdError extends Error {
+  constructor(
+    public readonly code: HouseholdErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'HouseholdError';
+  }
+}
+
+export function householdErrorStatus(error: HouseholdError): 400 | 404 {
+  switch (error.code) {
+    case 'VALIDATION':
+      return 400;
+    case 'NOT_FOUND':
+      return 404;
+  }
+}
 
 export interface AuthenticatedIdentity {
   externalIdentity: string;
@@ -125,4 +155,109 @@ export function resolveOrProvisionMember(
     }
     throw err;
   }
+}
+
+export function updateMember(
+  db: AppDatabase,
+  actorMemberId: string,
+  targetMemberId: string,
+  input: UpdateMemberInput,
+): Member {
+  if (!hasPatchValues(input)) {
+    throw new HouseholdError('VALIDATION', 'No fields provided to update');
+  }
+
+  const target = findMemberById(db, targetMemberId);
+  if (!target) {
+    throw new HouseholdError('NOT_FOUND', 'Member not found');
+  }
+
+  if (target.id === actorMemberId && input.isActive === false) {
+    throw new HouseholdError('VALIDATION', 'Owner cannot deactivate their own Member access');
+  }
+
+  const updateValues: Partial<typeof members.$inferInsert> = {};
+  if (input.isActive !== undefined) {
+    updateValues.isActive = input.isActive;
+  }
+  if (input.displayName !== undefined) {
+    updateValues.displayName = input.displayName;
+  }
+
+  db.update(members).set(updateValues).where(eq(members.id, targetMemberId)).run();
+
+  const updated = findMemberById(db, targetMemberId);
+  if (!updated) {
+    throw new HouseholdError('NOT_FOUND', 'Member not found');
+  }
+  return updated;
+}
+
+export interface RemoveMemberResult {
+  deleted: true;
+  id: string;
+}
+
+export function removeMember(
+  db: AppDatabase,
+  actorMemberId: string,
+  targetMemberId: string,
+): RemoveMemberResult {
+  const target = findMemberById(db, targetMemberId);
+  if (!target) {
+    throw new HouseholdError('NOT_FOUND', 'Member not found');
+  }
+
+  if (target.id === actorMemberId) {
+    throw new HouseholdError('VALIDATION', 'Owner cannot remove their own Member access');
+  }
+
+  db.transaction((tx) => {
+    // Delete Member's transactions first so transaction_splits (ON DELETE CASCADE from transactions,
+    // ON DELETE RESTRICT from categories) are removed before categories cascade-delete.
+    tx.delete(transactions).where(eq(transactions.memberId, targetMemberId)).run();
+    tx.delete(members).where(eq(members.id, targetMemberId)).run();
+  });
+
+  return { deleted: true, id: targetMemberId };
+}
+
+export interface HouseholdBackupSnapshot {
+  filePath: string;
+  filename: string;
+  sizeBytes: number;
+  createReadStream: () => fs.ReadStream;
+  cleanup: () => Promise<void>;
+}
+
+/**
+ * Creates a consistent online SQLite backup snapshot (safe in WAL mode) in a temporary
+ * directory and returns its metadata, stream factory, and idempotent cleanup handle.
+ */
+export async function createHouseholdBackupSnapshot(
+  db: AppDatabase,
+): Promise<HouseholdBackupSnapshot> {
+  const tempDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'budgetapp-backup-'));
+  const filePath = path.join(tempDir, 'backup.db');
+  const cleanup = async (): Promise<void> => {
+    await fs.promises.rm(tempDir, { recursive: true, force: true }).catch(() => {});
+  };
+
+  let sizeBytes: number;
+  try {
+    await db.$client.backup(filePath);
+    const stat = await fs.promises.stat(filePath);
+    sizeBytes = stat.size;
+  } catch (err) {
+    await cleanup();
+    throw err;
+  }
+
+  return {
+    filePath,
+    filename: `budget-${todayIsoDate()}.db`,
+    sizeBytes,
+    createReadStream: () => fs.createReadStream(filePath),
+    cleanup,
+  };
 }

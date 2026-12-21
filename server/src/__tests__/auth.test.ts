@@ -274,12 +274,18 @@ describe('Reverse-proxy authentication & Member provisioning', () => {
       body: JSON.stringify({ isActive: false }),
     });
     expect(selfDeactivate.status).toBe(400);
+    expect(await selfDeactivate.json()).toEqual({
+      error: 'Owner cannot deactivate their own Member access',
+    });
 
     const selfDelete = await app.request(`/api/admin/members/${owner.id}`, {
       method: 'DELETE',
       headers: ownerHeaders,
     });
     expect(selfDelete.status).toBe(400);
+    expect(await selfDelete.json()).toEqual({
+      error: 'Owner cannot remove their own Member access',
+    });
 
     // Empty PATCH returns 400; nonexistent ID returns 404
     const emptyPatch = await app.request(`/api/admin/members/${member.id}`, {
