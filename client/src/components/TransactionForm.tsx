@@ -17,9 +17,33 @@ import { CategoryModal } from './CategoryModal';
 import { CategorySelect } from './CategorySelect';
 import { SplitEditor } from './SplitEditor';
 
+const CREATE_PAYEE_PLACEHOLDERS: Record<TransactionFormMode, string> = {
+  transfer: 'e.g., Credit card payoff',
+  income: 'e.g., Acme Corp Payroll',
+  expense: 'e.g., Trader Joes',
+};
+
+const VARIANT_CONFIG = {
+  create: {
+    availableModes: ['expense', 'income', 'transfer'] as TransactionFormMode[],
+    modeGroupLabel: 'Transaction type',
+    amountTextClass: 'text-base',
+    accountRequired: true,
+    notesLabel: 'Notes (optional)',
+    notesPlaceholder: 'Add a quick note...',
+  },
+  edit: {
+    availableModes: ['expense', 'income'] as TransactionFormMode[],
+    modeGroupLabel: 'Transaction kind',
+    amountTextClass: '',
+    accountRequired: false,
+    notesLabel: 'Notes',
+    notesPlaceholder: 'Optional notes...',
+  },
+} as const;
+
 export interface TransactionFormProps {
   variant: 'create' | 'edit';
-  isTransferEdit?: boolean;
   idPrefix: string;
   state: TransactionFormState;
   onChange: React.Dispatch<React.SetStateAction<TransactionFormState>>;
@@ -37,7 +61,6 @@ export interface TransactionFormProps {
 
 export function TransactionForm({
   variant,
-  isTransferEdit = false,
   idPrefix,
   state,
   onChange,
@@ -64,9 +87,10 @@ export function TransactionForm({
     return parsed !== null && parsed > 0 ? parsed : 0;
   }, [state.amount]);
 
-  const isTransfer = variant === 'edit' ? isTransferEdit : state.mode === 'transfer';
-  const availableModes: TransactionFormMode[] =
-    variant === 'create' ? ['expense', 'income', 'transfer'] : ['expense', 'income'];
+  const isTransfer = state.mode === 'transfer';
+  const isTransferEdit = variant === 'edit' && isTransfer;
+  const isTransferCreate = variant === 'create' && isTransfer;
+  const config = VARIANT_CONFIG[variant];
 
   const setField = <K extends keyof TransactionFormState>(
     key: K,
@@ -78,7 +102,7 @@ export function TransactionForm({
   return (
     <>
       <form onSubmit={onSubmit} className="space-y-4">
-        {variant === 'edit' && isTransferEdit && (
+        {isTransferEdit && (
           <div className="flex items-center gap-2 rounded-xl bg-surface-subtle px-3.5 py-2.5 text-xs text-ink-muted">
             <ArrowLeftRight className="h-4 w-4 shrink-0 text-sage" />
             <span>
@@ -88,15 +112,15 @@ export function TransactionForm({
           </div>
         )}
 
-        {!(variant === 'edit' && isTransferEdit) && (
+        {!isTransferEdit && (
           <div
             className={`grid rounded-xl bg-surface-subtle p-1 ${
-              availableModes.length === 3 ? 'grid-cols-3' : 'grid-cols-2'
+              config.availableModes.length === 3 ? 'grid-cols-3' : 'grid-cols-2'
             }`}
             role="group"
-            aria-label={variant === 'create' ? 'Transaction type' : 'Transaction kind'}
+            aria-label={config.modeGroupLabel}
           >
-            {availableModes.map((m) => (
+            {config.availableModes.map((m) => (
               <button
                 key={m}
                 type="button"
@@ -122,7 +146,7 @@ export function TransactionForm({
               value={state.amount}
               onChange={(e) => setField('amount', e.target.value)}
               placeholder="0.00"
-              className={`tabular-nums font-medium ${variant === 'create' ? 'text-base' : ''}`}
+              className={`tabular-nums font-medium ${config.amountTextClass}`}
               required
               autoFocus={autoFocusAmount}
             />
@@ -139,7 +163,7 @@ export function TransactionForm({
           </div>
         </div>
 
-        {variant === 'create' && state.mode === 'transfer' ? (
+        {isTransferCreate ? (
           <div className="grid grid-cols-2 gap-3">
             <div>
               <Label htmlFor={`${idPrefix}-from`}>From Account</Label>
@@ -184,7 +208,7 @@ export function TransactionForm({
               id={`${idPrefix}-account`}
               value={state.accountId}
               onChange={(e) => setField('accountId', e.target.value)}
-              required={variant === 'create'}
+              required={config.accountRequired}
             >
               {accounts.map((a) => (
                 <option key={a.id} value={a.id}>
@@ -197,22 +221,14 @@ export function TransactionForm({
 
         <div>
           <Label htmlFor={`${idPrefix}-payee`}>
-            {variant === 'create' && isTransfer ? 'Description (optional)' : 'Payee'}
+            {isTransferCreate ? 'Description (optional)' : 'Payee'}
           </Label>
           <Input
             id={`${idPrefix}-payee`}
             value={state.payee}
             onChange={(e) => setField('payee', e.target.value)}
-            placeholder={
-              variant === 'create'
-                ? state.mode === 'transfer'
-                  ? 'e.g., Credit card payoff'
-                  : state.mode === 'income'
-                    ? 'e.g., Acme Corp Payroll'
-                    : 'e.g., Trader Joes'
-                : undefined
-            }
-            required={variant === 'edit' || !isTransfer}
+            placeholder={variant === 'create' ? CREATE_PAYEE_PLACEHOLDERS[state.mode] : undefined}
+            required={!isTransferCreate}
           />
         </div>
 
@@ -275,14 +291,12 @@ export function TransactionForm({
         )}
 
         <div>
-          <Label htmlFor={`${idPrefix}-notes`}>
-            {variant === 'create' ? 'Notes (optional)' : 'Notes'}
-          </Label>
+          <Label htmlFor={`${idPrefix}-notes`}>{config.notesLabel}</Label>
           <Input
             id={`${idPrefix}-notes`}
             value={state.notes}
             onChange={(e) => setField('notes', e.target.value)}
-            placeholder={variant === 'create' ? 'Add a quick note...' : 'Optional notes...'}
+            placeholder={config.notesPlaceholder}
           />
         </div>
 

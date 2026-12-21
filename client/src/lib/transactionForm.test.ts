@@ -326,7 +326,7 @@ describe('transactionForm: edit state & update payload', () => {
     expect(state.isSplit).toBe(false);
     expect(state.splits[0].categoryId).toBe('cat-dining');
 
-    const result = buildUpdateTransactionPayload({ ...state, amount: '6.25' }, false);
+    const result = buildUpdateTransactionPayload({ ...state, amount: '6.25' });
     expect(result).toEqual({
       ok: true,
       payload: {
@@ -358,7 +358,7 @@ describe('transactionForm: edit state & update payload', () => {
       { categoryId: 'cat-b', amount: '30.00', memo: '' },
     ]);
 
-    const result = buildUpdateTransactionPayload(state, false);
+    const result = buildUpdateTransactionPayload(state);
     expect(result).toEqual({
       ok: true,
       payload: {
@@ -395,7 +395,7 @@ describe('transactionForm: edit state & update payload', () => {
     });
 
     const outState = createEditTransactionFormState(outflowTransfer);
-    expect(buildUpdateTransactionPayload({ ...outState, amount: '300.00' }, true)).toEqual({
+    expect(buildUpdateTransactionPayload({ ...outState, amount: '300.00' })).toEqual({
       ok: true,
       payload: {
         date: '2026-04-10',
@@ -406,7 +406,7 @@ describe('transactionForm: edit state & update payload', () => {
     });
 
     const inState = createEditTransactionFormState(inflowTransfer);
-    expect(buildUpdateTransactionPayload({ ...inState, amount: '300.00' }, true)).toEqual({
+    expect(buildUpdateTransactionPayload({ ...inState, amount: '300.00' })).toEqual({
       ok: true,
       payload: {
         date: '2026-04-10',
@@ -479,7 +479,7 @@ describe('transactionForm: mode switches, account transitions & category filteri
     expect(changed.toAccountId).toBe('acc-checking');
   });
 
-  it('backfills empty account IDs once accounts load without overwriting user choices', () => {
+  it('backfills empty account IDs once accounts load without overwriting member choices', () => {
     const empty = createInitialTransactionFormState({
       initialMode: 'transfer',
       accounts: [],

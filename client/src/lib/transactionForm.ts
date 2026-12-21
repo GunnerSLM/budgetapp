@@ -211,13 +211,70 @@ export function validateAndBuildSplits(
   return { ok: true, splits: built };
 }
 
-export function buildCreateTransactionPayload(
-  state: TransactionFormState,
-): PayloadResult<CreateTransactionInput> {
-  const parsedAbs = parseCurrencyToCents(state.amount);
+function parsePositiveAmount(
+  amount: string,
+): { ok: true; cents: number } | { ok: false; error: string } {
+  const parsedAbs = parseCurrencyToCents(amount);
   if (parsedAbs === null || parsedAbs <= 0) {
     return { ok: false, error: 'Please enter a positive amount.' };
   }
+  return { ok: true, cents: parsedAbs };
+}
+
+interface StandardTransactionFields {
+  accountId: string;
+  date: string;
+  payee: string;
+  notes: string | null;
+  amountCents: number;
+  categoryId: string | null;
+  splits?: { categoryId: string; amountCents: number; memo: string | null }[];
+}
+
+function buildStandardTransactionFields(
+  state: TransactionFormState,
+  parsedAbs: number,
+  options: { emptySplitsWhenUnsplit: boolean },
+): PayloadResult<StandardTransactionFields> {
+  const sign: 1 | -1 = state.mode === 'expense' ? -1 : 1;
+  const base = {
+    accountId: state.accountId,
+    date: state.date,
+    payee: state.payee.trim(),
+    notes: state.notes.trim() || null,
+    amountCents: parsedAbs * sign,
+  };
+
+  if (state.isSplit) {
+    const splitValidation = validateAndBuildSplits(state.splits, parsedAbs, sign);
+    if (!splitValidation.ok) {
+      return splitValidation;
+    }
+    return {
+      ok: true,
+      payload: {
+        ...base,
+        categoryId: null,
+        splits: splitValidation.splits,
+      },
+    };
+  }
+
+  return {
+    ok: true,
+    payload: {
+      ...base,
+      categoryId: state.categoryId || null,
+      ...(options.emptySplitsWhenUnsplit ? { splits: [] } : {}),
+    },
+  };
+}
+
+export function buildCreateTransactionPayload(
+  state: TransactionFormState,
+): PayloadResult<CreateTransactionInput> {
+  const parsed = parsePositiveAmount(state.amount);
+  if (!parsed.ok) return parsed;
 
   if (state.mode === 'transfer') {
     if (!state.accountId || !state.toAccountId) {
@@ -233,103 +290,46 @@ export function buildCreateTransactionPayload(
         fromAccountId: state.accountId,
         toAccountId: state.toAccountId,
         date: state.date,
-        amountCents: parsedAbs,
+        amountCents: parsed.cents,
         payee: state.payee.trim() || undefined,
         notes: state.notes.trim() || null,
       },
     };
   }
 
-  const sign: 1 | -1 = state.mode === 'expense' ? -1 : 1;
-  const signedTotal = parsedAbs * sign;
-
-  if (state.isSplit) {
-    const splitValidation = validateAndBuildSplits(state.splits, parsedAbs, sign);
-    if (!splitValidation.ok) {
-      return splitValidation;
-    }
-    return {
-      ok: true,
-      payload: {
-        kind: 'standard',
-        accountId: state.accountId,
-        date: state.date,
-        payee: state.payee.trim(),
-        notes: state.notes.trim() || null,
-        amountCents: signedTotal,
-        categoryId: null,
-        splits: splitValidation.splits,
-      },
-    };
-  }
+  const standard = buildStandardTransactionFields(state, parsed.cents, {
+    emptySplitsWhenUnsplit: false,
+  });
+  if (!standard.ok) return standard;
 
   return {
     ok: true,
     payload: {
       kind: 'standard',
-      accountId: state.accountId,
-      date: state.date,
-      payee: state.payee.trim(),
-      notes: state.notes.trim() || null,
-      amountCents: signedTotal,
-      categoryId: state.categoryId || null,
+      ...standard.payload,
     },
   };
 }
 
 export function buildUpdateTransactionPayload(
   state: TransactionFormState,
-  isTransfer: boolean,
 ): PayloadResult<UpdateTransactionInput> {
-  const parsedAbs = parseCurrencyToCents(state.amount);
-  if (parsedAbs === null || parsedAbs <= 0) {
-    return { ok: false, error: 'Please enter a positive amount.' };
-  }
+  const parsed = parsePositiveAmount(state.amount);
+  if (!parsed.ok) return parsed;
 
-  if (isTransfer) {
+  if (state.mode === 'transfer') {
     return {
       ok: true,
       payload: {
         date: state.date,
         payee: state.payee.trim(),
         notes: state.notes.trim() || null,
-        amountCents: parsedAbs * state.transferSign,
+        amountCents: parsed.cents * state.transferSign,
       },
     };
   }
 
-  const sign: 1 | -1 = state.mode === 'expense' ? -1 : 1;
-  const signedAmount = parsedAbs * sign;
-
-  if (state.isSplit) {
-    const splitValidation = validateAndBuildSplits(state.splits, parsedAbs, sign);
-    if (!splitValidation.ok) {
-      return splitValidation;
-    }
-    return {
-      ok: true,
-      payload: {
-        accountId: state.accountId,
-        date: state.date,
-        payee: state.payee.trim(),
-        notes: state.notes.trim() || null,
-        amountCents: signedAmount,
-        categoryId: null,
-        splits: splitValidation.splits,
-      },
-    };
-  }
-
-  return {
-    ok: true,
-    payload: {
-      accountId: state.accountId,
-      date: state.date,
-      payee: state.payee.trim(),
-      notes: state.notes.trim() || null,
-      amountCents: signedAmount,
-      categoryId: state.categoryId || null,
-      splits: [],
-    },
-  };
+  return buildStandardTransactionFields(state, parsed.cents, {
+    emptySplitsWhenUnsplit: true,
+  });
 }

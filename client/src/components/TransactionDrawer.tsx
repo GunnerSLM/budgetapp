@@ -66,7 +66,7 @@ export function TransactionDrawer({
     e.preventDefault();
     setError(null);
 
-    const built = buildUpdateTransactionPayload(formState, transaction.isTransfer);
+    const built = buildUpdateTransactionPayload(formState);
     if (!built.ok) {
       setError(built.error);
       return;
@@ -107,7 +107,6 @@ export function TransactionDrawer({
     >
       <TransactionForm
         variant="edit"
-        isTransferEdit={transaction.isTransfer}
         idPrefix="ed"
         state={formState}
         onChange={setFormState}

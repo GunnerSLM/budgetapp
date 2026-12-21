@@ -6,9 +6,7 @@ import {
 } from '@budgetapp/shared';
 import { Badge, Input } from './ui';
 import { CategorySelect } from './CategorySelect';
-import { validateAndBuildSplits, type SplitRow } from '../lib/transactionForm';
-
-export { validateAndBuildSplits, type SplitRow };
+import type { SplitRow } from '../lib/transactionForm';
 
 export function SplitEditor({
   splits,
