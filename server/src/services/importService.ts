@@ -33,7 +33,7 @@ export function computeImportHash(
 /**
  * RFC-4180 compliant CSV parser supporting quoted fields and escaped quotes.
  */
-export function parseCsvMatrix(content: string): string[][] {
+function parseCsvMatrix(content: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = '';
@@ -132,7 +132,7 @@ export function parseFlexibleDate(raw: string, format = 'auto'): string | null {
   return null;
 }
 
-export function suggestCsvMapping(headers: string[]): CsvColumnMapping | null {
+function suggestCsvMapping(headers: string[]): CsvColumnMapping | null {
   if (headers.length === 0) return null;
   const find = (patterns: RegExp[]) =>
     headers.find((h) => patterns.some((p) => p.test(h.trim().toLowerCase()))) ?? null;
@@ -170,7 +170,7 @@ interface RawParsedTx {
 /**
  * Parses OFX/QFX 1.x (SGML) and 2.x (XML) <STMTTRN> blocks.
  */
-export function parseOfxTransactions(content: string): {
+function parseOfxTransactions(content: string): {
   items: RawParsedTx[];
   errors: string[];
 } {
