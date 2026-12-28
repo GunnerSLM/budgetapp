@@ -207,7 +207,7 @@ export function SettingsPage() {
       <div
         role="tablist"
         aria-label="Settings sections"
-        className="inline-flex flex-wrap gap-1 rounded-2xl border border-border-soft bg-surface p-1"
+        className="flex w-full max-w-full gap-1 overflow-x-auto rounded-2xl border border-border-soft bg-surface p-1 sm:inline-flex sm:w-auto sm:flex-wrap"
       >
         {(
           [
@@ -224,7 +224,7 @@ export function SettingsPage() {
             role="tab"
             aria-selected={tab === id}
             onClick={() => setTab(id)}
-            className={`rounded-xl px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+            className={`shrink-0 whitespace-nowrap rounded-xl px-4 py-2.5 min-h-[44px] sm:min-h-0 sm:py-2 text-xs font-semibold transition-colors cursor-pointer ${
               tab === id ? 'bg-surface-subtle text-ink' : 'text-ink-muted hover:text-ink'
             }`}
           >
@@ -243,6 +243,7 @@ export function SettingsPage() {
             <Button
               variant="secondary"
               size="sm"
+              className="w-full min-h-[44px] sm:w-auto sm:min-h-0"
               onClick={() => {
                 setEditingGroup(null);
                 setGroupModalOpen(true);
@@ -259,9 +260,9 @@ export function SettingsPage() {
             <div className="space-y-4">
               {groups.map((group) => (
                 <Card key={group.id} className="overflow-hidden">
-                  <div className="flex items-center justify-between border-b border-border-soft bg-surface-subtle/40 px-5 py-3">
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-sm font-semibold text-ink">{group.name}</h3>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-soft bg-surface-subtle/40 px-4 py-2.5 sm:px-5 sm:py-3">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <h3 className="text-sm font-semibold text-ink break-words">{group.name}</h3>
                       <Badge tone={group.kind === 'income' ? 'sage' : 'neutral'}>
                         {group.kind}
                       </Badge>
@@ -271,10 +272,10 @@ export function SettingsPage() {
                           setEditingGroup(group);
                           setGroupModalOpen(true);
                         }}
-                        className="rounded-lg p-1 text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer"
+                        className="inline-flex h-11 w-11 items-center justify-center rounded-xl text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer sm:h-auto sm:w-auto sm:rounded-lg sm:p-1"
                         aria-label={`Edit ${group.name} group`}
                       >
-                        <Pencil className="h-3.5 w-3.5" />
+                        <Pencil className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                       </button>
                     </div>
                     <button
@@ -284,7 +285,7 @@ export function SettingsPage() {
                         setDefaultGroupId(group.id);
                         setCatModalOpen(true);
                       }}
-                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-sage hover:bg-sage-soft cursor-pointer"
+                      className="inline-flex min-h-[44px] items-center gap-1 rounded-xl px-3 py-2 text-xs font-medium text-sage hover:bg-sage-soft cursor-pointer sm:min-h-0 sm:rounded-lg sm:px-2 sm:py-1"
                     >
                       <Plus className="h-3.5 w-3.5" />
                       Add Category
@@ -292,20 +293,20 @@ export function SettingsPage() {
                   </div>
 
                   {group.categories.length === 0 ? (
-                    <div className="px-5 py-4 text-xs text-ink-muted">No categories yet.</div>
+                    <div className="px-4 py-4 sm:px-5 text-xs text-ink-muted">No categories yet.</div>
                   ) : (
                     <div className="divide-y divide-border-soft">
                       {group.categories.map((cat) => (
                         <div
                           key={cat.id}
-                          className="flex items-center justify-between gap-4 px-5 py-3 text-sm"
+                          className="flex items-center justify-between gap-3 px-4 py-2.5 sm:px-5 sm:py-3 text-sm"
                         >
-                          <div className="flex items-center gap-2.5">
+                          <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
                             <span
-                              className="h-2.5 w-2.5 rounded-full"
+                              className="h-2.5 w-2.5 shrink-0 rounded-full"
                               style={{ backgroundColor: cat.color ?? DEFAULT_CATEGORY_COLOR }}
                             />
-                            <span className="font-medium text-ink">{cat.name}</span>
+                            <span className="font-medium text-ink break-words">{cat.name}</span>
                             {cat.rolloverEnabled && (
                               <Badge tone="sage">
                                 <RefreshCw className="h-2.5 w-2.5" />
@@ -313,7 +314,7 @@ export function SettingsPage() {
                               </Badge>
                             )}
                           </div>
-                          <div className="flex items-center gap-3">
+                          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
                             {group.kind === 'expense' && (
                               <span className="text-xs text-ink-muted tabular-nums">
                                 {formatCents(cat.defaultMonthlyLimitCents, currency, locale)} / mo
@@ -326,10 +327,10 @@ export function SettingsPage() {
                                 setDefaultGroupId(cat.groupId);
                                 setCatModalOpen(true);
                               }}
-                              className="rounded-lg p-1.5 text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer"
+                              className="inline-flex h-11 w-11 items-center justify-center rounded-xl text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer sm:h-auto sm:w-auto sm:rounded-lg sm:p-1.5"
                               aria-label={`Edit ${cat.name} category`}
                             >
-                              <Pencil className="h-3.5 w-3.5" />
+                              <Pencil className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                             </button>
                           </div>
                         </div>
@@ -351,10 +352,11 @@ export function SettingsPage() {
               Rules run automatically during CSV/OFX imports and can be applied to uncategorized
               transactions anytime.
             </p>
-            <div className="flex items-center gap-2">
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
               <Button
                 variant="secondary"
                 size="sm"
+                className="flex-1 min-h-[44px] sm:flex-initial sm:min-h-0"
                 onClick={handleApplyRules}
                 disabled={applyRules.isPending || rules.length === 0}
               >
@@ -363,6 +365,7 @@ export function SettingsPage() {
               </Button>
               <Button
                 size="sm"
+                className="flex-1 min-h-[44px] sm:flex-initial sm:min-h-0"
                 onClick={() => {
                   setEditingRule(null);
                   setRuleModalOpen(true);
@@ -398,16 +401,16 @@ export function SettingsPage() {
               {rules.map((rule) => (
                 <div
                   key={rule.id}
-                  className={`flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 ${
+                  className={`flex items-center justify-between gap-3 px-4 py-3.5 sm:px-5 ${
                     rule.isActive ? '' : 'opacity-55'
                   }`}
                 >
-                  <div className="space-y-1">
+                  <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2 text-sm">
                       <span className="text-xs text-ink-muted uppercase tracking-wide">
                         {rule.matchField} {rule.matchType.replace('_', ' ')}
                       </span>
-                      <code className="rounded-lg bg-surface-subtle px-2 py-0.5 text-xs font-semibold text-ink">
+                      <code className="break-all rounded-lg bg-surface-subtle px-2 py-0.5 text-xs font-semibold text-ink">
                         {rule.pattern}
                       </code>
                       {!rule.isActive && <Badge>Paused</Badge>}
@@ -432,7 +435,7 @@ export function SettingsPage() {
                       setEditingRule(rule);
                       setRuleModalOpen(true);
                     }}
-                    className="rounded-lg p-1.5 text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer"
+                    className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer sm:h-auto sm:w-auto sm:rounded-lg sm:p-1.5"
                     aria-label={`Edit rule matching ${rule.pattern}`}
                   >
                     <Pencil className="h-4 w-4" />
@@ -454,6 +457,7 @@ export function SettingsPage() {
             </p>
             <Button
               size="sm"
+              className="w-full min-h-[44px] sm:w-auto sm:min-h-0"
               disabled={accounts.length === 0}
               onClick={() => {
                 setEditingRec(null);
@@ -483,25 +487,25 @@ export function SettingsPage() {
               {recurring.map((item) => (
                 <div
                   key={item.id}
-                  className={`flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 ${
+                  className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5 ${
                     item.isActive ? '' : 'opacity-55'
                   }`}
                 >
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-sm font-semibold text-ink">{item.name}</span>
                       <Badge>{item.cadence}</Badge>
                       {item.categoryName && <Badge>{item.categoryName}</Badge>}
                       {!item.isActive && <Badge tone="amber">Paused</Badge>}
                     </div>
-                    <div className="mt-0.5 text-xs text-ink-muted">
+                    <div className="mt-0.5 text-xs text-ink-muted break-words">
                       Next due {formatDisplayDate(item.nextDueDate, locale)}
                       {item.accountName ? ` · ${item.accountName}` : ''} · Match keyword:{' '}
-                      <code>{item.payeePattern}</code>
+                      <code className="break-all">{item.payeePattern}</code>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end">
                     <span
                       className={`text-sm font-semibold tabular-nums mr-1 ${
                         item.amountCents > 0 ? 'text-sage' : 'text-ink'
@@ -509,38 +513,41 @@ export function SettingsPage() {
                     >
                       {formatCents(item.amountCents, currency, locale, { showSign: true })}
                     </span>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      disabled={loggingId === item.id}
-                      onClick={async () => {
-                        setLoggingId(item.id);
-                        try {
-                          await logRecurring.mutateAsync({ id: item.id });
-                          showToast(`Logged "${item.name}"`, 'success');
-                        } catch (err) {
-                          showToast(
-                            err instanceof Error ? err.message : 'Failed to log recurring item',
-                          );
-                        } finally {
-                          setLoggingId(null);
-                        }
-                      }}
-                    >
-                      <Check className="h-3.5 w-3.5 text-sage" />
-                      Log
-                    </Button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingRec(item);
-                        setRecModalOpen(true);
-                      }}
-                      className="rounded-lg p-1.5 text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer"
-                      aria-label={`Edit recurring item ${item.name}`}
-                    >
-                      <Pencil className="h-4 w-4" />
-                    </button>
+                    <div className="flex items-center gap-1.5 sm:gap-2">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="min-h-[44px] sm:min-h-0"
+                        disabled={loggingId === item.id}
+                        onClick={async () => {
+                          setLoggingId(item.id);
+                          try {
+                            await logRecurring.mutateAsync({ id: item.id });
+                            showToast(`Logged "${item.name}"`, 'success');
+                          } catch (err) {
+                            showToast(
+                              err instanceof Error ? err.message : 'Failed to log recurring item',
+                            );
+                          } finally {
+                            setLoggingId(null);
+                          }
+                        }}
+                      >
+                        <Check className="h-3.5 w-3.5 text-sage" />
+                        Log
+                      </Button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingRec(item);
+                          setRecModalOpen(true);
+                        }}
+                        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer sm:h-auto sm:w-auto sm:rounded-lg sm:p-1.5"
+                        aria-label={`Edit recurring item ${item.name}`}
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))}
@@ -552,13 +559,14 @@ export function SettingsPage() {
       {/* TAB: Preferences & Import Profiles */}
       {tab === 'preferences' && (
         <div className="space-y-5">
-          <Card className="p-5 space-y-4">
+          <Card className="p-4 sm:p-5 space-y-4">
             <h2 className="text-sm font-semibold text-ink">Display Preferences</h2>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 max-w-lg">
               <div>
                 <Label htmlFor="pref-currency">Display Currency</Label>
                 <Select
                   id="pref-currency"
+                  className="min-h-[44px] sm:min-h-0"
                   value={currency}
                   onChange={(e) =>
                     updateSettings.mutate(
@@ -583,6 +591,7 @@ export function SettingsPage() {
                 <Label htmlFor="pref-theme">Appearance</Label>
                 <Select
                   id="pref-theme"
+                  className="min-h-[44px] sm:min-h-0"
                   value={settings?.theme ?? 'system'}
                   onChange={(e) =>
                     updateSettings.mutate(
@@ -605,23 +614,26 @@ export function SettingsPage() {
           </Card>
 
           <Card className="overflow-hidden">
-            <div className="border-b border-border-soft px-5 py-3.5">
+            <div className="border-b border-border-soft px-4 py-3.5 sm:px-5">
               <h2 className="text-sm font-semibold text-ink">Saved CSV Import Profiles</h2>
               <p className="text-xs text-ink-muted mt-0.5">
                 Created during CSV import so repeat bank uploads take one click.
               </p>
             </div>
             {importProfiles.length === 0 ? (
-              <div className="px-5 py-6 text-xs text-ink-muted">
+              <div className="px-4 py-6 sm:px-5 text-xs text-ink-muted">
                 No saved import profiles yet. You can save one when importing a CSV file.
               </div>
             ) : (
               <div className="divide-y divide-border-soft">
                 {importProfiles.map((p) => (
-                  <div key={p.id} className="flex items-center justify-between px-5 py-3 text-sm">
-                    <div>
-                      <div className="font-medium text-ink">{p.name}</div>
-                      <div className="text-xs text-ink-muted">
+                  <div
+                    key={p.id}
+                    className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5 text-sm"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="font-medium text-ink break-words">{p.name}</div>
+                      <div className="text-xs text-ink-muted break-words">
                         Date: {p.dateColumn} · Payee: {p.payeeColumn} ·{' '}
                         {p.amountColumn
                           ? `Amount: ${p.amountColumn}`
@@ -631,7 +643,7 @@ export function SettingsPage() {
                     <button
                       type="button"
                       onClick={() => setPendingDeleteProfile(p)}
-                      className="rounded-lg p-1.5 text-ink-muted hover:bg-terracotta-soft hover:text-terracotta cursor-pointer"
+                      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-ink-muted hover:bg-terracotta-soft hover:text-terracotta cursor-pointer sm:h-auto sm:w-auto sm:rounded-lg sm:p-1.5"
                       title="Delete profile"
                       aria-label={`Delete import profile ${p.name}`}
                     >
@@ -648,8 +660,8 @@ export function SettingsPage() {
       {/* TAB: Household & Members */}
       {tab === 'household' && (
         <div className="space-y-5">
-          <Card className="p-5 space-y-4">
-            <div className="flex items-center justify-between gap-3">
+          <Card className="p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-semibold text-ink">Your Member Profile</h2>
                 <p className="text-xs text-ink-muted mt-0.5">
@@ -670,7 +682,7 @@ export function SettingsPage() {
               <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-sm">
                 <div className="rounded-xl border border-border-soft bg-surface-subtle/50 px-3.5 py-2.5">
                   <dt className="text-xs text-ink-muted">Display Name</dt>
-                  <dd className="font-medium text-ink mt-0.5">{me.displayName}</dd>
+                  <dd className="font-medium text-ink mt-0.5 break-words">{me.displayName}</dd>
                 </div>
                 <div className="rounded-xl border border-border-soft bg-surface-subtle/50 px-3.5 py-2.5">
                   <dt className="text-xs text-ink-muted">Identity</dt>
@@ -689,7 +701,7 @@ export function SettingsPage() {
           {isOwner && (
             <>
               <Card className="overflow-hidden">
-                <div className="border-b border-border-soft px-5 py-3.5 flex items-center justify-between gap-3">
+                <div className="border-b border-border-soft px-4 py-3.5 sm:px-5 flex items-center justify-between gap-3">
                   <div>
                     <h2 className="text-sm font-semibold text-ink flex items-center gap-2">
                       <Users className="h-4 w-4 text-ink-muted" />
@@ -703,11 +715,13 @@ export function SettingsPage() {
                 </div>
 
                 {membersLoading ? (
-                  <div className="p-5">
+                  <div className="p-4 sm:p-5">
                     <PageSkeleton />
                   </div>
                 ) : membersList.length === 0 ? (
-                  <div className="px-5 py-6 text-xs text-ink-muted">No Members provisioned yet.</div>
+                  <div className="px-4 py-6 sm:px-5 text-xs text-ink-muted">
+                    No Members provisioned yet.
+                  </div>
                 ) : (
                   <div className="divide-y divide-border-soft">
                     {membersList.map((member) => {
@@ -715,18 +729,20 @@ export function SettingsPage() {
                       return (
                         <div
                           key={member.id}
-                          className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-sm"
+                          className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5 text-sm"
                         >
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-medium text-ink">{member.displayName}</span>
+                              <span className="font-medium text-ink break-words">
+                                {member.displayName}
+                              </span>
                               <Badge tone={member.role === 'owner' ? 'sage' : 'neutral'}>
                                 {member.role === 'owner' ? 'Owner' : 'Member'}
                               </Badge>
                               {!member.isActive && <Badge tone="terracotta">Deactivated</Badge>}
                               {isSelf && <Badge tone="neutral">You</Badge>}
                             </div>
-                            <div className="text-xs text-ink-muted mt-0.5">
+                            <div className="text-xs text-ink-muted mt-0.5 break-all">
                               {member.externalIdentity}
                               {member.email ? ` · ${member.email}` : ''} · Joined{' '}
                               {formatDisplayDate(member.createdAt.slice(0, 10), locale)}
@@ -734,10 +750,11 @@ export function SettingsPage() {
                           </div>
 
                           {!isSelf && (
-                            <div className="flex items-center gap-2">
+                            <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
                               <Button
                                 variant="secondary"
                                 size="sm"
+                                className="min-h-[44px] sm:min-h-0"
                                 disabled={togglingMemberId === member.id}
                                 onClick={() => handleToggleMemberActive(member)}
                               >
@@ -756,7 +773,7 @@ export function SettingsPage() {
                               <button
                                 type="button"
                                 onClick={() => setPendingDeleteMember(member)}
-                                className="rounded-lg p-1.5 text-ink-muted hover:bg-terracotta-soft hover:text-terracotta cursor-pointer"
+                                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-ink-muted hover:bg-terracotta-soft hover:text-terracotta cursor-pointer sm:h-auto sm:w-auto sm:rounded-lg sm:p-1.5"
                                 title="Remove Member"
                                 aria-label={`Remove Member ${member.displayName}`}
                               >
@@ -771,11 +788,11 @@ export function SettingsPage() {
                 )}
               </Card>
 
-              <Card className="p-5">
+              <Card className="p-4 sm:p-5">
                 <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div>
+                  <div className="min-w-0">
                     <h2 className="text-sm font-semibold text-ink flex items-center gap-2">
-                      <Database className="h-4 w-4 text-ink-muted" />
+                      <Database className="h-4 w-4 text-ink-muted shrink-0" />
                       Database Backup
                     </h2>
                     <p className="text-xs text-ink-muted mt-0.5">
@@ -786,6 +803,7 @@ export function SettingsPage() {
                   <Button
                     variant="secondary"
                     size="sm"
+                    className="w-full min-h-[44px] sm:w-auto sm:min-h-0"
                     disabled={downloadingBackup}
                     onClick={handleDownloadBackup}
                   >
