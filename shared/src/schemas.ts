@@ -75,10 +75,10 @@ export const yearMonthSchema = z
   .refine(isValidYearMonth, 'Invalid calendar month');
 
 // --- Members & Auth ---
-export const memberRoleSchema = z.enum(['owner', 'member']);
+const memberRoleSchema = z.enum(['owner', 'member']);
 export type MemberRole = z.infer<typeof memberRoleSchema>;
 
-export const memberSchema = z.object({
+const memberSchema = z.object({
   id: z.string(),
   externalIdentity: z.string(),
   email: z.string().nullable(),
@@ -96,7 +96,7 @@ export const updateMemberSchema = z.object({
 export type UpdateMemberInput = z.infer<typeof updateMemberSchema>;
 
 // --- Settings ---
-export const themeSchema = z.enum(['light', 'dark', 'system']);
+const themeSchema = z.enum(['light', 'dark', 'system']);
 
 const supportedCurrencies: Set<string> | null = (() => {
   try {
@@ -138,20 +138,20 @@ export function isValidLocale(locale: string): boolean {
   }
 }
 
-export const currencyCodeSchema = z
+const currencyCodeSchema = z
   .string()
   .trim()
   .toUpperCase()
   .refine(isValidCurrencyCode, 'Invalid ISO 4217 currency code');
 
-export const localeSchema = z
+const localeSchema = z
   .string()
   .trim()
   .min(2)
   .max(35)
   .refine(isValidLocale, 'Invalid BCP 47 locale');
 
-export const settingsSchema = z.object({
+const settingsSchema = z.object({
   id: z.number().int(),
   currencyCode: currencyCodeSchema,
   locale: localeSchema,
@@ -167,10 +167,10 @@ export const updateSettingsSchema = z.object({
 export type UpdateSettingsInput = z.infer<typeof updateSettingsSchema>;
 
 // --- Accounts ---
-export const accountTypeSchema = z.enum(['checking', 'savings', 'credit_card', 'cash']);
+const accountTypeSchema = z.enum(['checking', 'savings', 'credit_card', 'cash']);
 export type AccountType = z.infer<typeof accountTypeSchema>;
 
-export const accountSchema = z.object({
+const accountSchema = z.object({
   id: z.string(),
   name: z.string().min(1),
   type: accountTypeSchema,
@@ -202,10 +202,10 @@ export const updateAccountSchema = z.object({
 export type UpdateAccountInput = z.infer<typeof updateAccountSchema>;
 
 // --- Categories & Groups ---
-export const categoryKindSchema = z.enum(['expense', 'income']);
+const categoryKindSchema = z.enum(['expense', 'income']);
 export type CategoryKind = z.infer<typeof categoryKindSchema>;
 
-export const categorySchema = z.object({
+const categorySchema = z.object({
   id: z.string(),
   groupId: z.string(),
   name: z.string(),
@@ -219,7 +219,7 @@ export const categorySchema = z.object({
 });
 export type Category = z.infer<typeof categorySchema>;
 
-export const categoryGroupSchema = z.object({
+const categoryGroupSchema = z.object({
   id: z.string(),
   name: z.string(),
   kind: categoryKindSchema,
@@ -267,14 +267,14 @@ export const updateCategorySchema = z.object({
 export type UpdateCategoryInput = z.infer<typeof updateCategorySchema>;
 
 // --- Transactions & Splits ---
-export const transactionSplitInputSchema = z.object({
+const transactionSplitInputSchema = z.object({
   categoryId: z.string().min(1, 'Category is required'),
   amountCents: z.number().int().refine((v) => v !== 0, 'Split amount cannot be zero'),
   memo: z.string().max(200).nullable().optional(),
 });
 export type TransactionSplitInput = z.infer<typeof transactionSplitInputSchema>;
 
-export const transactionSplitSchema = z.object({
+const transactionSplitSchema = z.object({
   id: z.string(),
   transactionId: z.string(),
   categoryId: z.string(),
@@ -284,7 +284,7 @@ export const transactionSplitSchema = z.object({
 });
 export type TransactionSplit = z.infer<typeof transactionSplitSchema>;
 
-export const transactionSchema = z.object({
+const transactionSchema = z.object({
   id: z.string(),
   accountId: z.string(),
   accountName: z.string().optional(),
@@ -305,7 +305,7 @@ export const transactionSchema = z.object({
 });
 export type TransactionDetail = z.infer<typeof transactionSchema>;
 
-export const createStandardTransactionSchema = z
+const createStandardTransactionSchema = z
   .object({
     kind: z.literal('standard').default('standard'),
     accountId: z.string().min(1, 'Account is required'),
@@ -336,7 +336,7 @@ export const createStandardTransactionSchema = z
     }
   });
 
-export const createTransferTransactionSchema = z
+const createTransferTransactionSchema = z
   .object({
     kind: z.literal('transfer'),
     fromAccountId: z.string().min(1, 'Source account is required'),
@@ -356,7 +356,7 @@ export const createTransferTransactionSchema = z
     }
   });
 
-export const accountSplitAllocationSchema = z.object({
+const accountSplitAllocationSchema = z.object({
   accountId: z.string().min(1, 'Account is required'),
   amountCents: z.number().int().refine((v) => v !== 0, 'Allocation amount cannot be zero'),
 });
@@ -422,7 +422,7 @@ export function findAccountSplitAllocationIssues(
   return issues;
 }
 
-export const createAccountSplitTransactionSchema = z
+const createAccountSplitTransactionSchema = z
   .object({
     kind: z.literal('account_split'),
     date: isoDateSchema,
@@ -441,7 +441,6 @@ export const createAccountSplitTransactionSchema = z
       });
     }
   });
-export type CreateAccountSplitTransactionInput = z.infer<typeof createAccountSplitTransactionSchema>;
 
 export const createTransactionSchema = z.union([
   createTransferTransactionSchema,
@@ -519,7 +518,7 @@ export interface MonthlyBudgetGroup {
   totalRemainingCents: number;
 }
 
-export interface MonthlyBudgetSummary {
+interface MonthlyBudgetSummary {
   totalIncomeCents: number;
   totalBudgetedCents: number;
   totalCarryoverCents: number;
@@ -559,7 +558,7 @@ export interface TrendsMonthlyPoint {
   netCents: number;
 }
 
-export interface TrendsCategoryMonthPoint {
+interface TrendsCategoryMonthPoint {
   month: string;
   spentCents: number;
 }
@@ -575,7 +574,7 @@ export interface TrendsCategoryBreakdownItem {
   monthlySeries: TrendsCategoryMonthPoint[];
 }
 
-export interface TrendsSummary {
+interface TrendsSummary {
   totalIncomeCents: number;
   totalSpentCents: number;
   netSavingsCents: number;
@@ -594,10 +593,10 @@ export interface TrendsResponse {
 }
 
 // --- Auto-Categorization Rules ---
-export const ruleMatchFieldSchema = z.enum(['payee', 'notes']);
+const ruleMatchFieldSchema = z.enum(['payee', 'notes']);
 export type RuleMatchField = z.infer<typeof ruleMatchFieldSchema>;
 
-export const ruleMatchTypeSchema = z.enum(['contains', 'exact', 'starts_with', 'regex']);
+const ruleMatchTypeSchema = z.enum(['contains', 'exact', 'starts_with', 'regex']);
 export type RuleMatchType = z.infer<typeof ruleMatchTypeSchema>;
 
 const baseRuleSchema = z.object({
@@ -651,7 +650,7 @@ export interface CategorizationRuleDetail {
 }
 
 // --- Recurring Bills & Income ---
-export const recurringCadenceSchema = z.enum([
+const recurringCadenceSchema = z.enum([
   'weekly',
   'biweekly',
   'monthly',
@@ -697,7 +696,7 @@ export interface RecurringItemDetail {
 }
 
 // --- Import Profiles & CSV/OFX Import ---
-export const csvColumnMappingSchema = z.object({
+const csvColumnMappingSchema = z.object({
   dateColumn: z.string().min(1),
   dateFormat: z.string().default('auto'),
   payeeColumn: z.string().min(1),
@@ -777,7 +776,7 @@ export interface ImportPreviewResponse {
   parseErrors: string[];
 }
 
-export const importCommitRowSchema = z.object({
+const importCommitRowSchema = z.object({
   date: isoDateSchema,
   payee: z.string().trim().min(1).max(160),
   notes: z.string().max(500).nullable().optional(),

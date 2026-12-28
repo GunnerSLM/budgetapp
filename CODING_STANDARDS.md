@@ -1,6 +1,6 @@
 # Coding Standards
 
-Judgement-call standards for BudgetApp code and reviews. Mechanical rules (ESM `.js` extensions, route-boundary Drizzle/schema import bans, client overlay/confirm guardrails, TypeScript types, unit/integration tests) are enforced by `npm run check`, `server/src/__tests__/architecture.test.ts`, and `client/src/architecture.test.ts` and are omitted here.
+Judgement-call standards for BudgetApp code and reviews. Mechanical rules (ESM `.js` extensions, route-boundary Drizzle/schema import bans, client overlay/confirm guardrails, `knip` unused-export/dead-code checks, TypeScript types, unit/integration tests) are enforced by `npm run check`, `server/src/__tests__/architecture.test.ts`, and `client/src/architecture.test.ts` and are omitted here.
 
 ## Domain Vocabulary
 
@@ -12,7 +12,7 @@ Judgement-call standards for BudgetApp code and reviews. Mechanical rules (ESM `
 - **Thin HTTP adapters**: route modules validate inputs with `parseJsonBody(c, schema)` (`server/src/lib/http.ts`), delegate business logic to domain services (`MemberWorkspace` or `memberService`), map typed domain errors to HTTP statuses, and stream responses.
 - **Domain error mapping**: domain services throw a typed `<Domain>Error` with a `<domain>ErrorStatus` mapper (matching `BudgetError`, `LedgerError`, `RecurringError`, `HouseholdError`) caught by route adapters. Let unexpected failures fall through to `app.onError` (sanitized `500`).
 - **Minimal public seams**: expose only what production callers need on service return types; do not leak internal details (such as temporary filesystem paths) solely for tests.
-- **Safe Drizzle `PATCH` updates**: guard `.set(...)` with `hasPatchValues(data)` so empty `{}` payloads return `400` cleanly instead of throwing Drizzle's `No values to set`.
+- **Safe Drizzle `PATCH` updates**: guard `.set(...)` with `hasPatchValues(data)` so empty `{}` payloads short-circuit as a `200` no-op returning the existing row instead of throwing Drizzle's `No values to set`.
 - **Explicit FK & input validation**: validate referenced foreign-key IDs (`accountId`, `categoryId`, `groupId`, etc.) before insert/update (`400`/`404`/`409`). Enforce Hono `bodyLimit` + Zod `.max()` bounds on import endpoints, clamp pagination `limit` (`1..500`), and escape `%`, `_`, `\` in `LIKE` search patterns with `ESCAPE '\'`.
 
 ## Frontend
@@ -26,5 +26,5 @@ Judgement-call standards for BudgetApp code and reviews. Mechanical rules (ESM `
 ## Testing
 
 - **Test at the right seam**: test domain service invariants directly against SQLite (`createDatabase(':memory:')` or temp directories for WAL backups) without proxy-header HTTP boilerplate; use `app.request('/api/...')` tests for routing, auth, and HTTP status mapping.
-- **Client tests**: test pure logic modules (`client/src/lib/*.ts`), runtime scripts (e.g. `sw.js`), and externally observable HTML contracts (`inputMode`, ARIA/semantic attributes)—not Tailwind CSS class lists or internal subcomponents.
+- **Client tests**: client Vitest runs in a Node-only environment (no browser DOM). Extract interactive state and event logic into pure helper modules (`client/src/lib/*.ts`) for unit testing; test runtime scripts (e.g. `sw.js`) directly; and use `renderToStaticMarkup` (`react-dom/server`) in component tests to assert externally observable HTML/ARIA contracts (`inputMode`, semantic attributes, links)—not Tailwind CSS class lists or internal subcomponents.
 - **Cleanup**: always close `sqlite` and remove temporary directories in `afterEach`/`afterAll`.

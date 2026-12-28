@@ -1,6 +1,6 @@
 import { Card } from './ui';
 
-export function SkeletonBlock({ className = '' }: { className?: string }) {
+function SkeletonBlock({ className = '' }: { className?: string }) {
   return <div className={`animate-pulse rounded-xl bg-surface-subtle ${className}`} />;
 }
 

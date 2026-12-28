@@ -10,7 +10,7 @@ import { categories, categorizationRules, transactions } from '../db/schema.js';
 import { hasPatchValues } from '../lib/http.js';
 import type { MemberWorkspace } from './memberWorkspace.js';
 
-export type RuleRecord = typeof categorizationRules.$inferSelect;
+type RuleRecord = typeof categorizationRules.$inferSelect;
 
 export type RuleErrorCode = 'VALIDATION' | 'NOT_FOUND';
 
