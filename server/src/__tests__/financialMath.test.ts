@@ -3,7 +3,6 @@ import type Database from 'better-sqlite3';
 import { createDatabase } from '../db/index.js';
 import { seedDatabase } from '../db/seed.js';
 import { createApp } from '../app.js';
-import { computeImportHash, normalizePayee } from '../services/importService.js';
 
 describe('Financial Math & Trends Verification (Phase 4)', () => {
   let sqlite: Database.Database;
@@ -304,13 +303,6 @@ describe('Financial Math & Trends Verification (Phase 4)', () => {
 
   describe('Deduplication', () => {
     it('normalizes payees deterministically and detects both intra-file and existing-ledger duplicates', async () => {
-      expect(normalizePayee('  Blue   Bottle  COFFEE ')).toBe('blue bottle coffee');
-      const h1 = computeImportHash('acc1', '2026-12-01', -550, 'Blue Bottle');
-      const h2 = computeImportHash('acc1', '2026-12-01', -550, '  BLUE   BOTTLE ');
-      const h3 = computeImportHash('acc1', '2026-12-02', -550, 'Blue Bottle');
-      expect(h1).toBe(h2);
-      expect(h1).not.toBe(h3);
-
       const { json: checking } = await req('/api/accounts', {
         method: 'POST',
         body: JSON.stringify({

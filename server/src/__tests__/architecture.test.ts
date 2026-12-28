@@ -26,7 +26,6 @@ const HOUSEHOLD_OWNER_ROUTES = new Set(['admin.ts', 'members.ts']);
  */
 const LEGACY_ROUTE_DB_IMPORTS = new Set([
   'accounts.ts',
-  'imports.ts', // Issue #16
   'recurring.ts',
 ]);
 

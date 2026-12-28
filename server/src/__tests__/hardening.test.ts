@@ -9,7 +9,6 @@ import {
 import { createDatabase } from '../db/index.js';
 import { seedDatabase } from '../db/seed.js';
 import { createApp } from '../app.js';
-import { parseFlexibleDate } from '../services/importService.js';
 
 describe('BudgetApp Hardening — Data Integrity, Parsing & Security', () => {
   let sqlite: Database.Database;
@@ -50,7 +49,7 @@ describe('BudgetApp Hardening — Data Integrity, Parsing & Security', () => {
     expect(parseCurrencyToCents('abc')).toBeNull();
   });
 
-  it('validates real calendar dates in Zod schemas and CSV flexible date parsing', () => {
+  it('validates real calendar dates in Zod schemas and CSV import preview', async () => {
     expect(isoDateSchema.safeParse('2026-02-31').success).toBe(false);
     expect(isoDateSchema.safeParse('2024-02-29').success).toBe(true);
     expect(isoDateSchema.safeParse('2026-02-29').success).toBe(false);
@@ -58,8 +57,28 @@ describe('BudgetApp Hardening — Data Integrity, Parsing & Security', () => {
     expect(yearMonthSchema.safeParse('2026-00').success).toBe(false);
     expect(yearMonthSchema.safeParse('2026-12').success).toBe(true);
 
-    expect(parseFlexibleDate('31/12/2026', 'auto')).toBe('2026-12-31');
-    expect(parseFlexibleDate('2026-02-31', 'auto')).toBeNull();
+    const { json: checking } = await req('/api/accounts', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Checking',
+        type: 'checking',
+        openingBalanceCents: 0,
+        openingBalanceDate: '2026-01-01',
+      }),
+    });
+
+    const { status, json: preview } = await req('/api/imports/preview', {
+      method: 'POST',
+      body: JSON.stringify({
+        accountId: checking.id,
+        fileName: 'dates.csv',
+        content: 'Date,Payee,Amount\n31/12/2026,Valid,-10.00\n2026-02-31,Invalid,-10.00',
+      }),
+    });
+    expect(status).toBe(200);
+    expect(preview.rows).toHaveLength(1);
+    expect(preview.rows[0].date).toBe('2026-12-31');
+    expect(preview.parseErrors).toHaveLength(1);
   });
 
   it('includes archived categories in historical monthly budget & overview totals', async () => {
