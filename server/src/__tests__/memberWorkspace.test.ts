@@ -347,4 +347,179 @@ describe('MemberWorkspace seam', () => {
       wsA.replaceSplitsForTransaction(txA.id, [{ categoryId: catB.id, amountCents: -1000 }]),
     ).toThrow(WorkspaceOwnershipError);
   });
+
+  it('counts, lists, and totals uncategorized transactions while excluding transfers, splits, and other Members', () => {
+    const wsA = createMemberWorkspace(db, 'member-a');
+    const wsB = createMemberWorkspace(db, 'member-b');
+    const now = '2026-04-10T00:00:00.000Z';
+
+    const accA = wsA.insert(accounts, {
+      id: 'u-acc-a',
+      name: 'A Checking',
+      type: 'checking',
+      openingBalanceCents: 0,
+      openingBalanceDate: '2026-01-01',
+      isArchived: false,
+      createdAt: now,
+    });
+    const accB = wsB.insert(accounts, {
+      id: 'u-acc-b',
+      name: 'B Checking',
+      type: 'checking',
+      openingBalanceCents: 0,
+      openingBalanceDate: '2026-01-01',
+      isArchived: false,
+      createdAt: now,
+    });
+    const grpA = wsA.insert(categoryGroups, {
+      id: 'u-grp-a',
+      name: 'Living',
+      kind: 'expense',
+      sortOrder: 0,
+    });
+    const catA1 = wsA.insert(categories, {
+      id: 'u-cat-a1',
+      groupId: grpA.id,
+      name: 'Groceries',
+      defaultMonthlyLimitCents: 0,
+      rolloverEnabled: false,
+      isArchived: false,
+      sortOrder: 0,
+    });
+    const catA2 = wsA.insert(categories, {
+      id: 'u-cat-a2',
+      groupId: grpA.id,
+      name: 'Household',
+      defaultMonthlyLimitCents: 0,
+      rolloverEnabled: false,
+      isArchived: false,
+      sortOrder: 1,
+    });
+
+    // 1. Uncategorized expense in 2026-04 (included)
+    wsA.insert(transactions, {
+      id: 'u-tx-exp',
+      accountId: accA.id,
+      date: '2026-04-05',
+      payee: 'Corner Shop',
+      notes: null,
+      amountCents: -2500,
+      categoryId: null,
+      isTransfer: false,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    // 2. Uncategorized income in 2026-04 (included)
+    wsA.insert(transactions, {
+      id: 'u-tx-inc',
+      accountId: accA.id,
+      date: '2026-04-08',
+      payee: 'Rebate',
+      notes: null,
+      amountCents: 1200,
+      categoryId: null,
+      isTransfer: false,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    // 3. Uncategorized expense in another month 2026-05 (included in list, excluded from 2026-04 count)
+    wsA.insert(transactions, {
+      id: 'u-tx-may',
+      accountId: accA.id,
+      date: '2026-05-02',
+      payee: 'May Market',
+      notes: null,
+      amountCents: -900,
+      categoryId: null,
+      isTransfer: false,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    // 4. Categorized transaction in 2026-04 (excluded)
+    wsA.insert(transactions, {
+      id: 'u-tx-cat',
+      accountId: accA.id,
+      date: '2026-04-06',
+      payee: 'Grocery Store',
+      notes: null,
+      amountCents: -4000,
+      categoryId: catA1.id,
+      isTransfer: false,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    // 5. Transfer transaction in 2026-04 with null categoryId (excluded)
+    wsA.insert(transactions, {
+      id: 'u-tx-transfer',
+      accountId: accA.id,
+      date: '2026-04-07',
+      payee: 'Transfer',
+      notes: null,
+      amountCents: -10000,
+      categoryId: null,
+      isTransfer: true,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    // 6. Split transaction in 2026-04 with null parent categoryId (excluded)
+    const splitTx = wsA.insert(transactions, {
+      id: 'u-tx-split',
+      accountId: accA.id,
+      date: '2026-04-09',
+      payee: 'Superstore',
+      notes: null,
+      amountCents: -5000,
+      categoryId: null,
+      isTransfer: false,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    wsA.replaceSplitsForTransaction(splitTx.id, [
+      { categoryId: catA1.id, amountCents: -3000, memo: null },
+      { categoryId: catA2.id, amountCents: -2000, memo: null },
+    ]);
+
+    // 7. Member B's uncategorized transaction in 2026-04 (isolated from Member A)
+    wsB.insert(transactions, {
+      id: 'u-tx-b',
+      accountId: accB.id,
+      date: '2026-04-05',
+      payee: 'B Uncategorized',
+      notes: null,
+      amountCents: -7000,
+      categoryId: null,
+      isTransfer: false,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    expect(wsA.countUncategorizedTransactionsForMonth('2026-04')).toBe(2);
+    expect(wsA.countUncategorizedTransactionsForMonth('2026-05')).toBe(1);
+    expect(wsA.countUncategorizedTransactionsForMonth('2026-06')).toBe(0);
+    expect(wsB.countUncategorizedTransactionsForMonth('2026-04')).toBe(1);
+
+    expect(wsA.listUncategorizedTransactions().map((t) => t.id).sort()).toEqual([
+      'u-tx-exp',
+      'u-tx-inc',
+      'u-tx-may',
+    ]);
+    expect(wsB.listUncategorizedTransactions().map((t) => t.id)).toEqual(['u-tx-b']);
+
+    expect(wsA.loadUncategorizedTotalsByMonth('2026-04', '2026-05')).toEqual([
+      { month: '2026-04', expenseCents: 2500, incomeCents: 1200 },
+      { month: '2026-05', expenseCents: 900, incomeCents: 0 },
+    ]);
+  });
 });

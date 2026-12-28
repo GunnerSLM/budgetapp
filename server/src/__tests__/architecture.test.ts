@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_SRC_DIR = path.resolve(THIS_DIR, '..');
 const ROUTES_DIR = path.join(SERVER_SRC_DIR, 'routes');
+const SERVICES_DIR = path.join(SERVER_SRC_DIR, 'services');
 
 /**
  * Household Owner routes legitimately receive `AppDatabase` directly
@@ -95,6 +96,39 @@ function walkTsFiles(dir: string): string[] {
   return results.sort();
 }
 
+function findImportCycles(graph: ReadonlyMap<string, readonly string[]>): string[][] {
+  const cycles: string[][] = [];
+  const state = new Map<string, 'visiting' | 'visited'>();
+  const stack: string[] = [];
+
+  function dfs(node: string): void {
+    state.set(node, 'visiting');
+    stack.push(node);
+
+    for (const next of graph.get(node) ?? []) {
+      if (!graph.has(next)) continue;
+      const nextState = state.get(next);
+      if (nextState === 'visiting') {
+        const cycleStart = stack.indexOf(next);
+        cycles.push([...stack.slice(cycleStart), next]);
+      } else if (!nextState) {
+        dfs(next);
+      }
+    }
+
+    stack.pop();
+    state.set(node, 'visited');
+  }
+
+  for (const node of graph.keys()) {
+    if (!state.has(node)) {
+      dfs(node);
+    }
+  }
+
+  return cycles;
+}
+
 describe('architecture check helpers', () => {
   it('flags drizzle-orm and db/schema or db/index imports in route source', () => {
     const sample = `
@@ -135,6 +169,24 @@ describe('architecture check helpers', () => {
       './reexport',
       './lazyModule',
     ]);
+  });
+
+  it('detects direct and transitive import cycles', () => {
+    const cyclic = new Map<string, string[]>([
+      ['memberWorkspace.ts', ['ledgerService.ts']],
+      ['ledgerService.ts', ['memberWorkspace.ts']],
+      ['ruleEngine.ts', ['memberWorkspace.ts']],
+    ]);
+    expect(findImportCycles(cyclic)).toEqual([
+      ['memberWorkspace.ts', 'ledgerService.ts', 'memberWorkspace.ts'],
+    ]);
+
+    const acyclic = new Map<string, string[]>([
+      ['memberWorkspace.ts', []],
+      ['ledgerService.ts', ['memberWorkspace.ts']],
+      ['ruleEngine.ts', ['memberWorkspace.ts']],
+    ]);
+    expect(findImportCycles(acyclic)).toEqual([]);
   });
 });
 
@@ -207,6 +259,31 @@ describe('server architecture guardrails', () => {
     expect(
       violations,
       'Server ESM files must include .js extensions on relative imports so Node runtime resolution succeeds',
+    ).toEqual([]);
+  });
+
+  it('forbids circular imports among service modules and keeps memberWorkspace leaf-level', () => {
+    const serviceFiles = walkTsFiles(SERVICES_DIR);
+    const graph = new Map<string, string[]>();
+
+    for (const filePath of serviceFiles) {
+      const relPath = path.relative(SERVICES_DIR, filePath).replaceAll(path.sep, '/');
+      const source = fs.readFileSync(filePath, 'utf8');
+      const siblingTargets = extractModuleSpecifiers(source)
+        .filter((spec) => spec.startsWith('./'))
+        .map((spec) => spec.slice(2).replace(/\.js$/, '.ts'));
+      graph.set(relPath, siblingTargets);
+    }
+
+    const cycles = findImportCycles(graph);
+    expect(
+      cycles,
+      'Domain service modules must form a DAG with zero circular imports (e.g. memberWorkspace <-> ledgerService)',
+    ).toEqual([]);
+
+    expect(
+      graph.get('memberWorkspace.ts') ?? [],
+      'memberWorkspace.ts is the base Member-scoped seam and must not import sibling service modules',
     ).toEqual([]);
   });
 });
