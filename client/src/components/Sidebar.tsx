@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -11,10 +11,11 @@ import {
   Sun,
   Moon,
   Leaf,
-  Menu,
+  MoreHorizontal,
   X,
 } from 'lucide-react';
-import { Button } from './ui';
+import { Button, useAccessibleOverlay } from './ui';
+import { getMobilePageTitle, resolveMobileTab } from '../lib/mobileNav';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
@@ -22,6 +23,12 @@ const NAV_ITEMS = [
   { to: '/transactions', label: 'Transactions', icon: ReceiptText },
   { to: '/accounts', label: 'Accounts', icon: Landmark },
   { to: '/trends', label: 'Trends', icon: TrendingUp },
+];
+
+const MORE_SHEET_ITEMS = [
+  { to: '/accounts', label: 'Accounts', icon: Landmark },
+  { to: '/trends', label: 'Trends', icon: TrendingUp },
+  { to: '/settings', label: 'Settings', icon: Settings },
 ];
 
 function SidebarContent({
@@ -110,6 +117,89 @@ function SidebarContent({
   );
 }
 
+function MoreSheet({
+  open,
+  onClose,
+  isDark,
+  onToggleTheme,
+}: {
+  open: boolean;
+  onClose: () => void;
+  isDark: boolean;
+  onToggleTheme: () => void;
+}) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const titleId = useId();
+  useAccessibleOverlay(open, onClose, containerRef);
+
+  if (!open) return null;
+
+  return (
+    <div
+      data-overlay-open="true"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/35 backdrop-blur-[2px] md:hidden"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        ref={containerRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        className="w-full rounded-t-2xl border-t border-border-soft bg-surface px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl focus:outline-none"
+      >
+        <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-border-soft" aria-hidden="true" />
+        <div className="mb-3 flex items-center justify-between px-1">
+          <h2 id={titleId} className="text-base font-semibold text-ink">
+            More
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex h-11 w-11 items-center justify-center rounded-xl text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer"
+            aria-label="Close more menu"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <nav className="space-y-1" aria-label="More navigation">
+          {MORE_SHEET_ITEMS.map(({ to, label, icon: Icon }) => (
+            <NavLink
+              key={to}
+              to={to}
+              onClick={onClose}
+              className={({ isActive }) =>
+                `flex min-h-[48px] items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors ${
+                  isActive
+                    ? 'bg-sage-soft text-sage font-semibold'
+                    : 'text-ink hover:bg-surface-subtle'
+                }`
+              }
+            >
+              <Icon className="h-5 w-5" />
+              {label}
+            </NavLink>
+          ))}
+        </nav>
+
+        <div className="mt-3 border-t border-border-soft pt-3">
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            className="flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-ink hover:bg-surface-subtle transition-colors cursor-pointer"
+          >
+            {isDark ? <Sun className="h-5 w-5 text-ink-muted" /> : <Moon className="h-5 w-5 text-ink-muted" />}
+            {isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function Sidebar({
   onOpenQuickAdd,
   isDark,
@@ -119,88 +209,129 @@ export function Sidebar({
   isDark: boolean;
   onToggleTheme: () => void;
 }) {
-  const [mobileOpen, setMobileOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const location = useLocation();
+  const activeTab = resolveMobileTab(location.pathname);
+  const mobileTitle = getMobilePageTitle(location.pathname);
 
-  // Close mobile drawer on route change
+  // Close More sheet on route change
   useEffect(() => {
-    setMobileOpen(false);
+    setMoreOpen(false);
   }, [location.pathname]);
 
-  // Close mobile drawer on Escape
+  // Close More sheet if viewport crosses into desktop breakpoint so scroll lock never sticks
   useEffect(() => {
-    if (!mobileOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMobileOpen(false);
+    if (!moreOpen) return;
+    const media = window.matchMedia('(min-width: 768px)');
+    const onChange = (e: MediaQueryListEvent) => {
+      if (e.matches) setMoreOpen(false);
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [mobileOpen]);
+    if (media.matches) {
+      setMoreOpen(false);
+      return;
+    }
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }, [moreOpen]);
+
+  const tabClass = (isActive: boolean) =>
+    `flex h-full flex-col items-center justify-center gap-1 rounded-xl text-[11px] transition-colors ${
+      isActive ? 'text-sage font-semibold' : 'text-ink-muted hover:text-ink font-medium'
+    }`;
 
   return (
     <>
-      {/* Mobile top bar */}
-      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border-soft bg-surface/95 px-4 py-3 backdrop-blur-sm md:hidden">
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setMobileOpen(true)}
-            className="rounded-xl p-2 text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer"
-            aria-label="Open navigation menu"
-          >
-            <Menu className="h-5 w-5" />
-          </button>
-          <div className="flex items-center gap-2">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-sage-soft text-sage">
-              <Leaf className="h-4 w-4" />
-            </div>
-            <span className="text-sm font-semibold tracking-tight text-ink">BudgetApp</span>
+      {/* Compact mobile top bar */}
+      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border-soft bg-surface/95 px-4 pt-[calc(0.625rem+env(safe-area-inset-top))] pb-2.5 backdrop-blur-md md:hidden">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sage-soft text-sage">
+            <Leaf className="h-4 w-4" />
           </div>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            className="rounded-xl p-2 text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer"
-            aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-          >
-            {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-          </button>
-          <Button size="sm" onClick={onOpenQuickAdd} aria-label="Add transaction">
-            <Plus className="h-4 w-4" />
-            <span className="hidden sm:inline">Add</span>
-          </Button>
+          <span className="text-sm font-semibold tracking-tight text-ink">BudgetApp</span>
+          <span className="text-border-soft" aria-hidden="true">
+            /
+          </span>
+          <span className="truncate text-sm font-medium text-ink-muted">{mobileTitle}</span>
         </div>
       </header>
 
-      {/* Mobile slide-over drawer */}
-      {mobileOpen && (
-        <div
-          data-overlay-open="true"
-          className="fixed inset-0 z-40 flex md:hidden bg-black/35 backdrop-blur-[2px]"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) setMobileOpen(false);
-          }}
-        >
-          <aside className="relative flex h-full w-64 max-w-[82vw] flex-col border-r border-border-soft bg-surface px-4 py-5 shadow-2xl">
+      {/* Fixed 5-slot mobile bottom tab bar */}
+      <nav
+        aria-label="Mobile navigation"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-border-soft bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
+      >
+        <div className="grid h-16 grid-cols-5 items-center px-1">
+          <NavLink to="/" end className={tabClass(activeTab === 'overview')}>
+            <span
+              className={`flex h-7 w-11 items-center justify-center rounded-full transition-colors ${
+                activeTab === 'overview' ? 'bg-sage-soft' : ''
+              }`}
+            >
+              <LayoutDashboard className="h-5 w-5" />
+            </span>
+            <span>Overview</span>
+          </NavLink>
+
+          <NavLink to="/budget" className={tabClass(activeTab === 'budget')}>
+            <span
+              className={`flex h-7 w-11 items-center justify-center rounded-full transition-colors ${
+                activeTab === 'budget' ? 'bg-sage-soft' : ''
+              }`}
+            >
+              <PieChart className="h-5 w-5" />
+            </span>
+            <span>Budget</span>
+          </NavLink>
+
+          <div className="flex items-center justify-center">
             <button
               type="button"
-              onClick={() => setMobileOpen(false)}
-              className="absolute right-3 top-4 rounded-lg p-1.5 text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer"
-              aria-label="Close navigation menu"
+              onClick={onOpenQuickAdd}
+              aria-label="Add transaction"
+              className="flex h-11 w-11 items-center justify-center rounded-full bg-sage text-white shadow-sm transition-transform hover:opacity-92 active:scale-95 cursor-pointer"
             >
-              <X className="h-4 w-4" />
+              <Plus className="h-6 w-6" />
             </button>
-            <SidebarContent
-              onOpenQuickAdd={onOpenQuickAdd}
-              isDark={isDark}
-              onToggleTheme={onToggleTheme}
-              onNavigate={() => setMobileOpen(false)}
-            />
-          </aside>
+          </div>
+
+          <NavLink to="/transactions" className={tabClass(activeTab === 'transactions')}>
+            <span
+              className={`flex h-7 w-11 items-center justify-center rounded-full transition-colors ${
+                activeTab === 'transactions' ? 'bg-sage-soft' : ''
+              }`}
+            >
+              <ReceiptText className="h-5 w-5" />
+            </span>
+            <span>Transactions</span>
+          </NavLink>
+
+          <button
+            type="button"
+            onClick={() => setMoreOpen(true)}
+            aria-haspopup="dialog"
+            aria-expanded={moreOpen}
+            aria-current={activeTab === 'more' ? 'page' : undefined}
+            className={`${tabClass(activeTab === 'more' || moreOpen)} cursor-pointer`}
+          >
+            <span
+              className={`flex h-7 w-11 items-center justify-center rounded-full transition-colors ${
+                activeTab === 'more' || moreOpen ? 'bg-sage-soft' : ''
+              }`}
+            >
+              <MoreHorizontal className="h-5 w-5" />
+            </span>
+            <span>More</span>
+          </button>
         </div>
-      )}
+      </nav>
+
+      {/* Accessible More bottom sheet */}
+      <MoreSheet
+        open={moreOpen}
+        onClose={() => setMoreOpen(false)}
+        isDark={isDark}
+        onToggleTheme={onToggleTheme}
+      />
 
       {/* Desktop persistent sidebar */}
       <aside className="hidden md:flex md:sticky md:top-0 md:h-screen w-60 shrink-0 flex-col border-r border-border-soft bg-surface/80 px-4 py-5">

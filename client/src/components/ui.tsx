@@ -135,7 +135,7 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex="-1"])',
 ].join(', ');
 
-function useAccessibleOverlay(
+export function useAccessibleOverlay(
   open: boolean,
   onClose: () => void,
   containerRef: React.RefObject<HTMLDivElement | null>,
