@@ -18,6 +18,7 @@ import {
 import { categories, categoryGroups, monthlyBudgets } from '../db/schema.js';
 import { hasPatchValues } from '../lib/http.js';
 import type { MemberWorkspace } from './memberWorkspace.js';
+import { loadMonthlyCashflow } from './monthlyCashflow.js';
 
 export type BudgetErrorCode = 'VALIDATION' | 'NOT_FOUND' | 'CONFLICT';
 
@@ -333,39 +334,28 @@ export function computeMonthlyBudget(
     overrideMap.set(`${o.categoryId}|${o.month}`, o.limitCents);
   }
 
-  // Load net transaction amounts per (categoryId, month) in [earliestMonth, month]
-  const netByCatMonth = workspace.loadCategoryMonthNetAmounts(earliestMonth, month);
-
-  // Aggregate uncategorized non-transfer, non-split transactions for target month in SQL
-  const uncatTotals = workspace.loadUncategorizedTotalsByMonth(month, month)[0];
-  const uncategorizedExpenseCents = uncatTotals?.expenseCents ?? 0;
-  const uncategorizedIncomeCents = uncatTotals?.incomeCents ?? 0;
+  // Load normalized monthly cashflow across [earliestMonth, month] (handles sign
+  // conversion, archived categories, and uncategorized totals identically to Reporting).
+  const cashflow = loadMonthlyCashflow(workspace, earliestMonth, month, {
+    groups,
+    categories: allCategories,
+  });
+  const monthTotals = cashflow.getMonthTotals(month);
 
   const groupKindById = new Map(groups.map((g) => [g.id, g.kind]));
   const catsByGroup = new Map<string, MonthlyBudgetCategory[]>();
 
-  let totalIncomeCents = uncategorizedIncomeCents;
   let totalBudgetedCents = 0;
   let totalCarryoverCents = 0;
   let totalEffectiveBudgetCents = 0;
-  let totalSpentCents = uncategorizedExpenseCents;
 
   for (const cat of allCategories) {
+    // Archived categories are already included in monthTotals via loadMonthlyCashflow,
+    // without adding their default limits to active budget rows.
+    if (cat.isArchived) continue;
+
     const kind = groupKindById.get(cat.groupId) ?? 'expense';
     const overrideKey = `${cat.id}|${month}`;
-    const netThisMonth = netByCatMonth.get(overrideKey) ?? 0;
-
-    // Archived categories still count toward historical income/spent totals so Overview & Trends agree,
-    // without adding their default limits to active budget rows.
-    if (cat.isArchived) {
-      if (kind === 'income') {
-        totalIncomeCents += netThisMonth;
-      } else {
-        totalSpentCents += -netThisMonth;
-      }
-      continue;
-    }
-
     const hasOverride = overrideMap.has(overrideKey);
     const limitCents = hasOverride ? overrideMap.get(overrideKey)! : cat.defaultMonthlyLimitCents;
 
@@ -383,16 +373,14 @@ export function computeMonthlyBudget(
         const mLimit = overrideMap.has(mKey)
           ? overrideMap.get(mKey)!
           : cat.defaultMonthlyLimitCents;
-        const mNet = netByCatMonth.get(mKey) ?? 0;
-        const mSpent = -mNet; // positive for expenses
+        const mSpent = cashflow.getCategorySpentCents(cat.id, m);
         const mAvailable = carryoverCents + mLimit - mSpent;
         carryoverCents = Math.max(0, mAvailable);
       }
     }
 
     if (kind === 'income') {
-      const receivedCents = netThisMonth; // positive for income
-      totalIncomeCents += receivedCents;
+      const receivedCents = cashflow.getCategoryIncomeCents(cat.id, month);
 
       const list = catsByGroup.get(cat.groupId) ?? [];
       list.push({
@@ -414,14 +402,13 @@ export function computeMonthlyBudget(
       });
       catsByGroup.set(cat.groupId, list);
     } else {
-      const spentCents = -netThisMonth; // positive for expenses, reduced by refunds
+      const spentCents = cashflow.getCategorySpentCents(cat.id, month);
       const effectiveLimitCents = limitCents + carryoverCents;
       const remainingCents = effectiveLimitCents - spentCents;
 
       totalBudgetedCents += limitCents;
       totalCarryoverCents += carryoverCents;
       totalEffectiveBudgetCents += effectiveLimitCents;
-      totalSpentCents += spentCents;
 
       const list = catsByGroup.get(cat.groupId) ?? [];
       list.push({
@@ -470,14 +457,14 @@ export function computeMonthlyBudget(
   return {
     month,
     summary: {
-      totalIncomeCents,
+      totalIncomeCents: monthTotals.incomeCents,
       totalBudgetedCents,
       totalCarryoverCents,
       totalEffectiveBudgetCents,
-      totalSpentCents,
-      totalRemainingCents: totalEffectiveBudgetCents - totalSpentCents,
-      uncategorizedExpenseCents,
-      uncategorizedIncomeCents,
+      totalSpentCents: monthTotals.spentCents,
+      totalRemainingCents: totalEffectiveBudgetCents - monthTotals.spentCents,
+      uncategorizedExpenseCents: monthTotals.uncategorizedExpenseCents,
+      uncategorizedIncomeCents: monthTotals.uncategorizedIncomeCents,
     },
     groups: budgetGroups,
   };
