@@ -356,8 +356,61 @@ export const createTransferTransactionSchema = z
     }
   });
 
+export const accountSplitAllocationSchema = z.object({
+  accountId: z.string().min(1, 'Account is required'),
+  amountCents: z.number().int().refine((v) => v !== 0, 'Allocation amount cannot be zero'),
+});
+export type AccountSplitAllocationInput = z.infer<typeof accountSplitAllocationSchema>;
+
+export const createAccountSplitTransactionSchema = z
+  .object({
+    kind: z.literal('account_split'),
+    date: isoDateSchema,
+    payee: z.string().trim().min(1, 'Payee is required').max(160),
+    notes: z.string().max(500).nullable().optional(),
+    amountCents: z.number().int().refine((v) => v !== 0, 'Amount cannot be zero'),
+    categoryId: z.string().min(1).nullable().optional(),
+    allocations: z.array(accountSplitAllocationSchema).min(2, 'An Account Split must have at least 2 accounts'),
+  })
+  .superRefine((data, ctx) => {
+    const seenAccounts = new Set<string>();
+    const expectedSign = Math.sign(data.amountCents);
+    let sum = 0;
+
+    for (let i = 0; i < data.allocations.length; i++) {
+      const allocation = data.allocations[i];
+      if (seenAccounts.has(allocation.accountId)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Account Split lines must use distinct accounts',
+          path: ['allocations', i, 'accountId'],
+        });
+      }
+      seenAccounts.add(allocation.accountId);
+
+      if (Math.sign(allocation.amountCents) !== expectedSign) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Account Split amounts must match the sign of the total amount',
+          path: ['allocations', i, 'amountCents'],
+        });
+      }
+      sum += allocation.amountCents;
+    }
+
+    if (sum !== data.amountCents) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Account Split amounts (${sum}) must sum to transaction amount (${data.amountCents})`,
+        path: ['allocations'],
+      });
+    }
+  });
+export type CreateAccountSplitTransactionInput = z.infer<typeof createAccountSplitTransactionSchema>;
+
 export const createTransactionSchema = z.union([
   createTransferTransactionSchema,
+  createAccountSplitTransactionSchema,
   createStandardTransactionSchema,
 ]);
 export type CreateTransactionInput = z.infer<typeof createTransactionSchema>;

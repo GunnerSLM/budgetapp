@@ -176,7 +176,9 @@ export const api = {
 
   createTransaction: (input: CreateTransactionInput) =>
     request<
-      TransactionDetail | { transaction: TransactionDetail; peerTransaction: TransactionDetail }
+      | TransactionDetail
+      | { transaction: TransactionDetail; peerTransaction: TransactionDetail }
+      | { transactions: TransactionDetail[] }
     >('/api/transactions', { method: 'POST', body: JSON.stringify(input) }),
 
   updateTransaction: (id: string, input: UpdateTransactionInput) =>

@@ -921,4 +921,76 @@ describe('Per-Member Workspace Isolation & Legacy Owner Migration (Issue #3)', (
     expect(aliceAccounts.json).toHaveLength(1);
     expect(aliceAccounts.json[0].name).toBe('Alice Main');
   });
+
+  it('rejects cross-Member Account and Category references in Account Split with 404 and zero rows written', async () => {
+    const { json: aliceAcc } = await reqAs(alice, '/api/accounts', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Alice Checking',
+        type: 'checking',
+        openingBalanceCents: 100000,
+        openingBalanceDate: '2026-10-01',
+      }),
+    });
+    const { json: aliceGroups } = await reqAs(alice, '/api/categories');
+    const aliceGroceries = aliceGroups
+      .flatMap((g: { categories: { id: string; name: string }[] }) => g.categories)
+      .find((c: { name: string }) => c.name === 'Groceries');
+
+    const { json: bobChecking } = await reqAs(bob, '/api/accounts', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Bob Checking',
+        type: 'checking',
+        openingBalanceCents: 50000,
+        openingBalanceDate: '2026-10-01',
+      }),
+    });
+    const { json: bobSavings } = await reqAs(bob, '/api/accounts', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Bob Savings',
+        type: 'savings',
+        openingBalanceCents: 25000,
+        openingBalanceDate: '2026-10-01',
+      }),
+    });
+
+    // Bob tries to include Alice's Account in an Account Split
+    const crossAccRes = await reqAs(bob, '/api/transactions', {
+      method: 'POST',
+      body: JSON.stringify({
+        kind: 'account_split',
+        date: '2026-11-15',
+        payee: 'Cross Account Split',
+        amountCents: 10000,
+        allocations: [
+          { accountId: bobChecking.id, amountCents: 5000 },
+          { accountId: aliceAcc.id, amountCents: 5000 },
+        ],
+      }),
+    });
+    expect(crossAccRes.status).toBe(404);
+
+    // Bob tries to assign Alice's Category in an Account Split
+    const crossCatRes = await reqAs(bob, '/api/transactions', {
+      method: 'POST',
+      body: JSON.stringify({
+        kind: 'account_split',
+        date: '2026-11-15',
+        payee: 'Cross Category Split',
+        amountCents: -10000,
+        categoryId: aliceGroceries.id,
+        allocations: [
+          { accountId: bobChecking.id, amountCents: -6000 },
+          { accountId: bobSavings.id, amountCents: -4000 },
+        ],
+      }),
+    });
+    expect(crossCatRes.status).toBe(404);
+
+    // Zero transactions created for either Member
+    expect((await reqAs(bob, '/api/transactions')).json.total).toBe(0);
+    expect((await reqAs(alice, '/api/transactions')).json.total).toBe(0);
+  });
 });

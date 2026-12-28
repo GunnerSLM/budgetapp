@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
 import type {
+  AccountSplitAllocationInput,
   CreateTransactionInput,
   TransactionDetail,
   TransactionSplit,
@@ -74,6 +75,10 @@ export interface TransferCreationResult {
   peerTransaction: TransactionDetail;
 }
 
+export interface AccountSplitCreationResult {
+  transactions: TransactionDetail[];
+}
+
 export interface DeleteTransactionResult {
   deleted: true;
   id: string;
@@ -83,6 +88,47 @@ export interface DeleteTransactionResult {
 export interface DeleteAccountResult {
   deleted: true;
   id: string;
+}
+
+function validateAccountSplitAllocations(
+  allocations: AccountSplitAllocationInput[],
+  totalAmountCents: number,
+): void {
+  if (!Number.isInteger(totalAmountCents) || totalAmountCents === 0) {
+    throw new LedgerError('VALIDATION', 'Amount cannot be zero');
+  }
+  if (allocations.length < 2) {
+    throw new LedgerError('VALIDATION', 'An Account Split must have at least 2 accounts');
+  }
+
+  const expectedSign = Math.sign(totalAmountCents);
+  const seenAccounts = new Set<string>();
+  let sum = 0;
+
+  for (const allocation of allocations) {
+    if (seenAccounts.has(allocation.accountId)) {
+      throw new LedgerError('VALIDATION', 'Account Split lines must use distinct accounts');
+    }
+    seenAccounts.add(allocation.accountId);
+
+    if (!Number.isInteger(allocation.amountCents) || allocation.amountCents === 0) {
+      throw new LedgerError('VALIDATION', 'Account Split allocation amount cannot be zero');
+    }
+    if (Math.sign(allocation.amountCents) !== expectedSign) {
+      throw new LedgerError(
+        'VALIDATION',
+        'Account Split amounts must match the sign of the total amount',
+      );
+    }
+    sum += allocation.amountCents;
+  }
+
+  if (sum !== totalAmountCents) {
+    throw new LedgerError(
+      'VALIDATION',
+      `Account Split amounts (${sum}) must sum to transaction amount (${totalAmountCents})`,
+    );
+  }
 }
 
 function validateSplits(splits: TransactionSplitInput[], parentAmountCents: number): void {
@@ -278,8 +324,56 @@ export function getTransaction(workspace: MemberWorkspace, id: string): Transact
 export function createTransaction(
   workspace: MemberWorkspace,
   input: CreateTransactionInput,
-): TransactionDetail | TransferCreationResult {
+): TransactionDetail | TransferCreationResult | AccountSplitCreationResult {
   const now = new Date().toISOString();
+
+  if (input.kind === 'account_split') {
+    const { date, payee, notes, amountCents, categoryId, allocations } = input;
+
+    validateAccountSplitAllocations(allocations, amountCents);
+
+    const accountIds = allocations.map((a) => a.accountId);
+    if (!workspace.allExist(accounts, accountIds)) {
+      throw new LedgerError('NOT_FOUND', 'One or more accounts were not found');
+    }
+
+    if (categoryId && !workspace.findById(categories, categoryId)) {
+      throw new LedgerError('NOT_FOUND', 'Category not found');
+    }
+
+    const createdIds: string[] = [];
+
+    workspace.transaction((tx) => {
+      for (const allocation of allocations) {
+        const id = crypto.randomUUID();
+        createdIds.push(id);
+        tx.insert(transactions, {
+          id,
+          accountId: allocation.accountId,
+          date,
+          payee,
+          notes: notes ?? null,
+          amountCents: allocation.amountCents,
+          categoryId: categoryId ?? null,
+          isTransfer: false,
+          transferPeerId: null,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+    });
+
+    const createdRows = workspace.findAll(transactions, {
+      where: inArray(transactions.id, createdIds),
+    });
+    const hydratedById = new Map(
+      hydrateTransactions(workspace, createdRows).map((tx) => [tx.id, tx]),
+    );
+
+    return {
+      transactions: createdIds.map((id) => hydratedById.get(id)!),
+    };
+  }
 
   if (input.kind === 'transfer') {
     const { fromAccountId, toAccountId, date, amountCents, payee, notes } = input;

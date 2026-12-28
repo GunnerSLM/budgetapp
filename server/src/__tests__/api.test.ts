@@ -221,4 +221,225 @@ describe('BudgetApp Phase 1 API', () => {
     const uncat = await req('/api/transactions?uncategorizedOnly=true');
     expect(uncat.json.total).toBe(0);
   });
+
+  it('creates income and expense Account Splits atomically, updates balances/budgets/overview, and keeps siblings independent', async () => {
+    const { json: checking } = await req('/api/accounts', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Checking',
+        type: 'checking',
+        openingBalanceCents: 100000,
+        openingBalanceDate: '2026-12-01',
+      }),
+    });
+    const { json: savings } = await req('/api/accounts', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Savings',
+        type: 'savings',
+        openingBalanceCents: 50000,
+        openingBalanceDate: '2026-12-01',
+      }),
+    });
+    const { json: cash } = await req('/api/accounts', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Cash',
+        type: 'cash',
+        openingBalanceCents: 20000,
+        openingBalanceDate: '2026-12-01',
+      }),
+    });
+
+    const { json: groups } = await req('/api/categories');
+    const allCats = groups.flatMap(
+      (g: { categories: { id: string; name: string }[] }) => g.categories,
+    );
+    const groceries = allCats.find((c: { name: string }) => c.name === 'Groceries');
+    const incomeCat = groups.find(
+      (g: { kind: string; categories: { id: string }[] }) => g.kind === 'income',
+    ).categories[0];
+
+    // Validation errors return 400 and write zero rows
+    for (const badBody of [
+      // Fewer than 2 lines
+      {
+        kind: 'account_split',
+        date: '2026-12-05',
+        payee: 'Invalid Single',
+        amountCents: 10000,
+        allocations: [{ accountId: checking.id, amountCents: 10000 }],
+      },
+      // Duplicate account
+      {
+        kind: 'account_split',
+        date: '2026-12-05',
+        payee: 'Invalid Dup',
+        amountCents: 10000,
+        allocations: [
+          { accountId: checking.id, amountCents: 5000 },
+          { accountId: checking.id, amountCents: 5000 },
+        ],
+      },
+      // Zero line amount
+      {
+        kind: 'account_split',
+        date: '2026-12-05',
+        payee: 'Invalid Zero',
+        amountCents: 10000,
+        allocations: [
+          { accountId: checking.id, amountCents: 10000 },
+          { accountId: savings.id, amountCents: 0 },
+        ],
+      },
+      // Opposite-sign line amount
+      {
+        kind: 'account_split',
+        date: '2026-12-05',
+        payee: 'Invalid Sign',
+        amountCents: 10000,
+        allocations: [
+          { accountId: checking.id, amountCents: 12000 },
+          { accountId: savings.id, amountCents: -2000 },
+        ],
+      },
+      // Sum mismatch
+      {
+        kind: 'account_split',
+        date: '2026-12-05',
+        payee: 'Invalid Sum',
+        amountCents: 10000,
+        allocations: [
+          { accountId: checking.id, amountCents: 6000 },
+          { accountId: savings.id, amountCents: 3000 },
+        ],
+      },
+    ]) {
+      const res = await req('/api/transactions', {
+        method: 'POST',
+        body: JSON.stringify(badBody),
+      });
+      expect(res.status).toBe(400);
+    }
+
+    // Missing account returns 404 and writes zero rows (atomicity)
+    const missingAccRes = await req('/api/transactions', {
+      method: 'POST',
+      body: JSON.stringify({
+        kind: 'account_split',
+        date: '2026-12-05',
+        payee: 'Missing Account',
+        amountCents: 10000,
+        allocations: [
+          { accountId: checking.id, amountCents: 5000 },
+          { accountId: 'nonexistent-account', amountCents: 5000 },
+        ],
+      }),
+    });
+    expect(missingAccRes.status).toBe(404);
+
+    // Missing category returns 404 and writes zero rows
+    const missingCatRes = await req('/api/transactions', {
+      method: 'POST',
+      body: JSON.stringify({
+        kind: 'account_split',
+        date: '2026-12-05',
+        payee: 'Missing Cat',
+        amountCents: -10000,
+        categoryId: 'nonexistent-category',
+        allocations: [
+          { accountId: checking.id, amountCents: -5000 },
+          { accountId: savings.id, amountCents: -5000 },
+        ],
+      }),
+    });
+    expect(missingCatRes.status).toBe(404);
+
+    expect((await req('/api/transactions')).json.total).toBe(0);
+
+    // Income Account Split across Checking + Savings
+    const incomeRes = await req('/api/transactions', {
+      method: 'POST',
+      body: JSON.stringify({
+        kind: 'account_split',
+        date: '2026-12-05',
+        payee: 'Acme Payroll',
+        notes: 'Split direct deposit',
+        amountCents: 300000,
+        categoryId: incomeCat.id,
+        allocations: [
+          { accountId: checking.id, amountCents: 220000 },
+          { accountId: savings.id, amountCents: 80000 },
+        ],
+      }),
+    });
+    expect(incomeRes.status).toBe(201);
+    expect(incomeRes.json.transactions).toHaveLength(2);
+    expect(incomeRes.json.transactions.every((t: { isTransfer: boolean }) => !t.isTransfer)).toBe(
+      true,
+    );
+
+    // Expense Account Split across Checking + Cash
+    const expenseRes = await req('/api/transactions', {
+      method: 'POST',
+      body: JSON.stringify({
+        kind: 'account_split',
+        date: '2026-12-06',
+        payee: 'Farmers Market',
+        notes: 'Paid partly in cash',
+        amountCents: -12000,
+        categoryId: groceries.id,
+        allocations: [
+          { accountId: checking.id, amountCents: -8000 },
+          { accountId: cash.id, amountCents: -4000 },
+        ],
+      }),
+    });
+    expect(expenseRes.status).toBe(201);
+    expect(expenseRes.json.transactions).toHaveLength(2);
+
+    // Dynamic Account balances reflect all created transactions
+    const { json: accountsList } = await req('/api/accounts');
+    const byId = new Map(
+      accountsList.map((a: { id: string; balanceCents: number }) => [a.id, a.balanceCents]),
+    );
+    expect(byId.get(checking.id)).toBe(100000 + 220000 - 8000);
+    expect(byId.get(savings.id)).toBe(50000 + 80000);
+    expect(byId.get(cash.id)).toBe(20000 - 4000);
+
+    // Transaction list contains all 4 independent rows (zero transfers)
+    const txList = await req('/api/transactions?month=2026-12');
+    expect(txList.json.total).toBe(4);
+    expect((await req('/api/transactions?transfersOnly=true')).json.total).toBe(0);
+
+    // Budget totals reflect both expense rows in Groceries
+    const budget = await req('/api/budgets/2026-12');
+    const groceriesBudget = budget.json.groups
+      .flatMap((g: { categories: { id: string; spentCents: number }[] }) => g.categories)
+      .find((c: { id: string }) => c.id === groceries.id);
+    expect(groceriesBudget.spentCents).toBe(12000);
+
+    // Overview totals reflect full income and expense
+    const overview = await req('/api/reports/overview?month=2026-12');
+    expect(overview.json.summary.incomeCents).toBe(300000);
+    expect(overview.json.summary.spentCents).toBe(12000);
+
+    // Editing or deleting one sibling leaves the other untouched
+    const [expCheckingTx, expCashTx] = expenseRes.json.transactions;
+    const patchRes = await req(`/api/transactions/${expCheckingTx.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ payee: 'Farmers Market (Card)', amountCents: -7500 }),
+    });
+    expect(patchRes.status).toBe(200);
+    const cashSiblingAfterPatch = await req(`/api/transactions/${expCashTx.id}`);
+    expect(cashSiblingAfterPatch.json.payee).toBe('Farmers Market');
+    expect(cashSiblingAfterPatch.json.amountCents).toBe(-4000);
+
+    const delRes = await req(`/api/transactions/${expCheckingTx.id}`, { method: 'DELETE' });
+    expect(delRes.status).toBe(200);
+    expect(delRes.json.deletedPeerId).toBeNull();
+    const cashSiblingAfterDelete = await req(`/api/transactions/${expCashTx.id}`);
+    expect(cashSiblingAfterDelete.status).toBe(200);
+    expect(cashSiblingAfterDelete.json.amountCents).toBe(-4000);
+  });
 });

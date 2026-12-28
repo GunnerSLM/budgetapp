@@ -16,6 +16,11 @@ export interface SplitRow {
   memo: string;
 }
 
+export interface AccountSplitRow {
+  accountId: string;
+  amount: string;
+}
+
 export interface TransactionFormState {
   mode: TransactionFormMode;
   date: string;
@@ -27,6 +32,8 @@ export interface TransactionFormState {
   notes: string;
   isSplit: boolean;
   splits: SplitRow[];
+  isAccountSplit: boolean;
+  accountSplits: AccountSplitRow[];
   transferSign: 1 | -1;
 }
 
@@ -36,6 +43,13 @@ function createEmptySplits(firstCategoryId = ''): SplitRow[] {
   return [
     { categoryId: firstCategoryId, amount: '', memo: '' },
     { categoryId: '', amount: '', memo: '' },
+  ];
+}
+
+function createEmptyAccountSplits(firstAccountId = '', secondAccountId = ''): AccountSplitRow[] {
+  return [
+    { accountId: firstAccountId, amount: '' },
+    { accountId: secondAccountId, amount: '' },
   ];
 }
 
@@ -61,6 +75,8 @@ export function createInitialTransactionFormState({
     notes: '',
     isSplit: false,
     splits: createEmptySplits(),
+    isAccountSplit: false,
+    accountSplits: createEmptyAccountSplits(accountId, toAccountId),
     transferSign: -1,
   };
 }
@@ -87,6 +103,8 @@ export function createEditTransactionFormState(
           memo: s.memo ?? '',
         }))
       : createEmptySplits(transaction.categoryId ?? ''),
+    isAccountSplit: false,
+    accountSplits: createEmptyAccountSplits(transaction.accountId, ''),
     transferSign: isNegative ? -1 : 1,
   };
 }
@@ -99,13 +117,62 @@ export function backfillTransactionFormAccounts(
   const nextAccountId = state.accountId || accounts[0]?.id || '';
   const nextToAccountId =
     state.toAccountId || accounts.find((a) => a.id !== nextAccountId)?.id || '';
-  if (nextAccountId === state.accountId && nextToAccountId === state.toAccountId) {
+  const needsAccountSplitBackfill =
+    state.accountSplits.length === 2 &&
+    state.accountSplits[0].accountId === '' &&
+    state.accountSplits[1].accountId === '';
+  if (
+    nextAccountId === state.accountId &&
+    nextToAccountId === state.toAccountId &&
+    !needsAccountSplitBackfill
+  ) {
     return state;
   }
   return {
     ...state,
     accountId: nextAccountId,
     toAccountId: nextToAccountId,
+    ...(needsAccountSplitBackfill
+      ? { accountSplits: createEmptyAccountSplits(nextAccountId, nextToAccountId) }
+      : {}),
+  };
+}
+
+export function toggleAccountSplit(
+  state: TransactionFormState,
+  accounts: ReadonlyArray<{ id: string }>,
+): TransactionFormState {
+  if (state.isAccountSplit) {
+    return { ...state, isAccountSplit: false };
+  }
+  if (state.mode === 'transfer' || accounts.length < 2) {
+    return state;
+  }
+  const hasPopulatedRows =
+    state.accountSplits.length >= 2 && state.accountSplits.some((row) => row.accountId !== '');
+  const firstId = state.accountId || accounts[0]?.id || '';
+  const secondId = accounts.find((a) => a.id !== firstId)?.id ?? '';
+  return {
+    ...state,
+    isAccountSplit: true,
+    isSplit: false,
+    accountSplits: hasPopulatedRows
+      ? state.accountSplits
+      : createEmptyAccountSplits(firstId, secondId),
+  };
+}
+
+export function toggleCategorySplit(state: TransactionFormState): TransactionFormState {
+  if (state.isSplit) {
+    return { ...state, isSplit: false };
+  }
+  if (state.mode === 'transfer') {
+    return state;
+  }
+  return {
+    ...state,
+    isSplit: true,
+    isAccountSplit: false,
   };
 }
 
@@ -126,6 +193,7 @@ export function switchTransactionFormMode(
       mode: nextMode,
       categoryId: '',
       isSplit: false,
+      isAccountSplit: false,
       splits: nextSplits,
       toAccountId: nextToAccountId,
     };
@@ -165,6 +233,55 @@ export function filterCategoryGroupsForMode(
   const groupsForMode = categoryGroups.filter((g) => g.kind === kind);
   const relevantGroups = groupsForMode.filter((g) => g.categories.length > 0);
   return { groupsForMode, relevantGroups };
+}
+
+export function validateAndBuildAccountSplits(
+  rows: AccountSplitRow[],
+  totalAbsCents: number,
+  sign: 1 | -1,
+):
+  | { ok: true; allocations: { accountId: string; amountCents: number }[] }
+  | { ok: false; error: string } {
+  if (rows.length < 2) {
+    return { ok: false, error: 'An Account Split needs at least 2 account lines.' };
+  }
+
+  const seenAccounts = new Set<string>();
+  let absSum = 0;
+  const allocations: { accountId: string; amountCents: number }[] = [];
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (!row.accountId) {
+      return { ok: false, error: `Account Split line ${i + 1} needs an account.` };
+    }
+    if (seenAccounts.has(row.accountId)) {
+      return { ok: false, error: 'Each Account Split line must use a different account.' };
+    }
+    seenAccounts.add(row.accountId);
+
+    const parsed = parseCurrencyToCents(row.amount);
+    if (parsed === null || parsed <= 0) {
+      return {
+        ok: false,
+        error: `Account Split line ${i + 1} must be a positive amount greater than zero.`,
+      };
+    }
+    absSum += parsed;
+    allocations.push({
+      accountId: row.accountId,
+      amountCents: parsed * sign,
+    });
+  }
+
+  if (absSum !== totalAbsCents) {
+    return {
+      ok: false,
+      error: 'Account Split amounts must add up to the total transaction amount.',
+    };
+  }
+
+  return { ok: true, allocations };
 }
 
 export function validateAndBuildSplits(
@@ -293,6 +410,24 @@ export function buildCreateTransactionPayload(
         amountCents: parsed.cents,
         payee: state.payee.trim() || undefined,
         notes: state.notes.trim() || null,
+      },
+    };
+  }
+
+  if (state.isAccountSplit) {
+    const sign: 1 | -1 = state.mode === 'expense' ? -1 : 1;
+    const validation = validateAndBuildAccountSplits(state.accountSplits, parsed.cents, sign);
+    if (!validation.ok) return validation;
+    return {
+      ok: true,
+      payload: {
+        kind: 'account_split',
+        date: state.date,
+        payee: state.payee.trim(),
+        notes: state.notes.trim() || null,
+        amountCents: parsed.cents * sign,
+        categoryId: state.categoryId || null,
+        allocations: validation.allocations,
       },
     };
   }
