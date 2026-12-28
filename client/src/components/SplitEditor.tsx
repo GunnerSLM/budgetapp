@@ -81,6 +81,7 @@ export function SplitEditor({
             />
             <Input
               aria-label={`Split line ${idx + 1} amount`}
+              inputMode="decimal"
               value={row.amount}
               onChange={(e) => {
                 const next = [...splits];

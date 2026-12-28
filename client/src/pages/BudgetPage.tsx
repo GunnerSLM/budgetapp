@@ -356,6 +356,7 @@ export function BudgetPage() {
                                 className="flex flex-wrap items-center gap-2"
                               >
                                 <input
+                                  inputMode="decimal"
                                   value={limitDraft}
                                   onChange={(e) => setLimitDraft(e.target.value)}
                                   onKeyDown={(e) => {

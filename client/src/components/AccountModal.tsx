@@ -132,6 +132,7 @@ export function AccountModal({
           </Label>
           <Input
             id="acct-balance"
+            inputMode="decimal"
             value={openingBalance}
             onChange={(e) => setOpeningBalance(e.target.value)}
             placeholder="0.00"

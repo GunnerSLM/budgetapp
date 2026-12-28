@@ -143,6 +143,7 @@ export function TransactionForm({
             <Label htmlFor={`${idPrefix}-amount`}>Amount</Label>
             <Input
               id={`${idPrefix}-amount`}
+              inputMode="decimal"
               value={state.amount}
               onChange={(e) => setField('amount', e.target.value)}
               placeholder="0.00"
