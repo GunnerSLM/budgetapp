@@ -12,11 +12,15 @@ import {
 } from '../db/schema.js';
 import { createMemberWorkspace, type MemberWorkspace } from '../services/memberWorkspace.js';
 import {
+  createRecurringItem,
+  deleteRecurringItem,
+  listRecurringItems,
   listUpcoming,
   logOccurrence,
   matchImportCandidates,
   reconcileImport,
   RecurringError,
+  updateRecurringItem,
 } from '../services/recurringService.js';
 
 function insertMember(db: AppDatabase, id: string, role: 'owner' | 'member') {
@@ -152,6 +156,193 @@ describe('Recurring module (MemberWorkspace seam)', () => {
 
   afterEach(() => {
     sqlite.close();
+  });
+
+  describe('CRUD and FK validation', () => {
+    it('lists, creates, updates, and deletes hydrated recurring items with Member isolation and empty-patch safety', () => {
+      const createdLate = createRecurringItem(wsA, {
+        name: 'Zebra Insurance',
+        payeePattern: 'zebra',
+        accountId: a.checking.id,
+        categoryId: a.utilities.id,
+        amountCents: -14000,
+        cadence: 'monthly',
+        nextDueDate: '2026-04-10',
+        isActive: true,
+      });
+      const createdEarly = createRecurringItem(wsA, {
+        name: 'Alpha Internet',
+        payeePattern: 'alpha isp',
+        accountId: a.savings.id,
+        categoryId: a.utilities.id,
+        amountCents: -7500,
+        cadence: 'monthly',
+        nextDueDate: '2026-03-10',
+        isActive: false,
+      });
+      const createdSameDay = createRecurringItem(wsA, {
+        name: 'Beta Water',
+        payeePattern: 'beta water',
+        accountId: a.checking.id,
+        categoryId: a.utilities.id,
+        amountCents: -4500,
+        cadence: 'monthly',
+        nextDueDate: '2026-04-10',
+        isActive: true,
+      });
+      // Member B item must remain isolated
+      createRecurringItem(wsB, {
+        name: 'Member B Rent',
+        payeePattern: 'landlord',
+        accountId: b.checking.id,
+        categoryId: b.utilities.id,
+        amountCents: -200000,
+        cadence: 'monthly',
+        nextDueDate: '2026-03-01',
+        isActive: true,
+      });
+
+      expect(createdLate.accountName).toBe(a.checking.name);
+      expect(createdLate.categoryName).toBe(a.utilities.name);
+
+      // List returns both active and inactive items ordered by nextDueDate asc, name asc
+      const listed = listRecurringItems(wsA);
+      expect(listed.map((item) => item.id)).toEqual([
+        createdEarly.id,
+        createdSameDay.id,
+        createdLate.id,
+      ]);
+
+      // Empty patch is a safe no-op returning current hydrated item
+      const unchanged = updateRecurringItem(wsA, createdEarly.id, {});
+      expect(unchanged).toEqual(createdEarly);
+
+      // Update mutates fields and re-hydrates new Account/Category names
+      const updated = updateRecurringItem(wsA, createdEarly.id, {
+        name: 'Alpha Fiber',
+        accountId: a.checking.id,
+        categoryId: a.salary.id,
+        amountCents: 9000,
+        cadence: 'quarterly',
+        nextDueDate: '2026-06-01',
+        isActive: true,
+      });
+      expect(updated.name).toBe('Alpha Fiber');
+      expect(updated.accountId).toBe(a.checking.id);
+      expect(updated.accountName).toBe(a.checking.name);
+      expect(updated.categoryId).toBe(a.salary.id);
+      expect(updated.categoryName).toBe(a.salary.name);
+      expect(updated.amountCents).toBe(9000);
+      expect(updated.cadence).toBe('quarterly');
+      expect(updated.nextDueDate).toBe('2026-06-01');
+      expect(updated.isActive).toBe(true);
+
+      // Delete removes item and returns confirmation
+      expect(deleteRecurringItem(wsA, createdSameDay.id)).toEqual({
+        deleted: true,
+        id: createdSameDay.id,
+      });
+      expect(listRecurringItems(wsA).map((item) => item.id)).toEqual([
+        createdLate.id,
+        createdEarly.id,
+      ]);
+    });
+
+    it('rejects missing and cross-Member Account, Category, and Recurring item IDs with NOT_FOUND', () => {
+      const existing = createRecurringItem(wsA, {
+        name: 'Internet',
+        payeePattern: 'comcast',
+        accountId: a.checking.id,
+        categoryId: a.utilities.id,
+        amountCents: -8000,
+        cadence: 'monthly',
+        nextDueDate: '2026-03-15',
+        isActive: true,
+      });
+
+      // Create with nonexistent or cross-Member Account
+      const badAccErr = expectRecurringError(
+        () =>
+          createRecurringItem(wsA, {
+            name: 'Bad Account',
+            payeePattern: 'bad',
+            accountId: 'nonexistent-account',
+            categoryId: a.utilities.id,
+            amountCents: -1000,
+            cadence: 'monthly',
+            nextDueDate: '2026-03-15',
+            isActive: true,
+          }),
+        'NOT_FOUND',
+      );
+      expect(badAccErr.message).toBe('Account not found');
+
+      expectRecurringError(
+        () =>
+          createRecurringItem(wsA, {
+            name: 'Cross-Member Account',
+            payeePattern: 'bad',
+            accountId: b.checking.id,
+            categoryId: a.utilities.id,
+            amountCents: -1000,
+            cadence: 'monthly',
+            nextDueDate: '2026-03-15',
+            isActive: true,
+          }),
+        'NOT_FOUND',
+      );
+
+      // Create with nonexistent or cross-Member Category
+      const badCatErr = expectRecurringError(
+        () =>
+          createRecurringItem(wsA, {
+            name: 'Bad Category',
+            payeePattern: 'bad',
+            accountId: a.checking.id,
+            categoryId: 'nonexistent-category',
+            amountCents: -1000,
+            cadence: 'monthly',
+            nextDueDate: '2026-03-15',
+            isActive: true,
+          }),
+        'NOT_FOUND',
+      );
+      expect(badCatErr.message).toBe('Category not found');
+
+      expectRecurringError(
+        () =>
+          createRecurringItem(wsA, {
+            name: 'Cross-Member Category',
+            payeePattern: 'bad',
+            accountId: a.checking.id,
+            categoryId: b.utilities.id,
+            amountCents: -1000,
+            cadence: 'monthly',
+            nextDueDate: '2026-03-15',
+            isActive: true,
+          }),
+        'NOT_FOUND',
+      );
+
+      // Update with missing/cross-Member recurring ID, Account, or Category
+      expectRecurringError(() => updateRecurringItem(wsA, 'missing-id', { name: 'X' }), 'NOT_FOUND');
+      expectRecurringError(() => updateRecurringItem(wsB, existing.id, { name: 'Hacked' }), 'NOT_FOUND');
+      expectRecurringError(
+        () => updateRecurringItem(wsA, existing.id, { accountId: b.checking.id }),
+        'NOT_FOUND',
+      );
+      expectRecurringError(
+        () => updateRecurringItem(wsA, existing.id, { categoryId: b.utilities.id }),
+        'NOT_FOUND',
+      );
+
+      // Delete with missing or cross-Member recurring ID
+      expectRecurringError(() => deleteRecurringItem(wsA, 'missing-id'), 'NOT_FOUND');
+      expectRecurringError(() => deleteRecurringItem(wsB, existing.id), 'NOT_FOUND');
+
+      // Nothing was corrupted by failed calls
+      expect(listRecurringItems(wsA)).toEqual([existing]);
+    });
   });
 
   describe('logOccurrence', () => {
