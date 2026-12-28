@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useReducer, useRef } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -7,12 +7,7 @@ import {
   Sparkles,
   Upload,
 } from 'lucide-react';
-import {
-  formatCents,
-  type CsvColumnMapping,
-  type ImportPreviewResponse,
-  type ImportPreviewRow,
-} from '@budgetapp/shared';
+import { formatCents } from '@budgetapp/shared';
 import {
   useAccounts,
   useCategories,
@@ -22,19 +17,22 @@ import {
   usePreviewImport,
   useSettings,
 } from '../hooks/useApi';
+import {
+  buildAnalyzePreviewRequest,
+  buildImportCommitRequest,
+  buildMappingPreviewPlan,
+  createInitialImportWizardState,
+  getImportSelectionSummary,
+  importWizardReducer,
+  type AmountMode,
+} from '../lib/importWizard';
 import { Badge, Button, Input, Label, Modal, Select } from './ui';
 import { CategorySelect } from './CategorySelect';
-
-type Step = 'upload' | 'mapping' | 'preview';
 
 // Include text/plain and application/octet-stream alongside explicit extensions so
 // iOS/Android file pickers do not grey out .ofx/.qfx bank statement files.
 const STATEMENT_FILE_ACCEPT =
   '.csv,.ofx,.qfx,text/csv,text/plain,application/x-ofx,application/vnd.intu.qfx,application/octet-stream';
-
-interface EditableRow extends ImportPreviewRow {
-  selected: boolean;
-}
 
 export function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { data: accounts = [] } = useAccounts(false);
@@ -45,28 +43,24 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
   const commitImport = useCommitImport();
   const createProfile = useCreateImportProfile();
 
-  const [step, setStep] = useState<Step>('upload');
-  const [accountId, setAccountId] = useState('');
-  const [fileName, setFileName] = useState('');
-  const [content, setContent] = useState('');
-  const [preview, setPreview] = useState<ImportPreviewResponse | null>(null);
-  const [rows, setRows] = useState<EditableRow[]>([]);
-
-  // CSV Mapping state
-  const [selectedProfileId, setSelectedProfileId] = useState('');
-  const [amountMode, setAmountMode] = useState<'single' | 'split'>('single');
-  const [mapping, setMapping] = useState<CsvColumnMapping>({
-    dateColumn: '',
-    dateFormat: 'auto',
-    payeeColumn: '',
-    amountColumn: '',
-    inflowColumn: null,
-    outflowColumn: null,
-    invertSign: false,
-    skipRows: 0,
-  });
-  const [saveProfileName, setSaveProfileName] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [state, dispatch] = useReducer(
+    importWizardReducer,
+    accounts,
+    createInitialImportWizardState,
+  );
+  const {
+    step,
+    accountId,
+    fileName,
+    content,
+    preview,
+    rows,
+    selectedProfileId,
+    amountMode,
+    mapping,
+    saveProfileName,
+    error,
+  } = state;
 
   const currency = settings?.currencyCode ?? 'USD';
   const locale = settings?.locale ?? 'en-US';
@@ -80,149 +74,91 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
     }
     if (!wasOpenRef.current) {
       wasOpenRef.current = true;
-      setStep('upload');
-      setAccountId(accounts[0]?.id ?? '');
-      setFileName('');
-      setContent('');
-      setPreview(null);
-      setRows([]);
-      setSelectedProfileId('');
-      setSaveProfileName('');
-      setError(null);
+      dispatch({ type: 'reset', accounts });
     }
   }, [open, accounts]);
 
   useEffect(() => {
     if (!open || accounts.length === 0) return;
-    setAccountId((prev) => prev || accounts[0]?.id || '');
+    dispatch({ type: 'backfill_account', accounts });
   }, [open, accounts]);
-
-  const applyPreviewData = (res: ImportPreviewResponse) => {
-    setPreview(res);
-    setRows(res.rows.map((r) => ({ ...r, selected: !r.isDuplicate })));
-    if (res.suggestedMapping) {
-      setMapping(res.suggestedMapping);
-      setAmountMode(res.suggestedMapping.amountColumn ? 'single' : 'split');
-    }
-  };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    setError(null);
+    dispatch({ type: 'set_error', error: null });
     try {
       const text = await file.text();
-      setFileName(file.name);
-      setContent(text);
+      dispatch({ type: 'set_file', fileName: file.name, content: text });
     } catch {
-      setError('Failed to read the selected file.');
+      dispatch({ type: 'set_error', error: 'Failed to read the selected file.' });
     }
   };
 
   const handleAnalyzeFile = async () => {
-    if (!accountId) {
-      setError('Select a target account first.');
+    const req = buildAnalyzePreviewRequest(state);
+    if (!req.ok) {
+      dispatch({ type: 'set_error', error: req.error });
       return;
     }
-    if (!content || !fileName) {
-      setError('Please choose a CSV, OFX, or QFX file.');
-      return;
-    }
-    setError(null);
+    dispatch({ type: 'set_error', error: null });
     try {
-      const res = await previewImport.mutateAsync({
-        accountId,
-        fileName,
-        content,
-      });
-      applyPreviewData(res);
-      if (res.fileType === 'ofx') {
-        setStep('preview');
-      } else {
-        setStep('mapping');
-      }
+      const response = await previewImport.mutateAsync(req.payload);
+      dispatch({ type: 'apply_analyze_preview', response });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to parse file');
+      dispatch({
+        type: 'set_error',
+        error: err instanceof Error ? err.message : 'Failed to parse file',
+      });
     }
-  };
-
-  const handleApplyProfile = (profileId: string) => {
-    setSelectedProfileId(profileId);
-    const prof = profiles.find((p) => p.id === profileId);
-    if (!prof) return;
-    setMapping({
-      dateColumn: prof.dateColumn,
-      dateFormat: prof.dateFormat,
-      payeeColumn: prof.payeeColumn,
-      amountColumn: prof.amountColumn,
-      inflowColumn: prof.inflowColumn,
-      outflowColumn: prof.outflowColumn,
-      invertSign: prof.invertSign,
-      skipRows: prof.skipRows,
-    });
-    setAmountMode(prof.amountColumn ? 'single' : 'split');
   };
 
   const handleRunMappingPreview = async () => {
-    setError(null);
-    const cleanMapping: CsvColumnMapping = {
-      ...mapping,
-      amountColumn: amountMode === 'single' ? mapping.amountColumn || null : null,
-      inflowColumn: amountMode === 'split' ? mapping.inflowColumn || null : null,
-      outflowColumn: amountMode === 'split' ? mapping.outflowColumn || null : null,
-    };
-
+    const plan = buildMappingPreviewPlan(state);
+    if (!plan.ok) {
+      dispatch({ type: 'set_error', error: plan.error });
+      return;
+    }
+    dispatch({ type: 'set_error', error: null });
     try {
-      const res = await previewImport.mutateAsync({
-        accountId,
-        fileName,
-        content,
-        mapping: cleanMapping,
-      });
-      if (saveProfileName.trim()) {
-        await createProfile.mutateAsync({
-          ...cleanMapping,
-          name: saveProfileName.trim(),
-          accountId,
-        });
-        setSaveProfileName('');
+      const response = await previewImport.mutateAsync(plan.payload.previewRequest);
+      if (plan.payload.saveProfileRequest) {
+        await createProfile.mutateAsync(plan.payload.saveProfileRequest);
       }
-      setPreview(res);
-      setRows(res.rows.map((r) => ({ ...r, selected: !r.isDuplicate })));
-      setStep('preview');
+      dispatch({
+        type: 'apply_mapping_preview',
+        response,
+        clearSaveProfileName: Boolean(plan.payload.saveProfileRequest),
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to preview CSV');
+      dispatch({
+        type: 'set_error',
+        error: err instanceof Error ? err.message : 'Failed to preview CSV',
+      });
     }
   };
 
-  const selectedCount = useMemo(() => rows.filter((r) => r.selected).length, [rows]);
-  const duplicateCount = useMemo(() => rows.filter((r) => r.isDuplicate).length, [rows]);
+  const { selectedCount, duplicateCount } = useMemo(
+    () => getImportSelectionSummary(rows),
+    [rows],
+  );
 
   const handleCommit = async () => {
-    const chosen = rows.filter((r) => r.selected);
-    if (chosen.length === 0) {
-      setError('Select at least one transaction to import.');
+    const req = buildImportCommitRequest(state);
+    if (!req.ok) {
+      dispatch({ type: 'set_error', error: req.error });
       return;
     }
-    setError(null);
+    dispatch({ type: 'set_error', error: null });
     try {
-      await commitImport.mutateAsync({
-        accountId,
-        rows: chosen.map((r) => ({
-          date: r.date,
-          payee: r.payee,
-          notes: r.notes,
-          amountCents: r.amountCents,
-          categoryId: r.categoryId,
-          recurringItemId: r.matchedRecurringId,
-          importHash: r.importHash,
-          externalId: r.externalId,
-        })),
-      });
+      await commitImport.mutateAsync(req.payload);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to import transactions');
+      dispatch({
+        type: 'set_error',
+        error: err instanceof Error ? err.message : 'Failed to import transactions',
+      });
     }
   };
 
@@ -256,7 +192,7 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
                   id="imp-account"
                   className="min-h-[44px] sm:min-h-0"
                   value={accountId}
-                  onChange={(e) => setAccountId(e.target.value)}
+                  onChange={(e) => dispatch({ type: 'set_account', accountId: e.target.value })}
                 >
                   {accounts.map((a) => (
                     <option key={a.id} value={a.id}>
@@ -298,7 +234,13 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
                     id="imp-profile"
                     className="min-h-[44px] sm:min-h-0"
                     value={selectedProfileId}
-                    onChange={(e) => handleApplyProfile(e.target.value)}
+                    onChange={(e) =>
+                      dispatch({
+                        type: 'apply_profile',
+                        profileId: e.target.value,
+                        profiles,
+                      })
+                    }
                   >
                     <option value="">Custom mapping</option>
                     {profiles.map((p) => (
@@ -317,7 +259,9 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
                     id="imp-date-col"
                     className="min-h-[44px] sm:min-h-0"
                     value={mapping.dateColumn}
-                    onChange={(e) => setMapping({ ...mapping, dateColumn: e.target.value })}
+                    onChange={(e) =>
+                      dispatch({ type: 'update_mapping', patch: { dateColumn: e.target.value } })
+                    }
                   >
                     {preview.detectedHeaders.map((h) => (
                       <option key={h} value={h}>
@@ -333,7 +277,9 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
                     id="imp-date-fmt"
                     className="min-h-[44px] sm:min-h-0"
                     value={mapping.dateFormat}
-                    onChange={(e) => setMapping({ ...mapping, dateFormat: e.target.value })}
+                    onChange={(e) =>
+                      dispatch({ type: 'update_mapping', patch: { dateFormat: e.target.value } })
+                    }
                   >
                     <option value="auto">Auto-detect (YYYY-MM-DD / MM/DD/YYYY)</option>
                     <option value="MM/DD/YYYY">MM/DD/YYYY (US)</option>
@@ -347,7 +293,9 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
                     id="imp-payee-col"
                     className="min-h-[44px] sm:min-h-0"
                     value={mapping.payeeColumn}
-                    onChange={(e) => setMapping({ ...mapping, payeeColumn: e.target.value })}
+                    onChange={(e) =>
+                      dispatch({ type: 'update_mapping', patch: { payeeColumn: e.target.value } })
+                    }
                   >
                     {preview.detectedHeaders.map((h) => (
                       <option key={h} value={h}>
@@ -363,7 +311,12 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
                     id="imp-amt-mode"
                     className="min-h-[44px] sm:min-h-0"
                     value={amountMode}
-                    onChange={(e) => setAmountMode(e.target.value as 'single' | 'split')}
+                    onChange={(e) =>
+                      dispatch({
+                        type: 'set_amount_mode',
+                        amountMode: e.target.value as AmountMode,
+                      })
+                    }
                   >
                     <option value="single">Single Amount column</option>
                     <option value="split">Separate Inflow / Outflow columns</option>
@@ -377,7 +330,12 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
                       id="imp-amt-col"
                       className="min-h-[44px] sm:min-h-0"
                       value={mapping.amountColumn ?? ''}
-                      onChange={(e) => setMapping({ ...mapping, amountColumn: e.target.value })}
+                      onChange={(e) =>
+                        dispatch({
+                          type: 'update_mapping',
+                          patch: { amountColumn: e.target.value },
+                        })
+                      }
                     >
                       <option value="">Select column...</option>
                       {preview.detectedHeaders.map((h) => (
@@ -395,7 +353,12 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
                         id="imp-inflow-col"
                         className="min-h-[44px] sm:min-h-0"
                         value={mapping.inflowColumn ?? ''}
-                        onChange={(e) => setMapping({ ...mapping, inflowColumn: e.target.value })}
+                        onChange={(e) =>
+                          dispatch({
+                            type: 'update_mapping',
+                            patch: { inflowColumn: e.target.value },
+                          })
+                        }
                       >
                         <option value="">None</option>
                         {preview.detectedHeaders.map((h) => (
@@ -411,7 +374,12 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
                         id="imp-outflow-col"
                         className="min-h-[44px] sm:min-h-0"
                         value={mapping.outflowColumn ?? ''}
-                        onChange={(e) => setMapping({ ...mapping, outflowColumn: e.target.value })}
+                        onChange={(e) =>
+                          dispatch({
+                            type: 'update_mapping',
+                            patch: { outflowColumn: e.target.value },
+                          })
+                        }
                       >
                         <option value="">None</option>
                         {preview.detectedHeaders.map((h) => (
@@ -429,7 +397,12 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
                     <input
                       type="checkbox"
                       checked={mapping.invertSign}
-                      onChange={(e) => setMapping({ ...mapping, invertSign: e.target.checked })}
+                      onChange={(e) =>
+                        dispatch({
+                          type: 'update_mapping',
+                          patch: { invertSign: e.target.checked },
+                        })
+                      }
                       className="h-4 w-4 shrink-0 accent-sage sm:h-auto sm:w-auto"
                     />
                     Invert amount signs (for banks where charges are positive)
@@ -443,7 +416,9 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
                   id="imp-save-prof"
                   className="min-h-[44px] sm:min-h-0"
                   value={saveProfileName}
-                  onChange={(e) => setSaveProfileName(e.target.value)}
+                  onChange={(e) =>
+                    dispatch({ type: 'set_save_profile_name', name: e.target.value })
+                  }
                   placeholder="e.g., Chase Checking CSV"
                 />
               </div>
@@ -465,7 +440,7 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setRows(rows.map((r) => ({ ...r, selected: !r.isDuplicate })))}
+                    onClick={() => dispatch({ type: 'select_non_duplicates' })}
                     className="min-h-[44px] py-2 sm:min-h-0 sm:py-0 text-sage hover:underline cursor-pointer font-medium"
                   >
                     Select non-duplicates
@@ -473,7 +448,7 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
                   <span className="text-border-soft" aria-hidden="true">|</span>
                   <button
                     type="button"
-                    onClick={() => setRows(rows.map((r) => ({ ...r, selected: false })))}
+                    onClick={() => dispatch({ type: 'deselect_all' })}
                     className="min-h-[44px] py-2 sm:min-h-0 sm:py-0 text-ink-muted hover:text-ink cursor-pointer"
                   >
                     Deselect all
@@ -499,7 +474,7 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border-soft">
-                    {rows.map((row, idx) => (
+                    {rows.map((row) => (
                       <tr
                         key={row.rowKey}
                         className={row.selected ? 'bg-surface' : 'bg-surface-subtle/30 opacity-60'}
@@ -509,11 +484,13 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
                             type="checkbox"
                             aria-label={`Select ${row.payee} on ${row.date}`}
                             checked={row.selected}
-                            onChange={(e) => {
-                              const next = [...rows];
-                              next[idx] = { ...next[idx], selected: e.target.checked };
-                              setRows(next);
-                            }}
+                            onChange={(e) =>
+                              dispatch({
+                                type: 'toggle_row_selected',
+                                rowKey: row.rowKey,
+                                selected: e.target.checked,
+                              })
+                            }
                             className="h-4 w-4 accent-sage sm:h-auto sm:w-auto"
                           />
                         </td>
@@ -545,11 +522,13 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
                             groups={categoryGroups}
                             aria-label={`Category for ${row.payee}`}
                             value={row.categoryId ?? ''}
-                            onChange={(e) => {
-                              const next = [...rows];
-                              next[idx] = { ...next[idx], categoryId: e.target.value || null };
-                              setRows(next);
-                            }}
+                            onChange={(e) =>
+                              dispatch({
+                                type: 'edit_row',
+                                rowKey: row.rowKey,
+                                patch: { categoryId: e.target.value || null },
+                              })
+                            }
                             className="py-1 text-xs"
                           />
                         </td>
@@ -581,7 +560,7 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
             {step === 'mapping' && (
               <Button
                 variant="ghost"
-                onClick={() => setStep('upload')}
+                onClick={() => dispatch({ type: 'go_back' })}
                 className="w-full min-h-[44px] sm:w-auto sm:min-h-0"
               >
                 <ArrowLeft className="h-4 w-4" /> Back
@@ -590,7 +569,7 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
             {step === 'preview' && preview?.fileType === 'csv' && (
               <Button
                 variant="ghost"
-                onClick={() => setStep('mapping')}
+                onClick={() => dispatch({ type: 'go_back' })}
                 className="w-full min-h-[44px] sm:w-auto sm:min-h-0"
               >
                 <ArrowLeft className="h-4 w-4" /> Adjust Mapping
