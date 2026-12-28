@@ -100,8 +100,8 @@ export function AccountModal({
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
-          <div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="min-w-0">
             <Label htmlFor="acct-type">Account Type</Label>
             <Select
               id="acct-type"
@@ -114,13 +114,14 @@ export function AccountModal({
               <option value="cash">Cash</option>
             </Select>
           </div>
-          <div>
+          <div className="min-w-0">
             <Label htmlFor="acct-date">Opening Balance Date</Label>
             <Input
               id="acct-date"
               type="date"
               value={openingDate}
               onChange={(e) => setOpeningDate(e.target.value)}
+              className="min-w-0"
               required
             />
           </div>
@@ -147,11 +148,11 @@ export function AccountModal({
           </div>
         )}
 
-        <div className="flex justify-end gap-2 pt-2">
-          <Button variant="secondary" onClick={onClose}>
+        <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+          <Button variant="secondary" onClick={onClose} className="min-h-[44px] sm:min-h-0">
             Cancel
           </Button>
-          <Button type="submit" disabled={isPending}>
+          <Button type="submit" disabled={isPending} className="min-h-[44px] sm:min-h-0">
             {isPending ? 'Saving...' : account ? 'Save Changes' : 'Create Account'}
           </Button>
         </div>
