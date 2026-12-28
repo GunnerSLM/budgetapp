@@ -26,5 +26,5 @@ Judgement-call standards for BudgetApp code and reviews. Mechanical rules (ESM `
 ## Testing
 
 - **Test at the right seam**: test domain service invariants directly against SQLite (`createDatabase(':memory:')` or temp directories for WAL backups) without proxy-header HTTP boilerplate; use `app.request('/api/...')` tests for routing, auth, and HTTP status mapping.
-- **Client tests**: test pure logic modules (`client/src/lib/*.ts`), runtime scripts (e.g. `sw.js`), and externally observable HTML contracts (`inputMode`, ARIA/semantic attributes)—not Tailwind CSS class lists or internal subcomponents.
+- **Client tests**: client Vitest runs in a Node-only environment (no browser DOM). Extract interactive state and event logic into pure helper modules (`client/src/lib/*.ts`) for unit testing; test runtime scripts (e.g. `sw.js`) directly; and use `renderToStaticMarkup` (`react-dom/server`) in component tests to assert externally observable HTML/ARIA contracts (`inputMode`, semantic attributes, links)—not Tailwind CSS class lists or internal subcomponents.
 - **Cleanup**: always close `sqlite` and remove temporary directories in `afterEach`/`afterAll`.
