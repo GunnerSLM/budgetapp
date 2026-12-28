@@ -12,7 +12,7 @@ Judgement-call standards for BudgetApp code and reviews. Mechanical rules (ESM `
 - **Thin HTTP adapters**: route modules validate inputs with `parseJsonBody(c, schema)` (`server/src/lib/http.ts`), delegate business logic to domain services (`MemberWorkspace` or `memberService`), map typed domain errors to HTTP statuses, and stream responses.
 - **Domain error mapping**: domain services throw a typed `<Domain>Error` with a `<domain>ErrorStatus` mapper (matching `BudgetError`, `LedgerError`, `RecurringError`, `HouseholdError`) caught by route adapters. Let unexpected failures fall through to `app.onError` (sanitized `500`).
 - **Minimal public seams**: expose only what production callers need on service return types; do not leak internal details (such as temporary filesystem paths) solely for tests.
-- **Safe Drizzle `PATCH` updates**: guard `.set(...)` with `hasPatchValues(data)` so empty `{}` payloads return `400` cleanly instead of throwing Drizzle's `No values to set`.
+- **Safe Drizzle `PATCH` updates**: guard `.set(...)` with `hasPatchValues(data)` so empty `{}` payloads short-circuit as a `200` no-op returning the existing row instead of throwing Drizzle's `No values to set`.
 - **Explicit FK & input validation**: validate referenced foreign-key IDs (`accountId`, `categoryId`, `groupId`, etc.) before insert/update (`400`/`404`/`409`). Enforce Hono `bodyLimit` + Zod `.max()` bounds on import endpoints, clamp pagination `limit` (`1..500`), and escape `%`, `_`, `\` in `LIKE` search patterns with `ESCAPE '\'`.
 
 ## Frontend
