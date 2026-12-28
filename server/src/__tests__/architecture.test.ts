@@ -16,17 +16,6 @@ const SERVICES_DIR = path.join(SERVER_SRC_DIR, 'services');
  */
 const HOUSEHOLD_OWNER_ROUTES = new Set(['admin.ts', 'members.ts']);
 
-/**
- * Ratchet allowlist for Member-scoped route files that still touch Drizzle or
- * `db/schema` directly and are scheduled for seam consolidation.
- *
- * Rules:
- * - Never add a new route file here.
- * - When a route is refactored behind its domain service, remove it from this
- *   set (the ratchet test fails if a listed file is already clean).
- */
-const LEGACY_ROUTE_DB_IMPORTS = new Set<string>();
-
 const DISALLOWED_ROUTE_IMPORT_PATTERNS = [
   /^drizzle-orm(?:\/.*)?$/,
   /^(?:\.\.\/)+db\/(?:schema|index)(?:\.js)?$/,
@@ -187,11 +176,9 @@ describe('architecture check helpers', () => {
 });
 
 describe('server architecture guardrails', () => {
-  it('forbids Drizzle and DB schema/index imports in Member-scoped route adapters (ratcheted)', () => {
+  it('forbids Drizzle and DB schema/index imports in Member-scoped route adapters', () => {
     const routeFiles = walkTsFiles(ROUTES_DIR);
-
-    const unexpectedViolations: string[] = [];
-    const staleAllowlistEntries: string[] = [];
+    const violations: string[] = [];
 
     for (const filePath of routeFiles) {
       const relPath = path.relative(ROUTES_DIR, filePath).replaceAll(path.sep, '/');
@@ -200,21 +187,14 @@ describe('server architecture guardrails', () => {
       const source = fs.readFileSync(filePath, 'utf8');
       const disallowed = findDisallowedRouteImports(source);
 
-      if (disallowed.length > 0 && !LEGACY_ROUTE_DB_IMPORTS.has(relPath)) {
-        unexpectedViolations.push(`${relPath}: ${disallowed.join(', ')}`);
-      }
-      if (disallowed.length === 0 && LEGACY_ROUTE_DB_IMPORTS.has(relPath)) {
-        staleAllowlistEntries.push(relPath);
+      if (disallowed.length > 0) {
+        violations.push(`${relPath}: ${disallowed.join(', ')}`);
       }
     }
 
     expect(
-      unexpectedViolations,
+      violations,
       'Member-scoped routes must delegate to domain services instead of importing Drizzle/DB directly',
-    ).toEqual([]);
-    expect(
-      staleAllowlistEntries,
-      'Remove refactored routes from LEGACY_ROUTE_DB_IMPORTS once they no longer import Drizzle/DB',
     ).toEqual([]);
   });
 
