@@ -258,13 +258,6 @@ export function listTransactions(
   };
 }
 
-export function countUncategorizedTransactionsForMonth(
-  workspace: MemberWorkspace,
-  month: string,
-): number {
-  return workspace.countUncategorizedTransactionsForMonth(month);
-}
-
 export function getTransaction(workspace: MemberWorkspace, id: string): TransactionDetail {
   const row = workspace.findById(transactions, id);
   if (!row) {

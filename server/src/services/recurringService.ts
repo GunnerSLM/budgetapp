@@ -34,7 +34,7 @@ export function recurringErrorStatus(error: RecurringError): 404 {
   }
 }
 
-export interface DeleteRecurringItemResult {
+interface DeleteRecurringItemResult {
   deleted: true;
   id: string;
 }

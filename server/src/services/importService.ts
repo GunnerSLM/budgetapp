@@ -18,7 +18,7 @@ import type { MemberWorkspace } from './memberWorkspace.js';
 import { matchRuleCandidates } from './ruleEngine.js';
 import { matchImportCandidates, reconcileImport } from './recurringService.js';
 
-export type ImportErrorCode = 'VALIDATION' | 'NOT_FOUND';
+type ImportErrorCode = 'VALIDATION' | 'NOT_FOUND';
 
 export class ImportError extends Error {
   constructor(
@@ -39,7 +39,7 @@ export function importErrorStatus(error: ImportError): 400 | 404 {
   }
 }
 
-export interface DeleteImportProfileResult {
+interface DeleteImportProfileResult {
   deleted: true;
   id: string;
 }

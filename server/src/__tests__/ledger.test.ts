@@ -4,7 +4,6 @@ import type Database from 'better-sqlite3';
 import { createDatabase, type AppDatabase } from '../db/index.js';
 import { accounts, categories, categoryGroups, members } from '../db/schema.js';
 import {
-  countUncategorizedTransactionsForMonth,
   createAccount,
   createTransaction,
   deleteAccount,
@@ -213,7 +212,7 @@ describe('Ledger module (MemberWorkspace seam)', () => {
     const uncat = listTransactions(wsA, { uncategorizedOnly: true });
     expect(uncat.total).toBe(1);
     expect(uncat.transactions[0].id).toBe('id' in t3 ? t3.id : '');
-    expect(countUncategorizedTransactionsForMonth(wsA, '2026-03')).toBe(1);
+    expect(wsA.countUncategorizedTransactionsForMonth('2026-03')).toBe(1);
 
     // Transfers-only filter
     const transfers = listTransactions(wsA, { transfersOnly: true });

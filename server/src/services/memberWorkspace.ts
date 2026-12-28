@@ -27,7 +27,7 @@ export function uncategorizedTransactionCondition(): SQL {
   )!;
 }
 
-export interface UncategorizedMonthTotals {
+interface UncategorizedMonthTotals {
   month: string;
   expenseCents: number;
   incomeCents: number;

@@ -4,7 +4,7 @@ import type { MemberWorkspace } from './memberWorkspace.js';
 type CategoryGroupRow = Pick<typeof categoryGroups.$inferSelect, 'id' | 'kind'>;
 type CategoryRow = Pick<typeof categories.$inferSelect, 'id' | 'groupId'>;
 
-export interface MonthlyCashflowTotals {
+interface MonthlyCashflowTotals {
   month: string;
   incomeCents: number;
   spentCents: number;
@@ -13,14 +13,14 @@ export interface MonthlyCashflowTotals {
   uncategorizedExpenseCents: number;
 }
 
-export interface NormalizedMonthlyCashflow {
+interface NormalizedMonthlyCashflow {
   expenseByCategoryMonth: Map<string, Map<string, number>>;
   getMonthTotals(month: string): MonthlyCashflowTotals;
   getCategorySpentCents(categoryId: string, month: string): number;
   getCategoryIncomeCents(categoryId: string, month: string): number;
 }
 
-export interface LoadMonthlyCashflowOptions {
+interface LoadMonthlyCashflowOptions {
   groups?: readonly CategoryGroupRow[];
   categories?: readonly CategoryRow[];
 }

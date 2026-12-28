@@ -81,11 +81,15 @@ describe('Reporting & Cashflow module (MemberWorkspace seam)', () => {
 
     expectReportingError(() => computeOverview(wsA, '2026-13'), 'VALIDATION');
     expectReportingError(() => computeOverview(wsA, 'not-a-month'), 'VALIDATION');
+    expectReportingError(() => computeOverview(wsA, ''), 'VALIDATION');
     expectReportingError(() => computeTrends(wsA, 6, '2026-00'), 'VALIDATION');
-    expectReportingError(
-      () => computeTrends(wsA, 3 as unknown as 6, '2026-06'),
-      'VALIDATION',
-    );
+    expectReportingError(() => computeTrends(wsA, 3, '2026-06'), 'VALIDATION');
+    expectReportingError(() => computeTrends(wsA, '9', '2026-06'), 'VALIDATION');
+    expectReportingError(() => computeTrends(wsA, '', '2026-06'), 'VALIDATION');
+
+    expect(computeTrends(wsA, '6', '2026-06').months).toBe(6);
+    expect(computeTrends(wsA, '12', '2026-06').months).toBe(12);
+    expect(computeTrends(wsA, undefined, '2026-06').months).toBe(6);
   });
 
   it('computes overview attention-ranking (including zero-limit overspend priority, tie-breaks, top-6 cap), net cashflow, recent transactions, upcoming recurring, and Member isolation', () => {

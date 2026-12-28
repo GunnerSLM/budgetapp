@@ -11,15 +11,12 @@ import {
 } from '@budgetapp/shared';
 import { categories, categoryGroups } from '../db/schema.js';
 import { computeMonthlyBudget } from './budgetService.js';
-import {
-  countUncategorizedTransactionsForMonth,
-  listTransactions,
-} from './ledgerService.js';
+import { listTransactions } from './ledgerService.js';
 import type { MemberWorkspace } from './memberWorkspace.js';
 import { loadMonthlyCashflow } from './monthlyCashflow.js';
 import { listUpcoming } from './recurringService.js';
 
-export type ReportingErrorCode = 'VALIDATION';
+type ReportingErrorCode = 'VALIDATION';
 
 export class ReportingError extends Error {
   constructor(
@@ -58,6 +55,12 @@ function assertValidYearMonth(value: string, label: 'month' | 'endMonth'): void 
   }
 }
 
+function parseTrendsMonths(months: number | string): 6 | 12 {
+  if (months === 6 || months === '6') return 6;
+  if (months === 12 || months === '12') return 12;
+  throw new ReportingError('VALIDATION', 'Invalid months parameter. Expected 6 or 12.');
+}
+
 function attentionRatio(cat: MonthlyBudgetCategory): number {
   if (cat.effectiveLimitCents > 0) {
     return cat.spentCents / cat.effectiveLimitCents;
@@ -67,14 +70,15 @@ function attentionRatio(cat: MonthlyBudgetCategory): number {
 
 export function computeOverview(
   workspace: MemberWorkspace,
-  month: string = currentYearMonth(),
+  month?: string,
 ): OverviewResponse {
-  assertValidYearMonth(month, 'month');
+  const resolvedMonth = month ?? currentYearMonth();
+  assertValidYearMonth(resolvedMonth, 'month');
 
-  const budget = computeMonthlyBudget(workspace, month);
-  const uncategorizedCount = countUncategorizedTransactionsForMonth(workspace, month);
+  const budget = computeMonthlyBudget(workspace, resolvedMonth);
+  const uncategorizedCount = workspace.countUncategorizedTransactionsForMonth(resolvedMonth);
   const { transactions: recentTransactions } = listTransactions(workspace, {
-    month,
+    month: resolvedMonth,
     limit: OVERVIEW_RECENT_TRANSACTIONS_LIMIT,
   });
 
@@ -91,7 +95,7 @@ export function computeOverview(
     .slice(0, OVERVIEW_SNAPSHOT_LIMIT);
 
   return {
-    month,
+    month: resolvedMonth,
     summary: {
       incomeCents: budget.summary.totalIncomeCents,
       spentCents: budget.summary.totalSpentCents,
@@ -103,22 +107,21 @@ export function computeOverview(
     },
     budgetSnapshot,
     recentTransactions,
-    upcomingRecurring: listUpcoming(workspace, month),
+    upcomingRecurring: listUpcoming(workspace, resolvedMonth),
   };
 }
 
 export function computeTrends(
   workspace: MemberWorkspace,
-  months: 6 | 12,
-  endMonth: string = currentYearMonth(),
+  months: number | string = 6,
+  endMonth?: string,
 ): TrendsResponse {
-  if (months !== 6 && months !== 12) {
-    throw new ReportingError('VALIDATION', 'Invalid months parameter. Expected 6 or 12.');
-  }
-  assertValidYearMonth(endMonth, 'endMonth');
+  const resolvedMonths = parseTrendsMonths(months);
+  const resolvedEndMonth = endMonth ?? currentYearMonth();
+  assertValidYearMonth(resolvedEndMonth, 'endMonth');
 
-  const startMonth = addMonths(endMonth, -(months - 1));
-  const monthList = listMonthsInclusive(startMonth, endMonth);
+  const startMonth = addMonths(resolvedEndMonth, -(resolvedMonths - 1));
+  const monthList = listMonthsInclusive(startMonth, resolvedEndMonth);
 
   const groups = workspace.findAll(categoryGroups);
   const allCategories = workspace.findAll(categories);
@@ -126,7 +129,7 @@ export function computeTrends(
   const groupById = new Map(groups.map((g) => [g.id, g]));
   const categoryById = new Map(allCategories.map((c) => [c.id, c]));
 
-  const cashflow = loadMonthlyCashflow(workspace, startMonth, endMonth, {
+  const cashflow = loadMonthlyCashflow(workspace, startMonth, resolvedEndMonth, {
     groups,
     categories: allCategories,
   });
@@ -165,7 +168,7 @@ export function computeTrends(
       groupName: group?.name ?? 'Other',
       color: cat?.color ?? FALLBACK_COLORS[colorIdx++ % FALLBACK_COLORS.length],
       totalSpentCents: catTotal,
-      avgMonthlySpentCents: Math.round(catTotal / months),
+      avgMonthlySpentCents: Math.round(catTotal / resolvedMonths),
       monthlySeries,
     });
   }
@@ -181,7 +184,7 @@ export function computeTrends(
       groupName: 'Uncategorized',
       color: '#C88A2E',
       totalSpentCents: totalUncatExpense,
-      avgMonthlySpentCents: Math.round(totalUncatExpense / months),
+      avgMonthlySpentCents: Math.round(totalUncatExpense / resolvedMonths),
       monthlySeries: monthList.map((m) => ({
         month: m,
         spentCents: cashflow.getMonthTotals(m).uncategorizedExpenseCents,
@@ -199,15 +202,15 @@ export function computeTrends(
   }));
 
   return {
-    months,
+    months: resolvedMonths,
     startMonth,
-    endMonth,
+    endMonth: resolvedEndMonth,
     summary: {
       totalIncomeCents,
       totalSpentCents,
       netSavingsCents,
-      avgMonthlyIncomeCents: Math.round(totalIncomeCents / months),
-      avgMonthlySpentCents: Math.round(totalSpentCents / months),
+      avgMonthlyIncomeCents: Math.round(totalIncomeCents / resolvedMonths),
+      avgMonthlySpentCents: Math.round(totalSpentCents / resolvedMonths),
       savingsRatePct:
         totalIncomeCents > 0
           ? Math.round((netSavingsCents / totalIncomeCents) * 1000) / 10
