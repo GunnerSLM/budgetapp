@@ -6,6 +6,7 @@ import { ToastProvider } from './components/ToastProvider';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PageSkeleton } from './components/Skeletons';
 import { useSettings, useUpdateSettings } from './hooks/useApi';
+import { syncThemeColorMeta } from './lib/themeColor';
 
 const THEME_STORAGE_KEY = 'budgetapp-theme';
 
@@ -61,6 +62,7 @@ export function App() {
       const dark = compute();
       setIsDark(dark);
       document.documentElement.classList.toggle('dark', dark);
+      syncThemeColorMeta(dark);
     };
     apply();
     media.addEventListener('change', apply);
@@ -99,6 +101,7 @@ export function App() {
     const next = prevDark ? 'light' : 'dark';
     setIsDark(!prevDark);
     document.documentElement.classList.toggle('dark', !prevDark);
+    syncThemeColorMeta(!prevDark);
     try {
       window.localStorage.setItem(THEME_STORAGE_KEY, next);
     } catch {
@@ -110,6 +113,7 @@ export function App() {
         onError: () => {
           setIsDark(prevDark);
           document.documentElement.classList.toggle('dark', prevDark);
+          syncThemeColorMeta(prevDark);
           try {
             window.localStorage.setItem(THEME_STORAGE_KEY, prevTheme);
           } catch {
