@@ -34,6 +34,7 @@ The first authenticated user who accesses BudgetApp becomes the **Owner**; subse
 | `AUTH_HEADER_EMAIL` | `Remote-Email` | Optional header containing the user's email address. |
 | `AUTH_HEADER_NAME` | `Remote-Name` | Optional header containing the user's display name. |
 | `CORS_ORIGIN` | _(empty)_ | Optional comma-separated list of allowed cross-origin URLs (e.g. `https://budget.example.com` or Tauri desktop origins). Leave empty when serving the SPA from the same origin. |
+| `PUBLIC_URL` | _(empty)_ | Optional public reverse-proxy URL (`http://` or `https://`, e.g. `https://budget.example.com` or `https://<machine>.<tailnet>.ts.net`). When `TRUST_PROXY=true`, unauthenticated browser navigations via a local/container host redirect (`302`) here with path and query preserved, and `401` `/api/*` responses include `publicUrl`. |
 
 ---
 
@@ -104,7 +105,10 @@ Tailscale Serve automatically terminates HTTPS on your tailnet and injects `Tail
 AUTH_HEADER_USER=Tailscale-User-Login
 AUTH_HEADER_EMAIL=Tailscale-User-Login
 AUTH_HEADER_NAME=Tailscale-User-Name
+PUBLIC_URL=https://<machine>.<tailnet>.ts.net
 ```
+
+Setting `PUBLIC_URL` ensures that if a **Member** opens the container directly on a local host (such as `http://localhost:3001` or a `.orb.local` address) without Tailscale identity headers, browser navigations automatically redirect to your Tailscale Serve URL while keeping `/api/health` and static/PWA assets directly accessible.
 
 Start the container with `docker compose up -d`, then expose it to your tailnet:
 

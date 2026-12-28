@@ -28,6 +28,31 @@ export interface AuthConfig {
   devAuthUser?: string;
   devAuthEmail?: string;
   devAuthName?: string;
+  publicUrl?: string | null;
+}
+
+export function parsePublicUrl(raw: string | null | undefined): URL | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return null;
+  }
+
+  if (parsed.username || parsed.password) {
+    return null;
+  }
+
+  return parsed;
 }
 
 export function loadAuthConfig(env: NodeJS.ProcessEnv = process.env): AuthConfig {
@@ -40,6 +65,18 @@ export function loadAuthConfig(env: NodeJS.ProcessEnv = process.env): AuthConfig
     devAuthUser: env.DEV_AUTH_USER,
     devAuthEmail: env.DEV_AUTH_EMAIL,
     devAuthName: env.DEV_AUTH_NAME,
+    publicUrl: parsePublicUrl(env.PUBLIC_URL)?.origin ?? null,
+  };
+}
+
+export function resolveAuthConfig(configOverride?: Partial<AuthConfig>): AuthConfig {
+  const merged: AuthConfig = {
+    ...loadAuthConfig(),
+    ...configOverride,
+  };
+  return {
+    ...merged,
+    publicUrl: parsePublicUrl(merged.publicUrl)?.origin ?? null,
   };
 }
 
@@ -120,14 +157,16 @@ export function createAuthMiddleware(
       return next();
     }
 
-    const config: AuthConfig = {
-      ...loadAuthConfig(),
-      ...configOverride,
-    };
+    const config = resolveAuthConfig(configOverride);
 
     const extracted = extractIdentity(c, config);
     if (!extracted.ok) {
-      return c.json({ error: extracted.error }, 401);
+      return c.json(
+        config.publicUrl
+          ? { error: extracted.error, publicUrl: config.publicUrl }
+          : { error: extracted.error },
+        401,
+      );
     }
 
     const member = resolveOrProvisionMember(db, extracted.identity);
