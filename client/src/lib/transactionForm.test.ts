@@ -5,9 +5,11 @@ import {
   buildCreateTransactionPayload,
   buildUpdateTransactionPayload,
   changeTransferFromAccount,
+  computeAccountSplitCents,
   createEditTransactionFormState,
   createInitialTransactionFormState,
   filterCategoryGroupsForMode,
+  switchAccountSplitMode,
   switchTransactionFormMode,
   toggleAccountSplit,
   toggleCategorySplit,
@@ -814,5 +816,353 @@ describe('transactionForm: Account Splits (dollar amounts)', () => {
     };
     const editState = createEditTransactionFormState(editTx);
     expect(editState.isAccountSplit).toBe(false);
+  });
+});
+
+describe('transactionForm: Account Splits (percentage mode)', () => {
+  it('defaults accountSplitMode to amount and computes percentage-to-cents with last-line remainder absorption', () => {
+    const initial = createInitialTransactionFormState({
+      initialMode: 'income',
+      accounts: ACCOUNTS,
+      today: '2026-04-15',
+    });
+    expect(initial.accountSplitMode).toBe('amount');
+
+    // $20.01 split 50% / 50% -> $10.00 and $10.01
+    expect(
+      computeAccountSplitCents(
+        [
+          { accountId: 'acc-checking', amount: '50' },
+          { accountId: 'acc-savings', amount: '50' },
+        ],
+        2001,
+      ),
+    ).toEqual([1000, 1001]);
+
+    // $10.00 split 33.33% / 33.33% / 33.34% -> $3.33, $3.33, $3.34
+    expect(
+      computeAccountSplitCents(
+        [
+          { accountId: 'acc-checking', amount: '33.33' },
+          { accountId: 'acc-savings', amount: '33.33' },
+          { accountId: 'acc-cash', amount: '33.34' },
+        ],
+        1000,
+      ),
+    ).toEqual([333, 333, 334]);
+
+    // $10.00 split 66.67% / 33.33% -> $6.67 and $3.33 (rounds prior line to nearest cent)
+    expect(
+      computeAccountSplitCents(
+        [
+          { accountId: 'acc-checking', amount: '66.67%' },
+          { accountId: 'acc-savings', amount: '33.33%' },
+        ],
+        1000,
+      ),
+    ).toEqual([667, 333]);
+
+    // Partial / incomplete percentages show individual line previews without stealing remainder
+    expect(
+      computeAccountSplitCents(
+        [
+          { accountId: 'acc-checking', amount: '40' },
+          { accountId: 'acc-savings', amount: '' },
+        ],
+        10000,
+      ),
+    ).toEqual([4000, null]);
+
+    // Zero or invalid total produces nulls
+    expect(
+      computeAccountSplitCents(
+        [
+          { accountId: 'acc-checking', amount: '50' },
+          { accountId: 'acc-savings', amount: '50' },
+        ],
+        0,
+      ),
+    ).toEqual([null, null]);
+  });
+
+  it('builds signed income and expense account_split payloads from percentage mode with exact cents', () => {
+    const incomeBase = toggleAccountSplit(
+      createInitialTransactionFormState({
+        initialMode: 'income',
+        accounts: ACCOUNTS,
+        today: '2026-04-15',
+      }),
+      ACCOUNTS,
+    );
+    const incomeResult = buildCreateTransactionPayload({
+      ...incomeBase,
+      amount: '20.01',
+      payee: 'Freelance Client',
+      categoryId: 'cat-salary',
+      accountSplitMode: 'percent',
+      accountSplits: [
+        { accountId: 'acc-checking', amount: '50' },
+        { accountId: 'acc-savings', amount: '50' },
+      ],
+    });
+    expect(incomeResult).toEqual({
+      ok: true,
+      payload: {
+        kind: 'account_split',
+        date: '2026-04-15',
+        payee: 'Freelance Client',
+        notes: null,
+        amountCents: 2001,
+        categoryId: 'cat-salary',
+        allocations: [
+          { accountId: 'acc-checking', amountCents: 1000 },
+          { accountId: 'acc-savings', amountCents: 1001 },
+        ],
+      },
+    });
+
+    const threeAccounts = [
+      ...ACCOUNTS,
+      { id: 'acc-cash', name: 'Cash' },
+    ];
+    const expenseBase = toggleAccountSplit(
+      createInitialTransactionFormState({
+        initialMode: 'expense',
+        accounts: threeAccounts,
+        today: '2026-04-16',
+      }),
+      threeAccounts,
+    );
+    const expenseResult = buildCreateTransactionPayload({
+      ...expenseBase,
+      amount: '10.00',
+      payee: 'Corner Market',
+      accountSplitMode: 'percent',
+      accountSplits: [
+        { accountId: 'acc-checking', amount: '33.33' },
+        { accountId: 'acc-savings', amount: '33.33' },
+        { accountId: 'acc-cash', amount: '33.34' },
+      ],
+    });
+    expect(expenseResult).toEqual({
+      ok: true,
+      payload: {
+        kind: 'account_split',
+        date: '2026-04-16',
+        payee: 'Corner Market',
+        notes: null,
+        amountCents: -1000,
+        categoryId: null,
+        allocations: [
+          { accountId: 'acc-checking', amountCents: -333 },
+          { accountId: 'acc-savings', amountCents: -333 },
+          { accountId: 'acc-cash', amountCents: -334 },
+        ],
+      },
+    });
+  });
+
+  it('validates percentage sums, floating-point tolerance, non-positive percentages, and zero-cent computed lines', () => {
+    // Rejects sum != 100%
+    expect(
+      validateAndBuildAccountSplits(
+        [
+          { accountId: 'acc-checking', amount: '50' },
+          { accountId: 'acc-savings', amount: '49.99' },
+        ],
+        10000,
+        -1,
+        'percent',
+      ),
+    ).toEqual({
+      ok: false,
+      error: 'Account Split percentages must add up to 100%.',
+    });
+
+    // Accepts floating-point sum equal to 100% within tolerance
+    expect(
+      validateAndBuildAccountSplits(
+        [
+          { accountId: 'acc-checking', amount: '0.1' },
+          { accountId: 'acc-savings', amount: '0.2' },
+          { accountId: 'acc-cash', amount: '99.7' },
+        ],
+        100000,
+        1,
+        'percent',
+      ),
+    ).toEqual({
+      ok: true,
+      allocations: [
+        { accountId: 'acc-checking', amountCents: 100 },
+        { accountId: 'acc-savings', amountCents: 200 },
+        { accountId: 'acc-cash', amountCents: 99700 },
+      ],
+    });
+
+    // Rejects non-positive percentage
+    expect(
+      validateAndBuildAccountSplits(
+        [
+          { accountId: 'acc-checking', amount: '100' },
+          { accountId: 'acc-savings', amount: '0' },
+        ],
+        10000,
+        -1,
+        'percent',
+      ),
+    ).toEqual({
+      ok: false,
+      error: 'Account Split line 2 must be a positive percentage greater than zero.',
+    });
+
+    // Rejects computed line <= 0 cents (e.g., $0.01 split 50% / 50%)
+    expect(
+      validateAndBuildAccountSplits(
+        [
+          { accountId: 'acc-checking', amount: '50' },
+          { accountId: 'acc-savings', amount: '50' },
+        ],
+        1,
+        -1,
+        'percent',
+      ),
+    ).toEqual({
+      ok: false,
+      error: 'Account Split line 1 computes to zero cents; adjust percentages or total amount.',
+    });
+
+    // Rejects last line computed <= 0 cents (e.g., $0.02 split 99% / 1% -> 2 cents and 0 cents)
+    expect(
+      validateAndBuildAccountSplits(
+        [
+          { accountId: 'acc-checking', amount: '99' },
+          { accountId: 'acc-savings', amount: '1' },
+        ],
+        2,
+        1,
+        'percent',
+      ),
+    ).toEqual({
+      ok: false,
+      error: 'Account Split line 2 computes to zero cents; adjust percentages or total amount.',
+    });
+  });
+
+  it('converts numeric row values in place when toggling $ <-> % with a valid positive total', () => {
+    const base = toggleAccountSplit(
+      createInitialTransactionFormState({
+        initialMode: 'income',
+        accounts: ACCOUNTS,
+        today: '2026-04-15',
+      }),
+      ACCOUNTS,
+    );
+
+    // $ -> % with exact 70/30 split
+    const dollarState = {
+      ...base,
+      amount: '100.00',
+      accountSplits: [
+        { accountId: 'acc-checking', amount: '70.00' },
+        { accountId: 'acc-savings', amount: '30.00' },
+      ],
+    };
+    const asPercent = switchAccountSplitMode(dollarState, 'percent');
+    expect(asPercent.accountSplitMode).toBe('percent');
+    expect(asPercent.accountSplits).toEqual([
+      { accountId: 'acc-checking', amount: '70' },
+      { accountId: 'acc-savings', amount: '30' },
+    ]);
+
+    // No-op when switching to same mode
+    expect(switchAccountSplitMode(asPercent, 'percent')).toBe(asPercent);
+
+    // $ -> % with 3-way uneven split preserves 100% total on last line
+    const threeWayDollar = {
+      ...base,
+      amount: '3.00',
+      accountSplits: [
+        { accountId: 'acc-checking', amount: '1.00' },
+        { accountId: 'acc-savings', amount: '1.00' },
+        { accountId: 'acc-cash', amount: '1.00' },
+      ],
+    };
+    const threeWayPercent = switchAccountSplitMode(threeWayDollar, 'percent');
+    expect(threeWayPercent.accountSplits).toEqual([
+      { accountId: 'acc-checking', amount: '33.33' },
+      { accountId: 'acc-savings', amount: '33.33' },
+      { accountId: 'acc-cash', amount: '33.34' },
+    ]);
+
+    // % -> $ with $20.01 at 50% / 50% assigns remainder cent to last line
+    const percentUneven = {
+      ...base,
+      amount: '20.01',
+      accountSplitMode: 'percent' as const,
+      accountSplits: [
+        { accountId: 'acc-checking', amount: '50' },
+        { accountId: 'acc-savings', amount: '50' },
+      ],
+    };
+    const backToDollar = switchAccountSplitMode(percentUneven, 'amount');
+    expect(backToDollar.accountSplitMode).toBe('amount');
+    expect(backToDollar.accountSplits).toEqual([
+      { accountId: 'acc-checking', amount: '10.00' },
+      { accountId: 'acc-savings', amount: '10.01' },
+    ]);
+
+    // Partial rows convert numeric entries and leave blank rows blank
+    const partialDollar = {
+      ...base,
+      amount: '100.00',
+      accountSplits: [
+        { accountId: 'acc-checking', amount: '70.00' },
+        { accountId: 'acc-savings', amount: '' },
+      ],
+    };
+    const partialPercent = switchAccountSplitMode(partialDollar, 'percent');
+    expect(partialPercent.accountSplits).toEqual([
+      { accountId: 'acc-checking', amount: '70' },
+      { accountId: 'acc-savings', amount: '' },
+    ]);
+    const partialBackToDollar = switchAccountSplitMode(partialPercent, 'amount');
+    expect(partialBackToDollar.accountSplits).toEqual([
+      { accountId: 'acc-checking', amount: '70.00' },
+      { accountId: 'acc-savings', amount: '' },
+    ]);
+  });
+
+  it('leaves row values intact when toggling $ <-> % with an empty or invalid total, and preserves percent mode across expense/income switches', () => {
+    const base = toggleAccountSplit(
+      createInitialTransactionFormState({
+        initialMode: 'expense',
+        accounts: ACCOUNTS,
+        today: '2026-04-15',
+      }),
+      ACCOUNTS,
+    );
+
+    const emptyTotal = {
+      ...base,
+      amount: '',
+      accountSplits: [
+        { accountId: 'acc-checking', amount: '60' },
+        { accountId: 'acc-savings', amount: '' },
+      ],
+    };
+    const toPercent = switchAccountSplitMode(emptyTotal, 'percent');
+    expect(toPercent.accountSplitMode).toBe('percent');
+    expect(toPercent.accountSplits).toEqual(emptyTotal.accountSplits);
+
+    const invalidTotal = { ...toPercent, amount: 'abc' };
+    const backToAmount = switchAccountSplitMode(invalidTotal, 'amount');
+    expect(backToAmount.accountSplitMode).toBe('amount');
+    expect(backToAmount.accountSplits).toEqual(emptyTotal.accountSplits);
+
+    // Switching expense -> income preserves accountSplitMode
+    const switchedToIncome = switchTransactionFormMode(toPercent, 'income', ACCOUNTS);
+    expect(switchedToIncome.accountSplitMode).toBe('percent');
+    expect(switchedToIncome.isAccountSplit).toBe(true);
   });
 });

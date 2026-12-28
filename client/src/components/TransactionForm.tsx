@@ -8,6 +8,7 @@ import {
 import {
   changeTransferFromAccount,
   filterCategoryGroupsForMode,
+  switchAccountSplitMode,
   switchTransactionFormMode,
   toggleAccountSplit,
   toggleCategorySplit,
@@ -230,6 +231,10 @@ export function TransactionForm({
               <AccountSplitEditor
                 rows={state.accountSplits}
                 onChange={(nextRows) => setField('accountSplits', nextRows)}
+                mode={state.accountSplitMode}
+                onModeChange={(nextMode) =>
+                  onChange((prev) => switchAccountSplitMode(prev, nextMode))
+                }
                 accounts={accounts}
                 totalAbsCents={totalAbsCents}
                 currency={currency}
