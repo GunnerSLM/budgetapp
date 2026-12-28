@@ -1,17 +1,19 @@
-import { Hono } from 'hono';
-import {
-  currentYearMonth,
-  yearMonthSchema,
-  type OverviewResponse,
-} from '@budgetapp/shared';
+import { Hono, type Context } from 'hono';
+import { currentYearMonth, yearMonthSchema } from '@budgetapp/shared';
 import type { AppEnv } from '../middleware/auth.js';
-import { computeMonthlyBudget } from '../services/budgetService.js';
 import {
-  countUncategorizedTransactionsForMonth,
-  listTransactions,
-} from '../services/ledgerService.js';
-import { computeTrends } from '../services/trendsService.js';
-import { listUpcoming } from '../services/recurringService.js';
+  ReportingError,
+  reportingErrorStatus,
+  computeOverview,
+  computeTrends,
+} from '../services/reportingService.js';
+
+function handleReportingError(c: Context<AppEnv>, err: unknown) {
+  if (err instanceof ReportingError) {
+    return c.json({ error: err.message }, reportingErrorStatus(err));
+  }
+  throw err;
+}
 
 export function createReportsRoutes() {
   const app = new Hono<AppEnv>();
@@ -23,53 +25,11 @@ export function createReportsRoutes() {
       return c.json({ error: 'Invalid month format. Expected YYYY-MM.' }, 400);
     }
 
-    const budget = computeMonthlyBudget(ws, month);
-
-    const uncategorizedCount = countUncategorizedTransactionsForMonth(ws, month);
-    const { transactions: recentTransactions } = listTransactions(ws, { month, limit: 8 });
-
-    // Build budget snapshot: expense categories with activity or limits, prioritized by attention needed
-    const expenseCategories = budget.groups
-      .filter((g) => g.kind === 'expense')
-      .flatMap((g) => g.categories)
-      .filter((cat) => cat.spentCents > 0 || cat.effectiveLimitCents > 0);
-
-    const budgetSnapshot = [...expenseCategories]
-      .sort((a, b) => {
-        const aRatio =
-          a.effectiveLimitCents > 0
-            ? a.spentCents / a.effectiveLimitCents
-            : a.spentCents > 0
-              ? 2
-              : 0;
-        const bRatio =
-          b.effectiveLimitCents > 0
-            ? b.spentCents / b.effectiveLimitCents
-            : b.spentCents > 0
-              ? 2
-              : 0;
-        if (bRatio !== aRatio) return bRatio - aRatio;
-        return b.spentCents - a.spentCents;
-      })
-      .slice(0, 6);
-
-    const response: OverviewResponse = {
-      month,
-      summary: {
-        incomeCents: budget.summary.totalIncomeCents,
-        spentCents: budget.summary.totalSpentCents,
-        budgetedCents: budget.summary.totalBudgetedCents,
-        effectiveBudgetCents: budget.summary.totalEffectiveBudgetCents,
-        remainingBudgetCents: budget.summary.totalRemainingCents,
-        netCashflowCents: budget.summary.totalIncomeCents - budget.summary.totalSpentCents,
-        uncategorizedCount,
-      },
-      budgetSnapshot,
-      recentTransactions,
-      upcomingRecurring: listUpcoming(ws, month),
-    };
-
-    return c.json(response);
+    try {
+      return c.json(computeOverview(ws, month));
+    } catch (err) {
+      return handleReportingError(c, err);
+    }
   });
 
   app.get('/trends', (c) => {
@@ -85,7 +45,11 @@ export function createReportsRoutes() {
       return c.json({ error: 'Invalid endMonth format. Expected YYYY-MM.' }, 400);
     }
 
-    return c.json(computeTrends(ws, months, endMonth));
+    try {
+      return c.json(computeTrends(ws, months, endMonth));
+    } catch (err) {
+      return handleReportingError(c, err);
+    }
   });
 
   return app;
