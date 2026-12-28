@@ -19,6 +19,7 @@ services:
       AUTH_HEADER_EMAIL: "${AUTH_HEADER_EMAIL:-Remote-Email}"
       AUTH_HEADER_NAME: "${AUTH_HEADER_NAME:-Remote-Name}"
       CORS_ORIGIN: "${CORS_ORIGIN:-}"
+      PUBLIC_URL: "${PUBLIC_URL:-}"
     volumes:
       - budgetapp_data:/data
 

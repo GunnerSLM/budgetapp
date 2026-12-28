@@ -16,7 +16,13 @@ import { createRecurringRoutes } from './routes/recurring.js';
 import { createImportsRoutes } from './routes/imports.js';
 import { createMembersRoutes } from './routes/members.js';
 import { createAdminRoutes } from './routes/admin.js';
-import { createAuthMiddleware, type AppEnv, type AuthConfig } from './middleware/auth.js';
+import {
+  createAuthMiddleware,
+  getUnauthenticatedRedirectUrl,
+  resolveAuthConfig,
+  type AppEnv,
+  type AuthConfig,
+} from './middleware/auth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_CLIENT_DIST_DIR = path.resolve(__dirname, '../../client/dist');
@@ -97,16 +103,25 @@ export function createApp(db: AppDatabase, options: CreateAppOptions = {}) {
       const staticMiddleware = serveStatic({ root: staticRoot });
 
       app.on(['GET', 'HEAD'], '*', async (c, next) => {
-        if (isApiPath(c.req.path)) {
+        if (isApiPath(c.req.path) || c.req.path === '/' || c.req.path === '/index.html') {
           return next();
         }
         return staticMiddleware(c, next);
       });
 
-      app.get('*', async (c, next) => {
+      app.on(['GET', 'HEAD'], '*', async (c, next) => {
         if (isApiPath(c.req.path)) {
           return next();
         }
+
+        const redirectUrl = getUnauthenticatedRedirectUrl(
+          c,
+          resolveAuthConfig(options.authConfig),
+        );
+        if (redirectUrl) {
+          return c.redirect(redirectUrl, 302);
+        }
+
         return c.html(fs.readFileSync(indexHtmlPath, 'utf-8'));
       });
     }
