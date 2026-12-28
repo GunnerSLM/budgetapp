@@ -34,8 +34,29 @@ import {
   UpdateTransactionInput,
 } from '@budgetapp/shared';
 
-async function extractErrorMessage(res: Response): Promise<string> {
+export class ApiError extends Error {
+  readonly status: number;
+  readonly publicUrl: string | null;
+
+  constructor(message: string, status: number, publicUrl?: string | null) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.publicUrl = publicUrl ?? null;
+  }
+}
+
+export function isApiError(error: unknown): error is ApiError {
+  return error instanceof ApiError;
+}
+
+export function isUnauthorizedError(error: unknown): error is ApiError {
+  return isApiError(error) && error.status === 401;
+}
+
+async function parseApiError(res: Response): Promise<ApiError> {
   let message = `Request failed (${res.status})`;
+  let publicUrl: string | null = null;
   try {
     const data = await res.json();
     if (typeof data?.error === 'string') {
@@ -46,10 +67,13 @@ async function extractErrorMessage(res: Response): Promise<string> {
       const first = Object.values(data.error.fieldErrors).flat()[0];
       if (typeof first === 'string') message = first;
     }
+    if (typeof data?.publicUrl === 'string' && data.publicUrl.trim()) {
+      publicUrl = data.publicUrl.trim();
+    }
   } catch {
     // ignore json parse errors
   }
-  return message;
+  return new ApiError(message, res.status, publicUrl);
 }
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
@@ -62,7 +86,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   });
 
   if (!res.ok) {
-    throw new Error(await extractErrorMessage(res));
+    throw await parseApiError(res);
   }
 
   return res.json() as Promise<T>;
@@ -92,7 +116,7 @@ export const api = {
   downloadAdminBackup: async (): Promise<{ blob: Blob; filename: string }> => {
     const res = await fetch('/api/admin/backup');
     if (!res.ok) {
-      throw new Error(await extractErrorMessage(res));
+      throw await parseApiError(res);
     }
     const disposition = res.headers.get('Content-Disposition') ?? '';
     const match = disposition.match(/filename="?([^";]+)"?/i);

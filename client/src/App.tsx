@@ -4,6 +4,7 @@ import { Sidebar } from './components/Sidebar';
 import { QuickAddModal } from './components/QuickAddModal';
 import { ToastProvider } from './components/ToastProvider';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { AuthGate } from './components/AuthRequiredGate';
 import { PageSkeleton } from './components/Skeletons';
 import { useSettings, useUpdateSettings } from './hooks/useApi';
 import { syncThemeColorMeta } from './lib/themeColor';
@@ -29,7 +30,7 @@ const SettingsPage = lazy(() =>
   import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
 );
 
-export function App() {
+function AppShell() {
   const { data: settings } = useSettings();
   const updateSettings = useUpdateSettings();
 
@@ -130,51 +131,59 @@ export function App() {
   };
 
   return (
+    <div className="flex min-h-screen flex-col md:flex-row bg-canvas text-ink">
+      <Sidebar
+        onOpenQuickAdd={() => openQuickAdd('expense')}
+        isDark={isDark}
+        onToggleTheme={handleToggleTheme}
+      />
+
+      <main className="flex-1 min-w-0 overflow-y-auto">
+        <div className="mx-auto max-w-5xl px-4 pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:px-6 sm:pt-8 md:pb-8">
+          <ErrorBoundary>
+            <Suspense fallback={<PageSkeleton />}>
+              <Routes>
+                <Route
+                  path="/"
+                  element={<OverviewPage onOpenQuickAdd={() => openQuickAdd('expense')} />}
+                />
+                <Route path="/budget" element={<BudgetPage />} />
+                <Route
+                  path="/transactions"
+                  element={<TransactionsPage onOpenQuickAdd={() => openQuickAdd('expense')} />}
+                />
+                <Route
+                  path="/accounts"
+                  element={<AccountsPage onOpenTransfer={() => openQuickAdd('transfer')} />}
+                />
+                <Route
+                  path="/trends"
+                  element={<TrendsPage onOpenQuickAdd={() => openQuickAdd('expense')} />}
+                />
+                <Route path="/settings" element={<SettingsPage />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </Suspense>
+          </ErrorBoundary>
+        </div>
+      </main>
+
+      <QuickAddModal
+        open={quickAddOpen}
+        onClose={() => setQuickAddOpen(false)}
+        initialMode={quickAddMode}
+      />
+    </div>
+  );
+}
+
+export function App() {
+  return (
     <ToastProvider>
       <BrowserRouter>
-        <div className="flex min-h-screen flex-col md:flex-row bg-canvas text-ink">
-          <Sidebar
-            onOpenQuickAdd={() => openQuickAdd('expense')}
-            isDark={isDark}
-            onToggleTheme={handleToggleTheme}
-          />
-
-          <main className="flex-1 min-w-0 overflow-y-auto">
-            <div className="mx-auto max-w-5xl px-4 pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:px-6 sm:pt-8 md:pb-8">
-              <ErrorBoundary>
-                <Suspense fallback={<PageSkeleton />}>
-                  <Routes>
-                    <Route
-                      path="/"
-                      element={<OverviewPage onOpenQuickAdd={() => openQuickAdd('expense')} />}
-                    />
-                    <Route path="/budget" element={<BudgetPage />} />
-                    <Route
-                      path="/transactions"
-                      element={<TransactionsPage onOpenQuickAdd={() => openQuickAdd('expense')} />}
-                    />
-                    <Route
-                      path="/accounts"
-                      element={<AccountsPage onOpenTransfer={() => openQuickAdd('transfer')} />}
-                    />
-                    <Route
-                      path="/trends"
-                      element={<TrendsPage onOpenQuickAdd={() => openQuickAdd('expense')} />}
-                    />
-                    <Route path="/settings" element={<SettingsPage />} />
-                    <Route path="*" element={<Navigate to="/" replace />} />
-                  </Routes>
-                </Suspense>
-              </ErrorBoundary>
-            </div>
-          </main>
-
-          <QuickAddModal
-            open={quickAddOpen}
-            onClose={() => setQuickAddOpen(false)}
-            initialMode={quickAddMode}
-          />
-        </div>
+        <AuthGate>
+          <AppShell />
+        </AuthGate>
       </BrowserRouter>
     </ToastProvider>
   );
