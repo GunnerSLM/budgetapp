@@ -1,17 +1,23 @@
 import crypto from 'node:crypto';
-import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, lte, or, sql, type SQL } from 'drizzle-orm';
 import {
   findAccountSplitAllocationIssues,
   type AccountSplitAllocationInput,
+  type AccountWithBalance,
+  type CreateAccountInput,
   type CreateTransactionInput,
   type TransactionDetail,
   type TransactionSplit,
   type TransactionSplitInput,
+  type UpdateAccountInput,
   type UpdateTransactionInput,
 } from '@budgetapp/shared';
 import { accounts, categories, transactions } from '../db/schema.js';
 import { hasPatchValues } from '../lib/http.js';
-import type { MemberWorkspace } from './memberWorkspace.js';
+import {
+  uncategorizedTransactionCondition,
+  type MemberWorkspace,
+} from './memberWorkspace.js';
 
 export type LedgerErrorCode = 'VALIDATION' | 'NOT_FOUND' | 'CONFLICT';
 
@@ -34,23 +40,6 @@ export function ledgerErrorStatus(error: LedgerError): 400 | 404 | 409 {
     case 'CONFLICT':
       return 409;
   }
-}
-
-/**
- * Canonical predicate for uncategorized non-transfer, non-split transactions.
- */
-export function uncategorizedTransactionCondition(): SQL {
-  return and(
-    eq(transactions.isTransfer, false),
-    isNull(transactions.categoryId),
-    sql`NOT EXISTS (SELECT 1 FROM transaction_splits WHERE transaction_splits.transaction_id = ${transactions.id})`,
-  )!;
-}
-
-export interface UncategorizedMonthTotals {
-  month: string;
-  expenseCents: number;
-  incomeCents: number;
 }
 
 export interface ListTransactionsFilter {
@@ -273,14 +262,7 @@ export function countUncategorizedTransactionsForMonth(
   workspace: MemberWorkspace,
   month: string,
 ): number {
-  return workspace.count(
-    transactions,
-    and(
-      uncategorizedTransactionCondition(),
-      gte(transactions.date, `${month}-01`),
-      lte(transactions.date, `${month}-31`),
-    ),
-  );
+  return workspace.countUncategorizedTransactionsForMonth(month);
 }
 
 export function getTransaction(workspace: MemberWorkspace, id: string): TransactionDetail {
@@ -617,6 +599,43 @@ export function deleteTransaction(
   });
 
   return { deleted: true, id, deletedPeerId: existing.transferPeerId ?? null };
+}
+
+export function createAccount(
+  workspace: MemberWorkspace,
+  input: CreateAccountInput,
+): AccountWithBalance {
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+
+  workspace.insert(accounts, {
+    id,
+    name: input.name,
+    type: input.type,
+    openingBalanceCents: input.openingBalanceCents,
+    openingBalanceDate: input.openingBalanceDate,
+    isArchived: false,
+    createdAt: now,
+  });
+
+  return workspace.getAccountWithBalance(id)!;
+}
+
+export function updateAccount(
+  workspace: MemberWorkspace,
+  id: string,
+  input: UpdateAccountInput,
+): AccountWithBalance {
+  const existing = workspace.findById(accounts, id);
+  if (!existing) {
+    throw new LedgerError('NOT_FOUND', 'Account not found');
+  }
+
+  if (hasPatchValues(input)) {
+    workspace.updateById(accounts, id, input);
+  }
+
+  return workspace.getAccountWithBalance(id)!;
 }
 
 export function deleteAccount(

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { and, eq, gte, inArray, isNotNull, lte, sql, type SQL } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, isNull, lte, sql, type SQL } from 'drizzle-orm';
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
 import type { AccountWithBalance } from '@budgetapp/shared';
 import type { AppDatabase } from '../db/index.js';
@@ -15,10 +15,23 @@ import {
   transactions,
   transactionSplits,
 } from '../db/schema.js';
-import {
-  uncategorizedTransactionCondition,
-  type UncategorizedMonthTotals,
-} from './ledgerService.js';
+
+/**
+ * Canonical predicate for uncategorized non-transfer, non-split transactions.
+ */
+export function uncategorizedTransactionCondition(): SQL {
+  return and(
+    eq(transactions.isTransfer, false),
+    isNull(transactions.categoryId),
+    sql`NOT EXISTS (SELECT 1 FROM transaction_splits WHERE transaction_splits.transaction_id = ${transactions.id})`,
+  )!;
+}
+
+export interface UncategorizedMonthTotals {
+  month: string;
+  expenseCents: number;
+  incomeCents: number;
+}
 
 export type MemberScopedTable =
   | typeof settings
@@ -102,9 +115,11 @@ export interface MemberWorkspace {
   replaceSplitsForTransaction(txId: string, splits: SplitInsertInput[]): void;
   hasSplitReferencingCategories(categoryIds: string[]): boolean;
 
-  // Monthly financial aggregates
+  // Monthly financial aggregates & uncategorized queries
   loadCategoryMonthNetAmounts(startMonth: string, endMonth: string): Map<string, number>;
   loadUncategorizedTotalsByMonth(startMonth: string, endMonth: string): UncategorizedMonthTotals[];
+  countUncategorizedTransactionsForMonth(month: string): number;
+  listUncategorizedTransactions(): (typeof transactions.$inferSelect)[];
 }
 
 const FK_FIELD_TABLES: Record<string, MemberEntityTable> = {
@@ -485,6 +500,23 @@ export function createMemberWorkspace(db: DbHandle, memberId: string): MemberWor
         expenseCents: Number(r.expenseCents ?? 0),
         incomeCents: Number(r.incomeCents ?? 0),
       }));
+    },
+
+    countUncategorizedTransactionsForMonth(month: string): number {
+      return workspace.count(
+        transactions,
+        and(
+          uncategorizedTransactionCondition(),
+          gte(transactions.date, `${month}-01`),
+          lte(transactions.date, `${month}-31`),
+        ),
+      );
+    },
+
+    listUncategorizedTransactions() {
+      return workspace.findAll(transactions, {
+        where: uncategorizedTransactionCondition(),
+      });
     },
   };
 

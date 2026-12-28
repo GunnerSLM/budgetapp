@@ -1,24 +1,145 @@
 import crypto from 'node:crypto';
-import { and, eq, gte, inArray, lte, or } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, lte, or } from 'drizzle-orm';
 import {
   isValidIsoDate,
   parseCurrencyToCents,
+  type CreateImportProfileInput,
   type CsvColumnMapping,
   type ImportCommitRequest,
   type ImportPreviewRequest,
   type ImportPreviewResponse,
   type ImportPreviewRow,
+  type ImportProfileDetail,
+  type UpdateImportProfileInput,
 } from '@budgetapp/shared';
-import { transactions } from '../db/schema.js';
+import { accounts, categories, importProfiles, recurringItems, transactions } from '../db/schema.js';
+import { hasPatchValues } from '../lib/http.js';
 import type { MemberWorkspace } from './memberWorkspace.js';
 import { matchRuleCandidates } from './ruleEngine.js';
 import { matchImportCandidates, reconcileImport } from './recurringService.js';
 
-export function normalizePayee(raw: string): string {
+export type ImportErrorCode = 'VALIDATION' | 'NOT_FOUND';
+
+export class ImportError extends Error {
+  constructor(
+    public readonly code: ImportErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'ImportError';
+  }
+}
+
+export function importErrorStatus(error: ImportError): 400 | 404 {
+  switch (error.code) {
+    case 'VALIDATION':
+      return 400;
+    case 'NOT_FOUND':
+      return 404;
+  }
+}
+
+export interface DeleteImportProfileResult {
+  deleted: true;
+  id: string;
+}
+
+type ImportProfileRecord = typeof importProfiles.$inferSelect;
+
+function toImportProfileDetail(row: ImportProfileRecord): ImportProfileDetail {
+  return {
+    id: row.id,
+    name: row.name,
+    accountId: row.accountId,
+    dateColumn: row.dateColumn,
+    dateFormat: row.dateFormat,
+    payeeColumn: row.payeeColumn,
+    amountColumn: row.amountColumn,
+    inflowColumn: row.inflowColumn,
+    outflowColumn: row.outflowColumn,
+    invertSign: row.invertSign,
+    skipRows: row.skipRows,
+  };
+}
+
+function assertAccountExists(workspace: MemberWorkspace, accountId: string): void {
+  if (!workspace.findById(accounts, accountId)) {
+    throw new ImportError('NOT_FOUND', 'Account not found');
+  }
+}
+
+export function listImportProfiles(workspace: MemberWorkspace): ImportProfileDetail[] {
+  const rows = workspace.findAll(importProfiles, {
+    orderBy: [asc(importProfiles.name)],
+  });
+  return rows.map(toImportProfileDetail);
+}
+
+export function createImportProfile(
+  workspace: MemberWorkspace,
+  input: CreateImportProfileInput,
+): ImportProfileDetail {
+  if (input.accountId) {
+    assertAccountExists(workspace, input.accountId);
+  }
+
+  const inserted = workspace.insert(importProfiles, {
+    id: crypto.randomUUID(),
+    name: input.name,
+    accountId: input.accountId ?? null,
+    dateColumn: input.dateColumn,
+    dateFormat: input.dateFormat,
+    payeeColumn: input.payeeColumn,
+    amountColumn: input.amountColumn ?? null,
+    inflowColumn: input.inflowColumn ?? null,
+    outflowColumn: input.outflowColumn ?? null,
+    invertSign: input.invertSign,
+    skipRows: input.skipRows,
+  });
+
+  return toImportProfileDetail(inserted);
+}
+
+export function updateImportProfile(
+  workspace: MemberWorkspace,
+  id: string,
+  input: UpdateImportProfileInput,
+): ImportProfileDetail {
+  const existing = workspace.findById(importProfiles, id);
+  if (!existing) {
+    throw new ImportError('NOT_FOUND', 'Import profile not found');
+  }
+
+  if (!hasPatchValues(input)) {
+    return toImportProfileDetail(existing);
+  }
+
+  if (input.accountId) {
+    assertAccountExists(workspace, input.accountId);
+  }
+
+  const updated = workspace.updateById(importProfiles, id, input)!;
+  return toImportProfileDetail(updated);
+}
+
+export function deleteImportProfile(
+  workspace: MemberWorkspace,
+  id: string,
+): DeleteImportProfileResult {
+  const existing = workspace.findById(importProfiles, id);
+  if (!existing) {
+    throw new ImportError('NOT_FOUND', 'Import profile not found');
+  }
+
+  workspace.deleteById(importProfiles, id);
+  return { deleted: true, id };
+}
+
+function normalizePayee(raw: string): string {
   return raw.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
-export function computeImportHash(
+function computeImportHash(
   accountId: string,
   date: string,
   amountCents: number,
@@ -33,7 +154,7 @@ export function computeImportHash(
 /**
  * RFC-4180 compliant CSV parser supporting quoted fields and escaped quotes.
  */
-export function parseCsvMatrix(content: string): string[][] {
+function parseCsvMatrix(content: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = '';
@@ -85,7 +206,7 @@ export function parseCsvMatrix(content: string): string[][] {
   return rows.filter((r) => r.some((cell) => cell.length > 0));
 }
 
-export function parseFlexibleDate(raw: string, format = 'auto'): string | null {
+function parseFlexibleDate(raw: string, format = 'auto'): string | null {
   const s = raw.trim();
   if (!s) return null;
 
@@ -132,7 +253,7 @@ export function parseFlexibleDate(raw: string, format = 'auto'): string | null {
   return null;
 }
 
-export function suggestCsvMapping(headers: string[]): CsvColumnMapping | null {
+function suggestCsvMapping(headers: string[]): CsvColumnMapping | null {
   if (headers.length === 0) return null;
   const find = (patterns: RegExp[]) =>
     headers.find((h) => patterns.some((p) => p.test(h.trim().toLowerCase()))) ?? null;
@@ -170,7 +291,7 @@ interface RawParsedTx {
 /**
  * Parses OFX/QFX 1.x (SGML) and 2.x (XML) <STMTTRN> blocks.
  */
-export function parseOfxTransactions(content: string): {
+function parseOfxTransactions(content: string): {
   items: RawParsedTx[];
   errors: string[];
 } {
@@ -222,6 +343,8 @@ export function previewImport(
   workspace: MemberWorkspace,
   input: ImportPreviewRequest,
 ): ImportPreviewResponse {
+  assertAccountExists(workspace, input.accountId);
+
   const lowerName = input.fileName.toLowerCase();
   const isOfx =
     lowerName.endsWith('.ofx') ||
@@ -476,6 +599,22 @@ export function commitImport(
   workspace: MemberWorkspace,
   input: ImportCommitRequest,
 ): { importedCount: number } {
+  assertAccountExists(workspace, input.accountId);
+
+  const catIds = input.rows
+    .map((r) => r.categoryId)
+    .filter((v): v is string => Boolean(v));
+  if (!workspace.allExist(categories, catIds)) {
+    throw new ImportError('VALIDATION', 'One or more referenced categories were not found');
+  }
+
+  const recIds = input.rows
+    .map((r) => r.recurringItemId)
+    .filter((v): v is string => Boolean(v));
+  if (!workspace.allExist(recurringItems, recIds)) {
+    throw new ImportError('VALIDATION', 'One or more referenced recurring items were not found');
+  }
+
   const now = new Date().toISOString();
 
   // Process rows in chronological order so recurring nextDueDate advances deterministically
