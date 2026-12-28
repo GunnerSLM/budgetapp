@@ -442,4 +442,108 @@ describe('BudgetApp Phase 1 API', () => {
     expect(cashSiblingAfterDelete.status).toBe(200);
     expect(cashSiblingAfterDelete.json.amountCents).toBe(-4000);
   });
+
+  it('creates 3-Account and uncategorized Account Splits via POST /api/transactions', async () => {
+    const { json: checking } = await req('/api/accounts', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Checking',
+        type: 'checking',
+        openingBalanceCents: 100000,
+        openingBalanceDate: '2026-12-01',
+      }),
+    });
+    const { json: savings } = await req('/api/accounts', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Savings',
+        type: 'savings',
+        openingBalanceCents: 50000,
+        openingBalanceDate: '2026-12-01',
+      }),
+    });
+    const { json: cash } = await req('/api/accounts', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Cash',
+        type: 'cash',
+        openingBalanceCents: 20000,
+        openingBalanceDate: '2026-12-01',
+      }),
+    });
+
+    const { json: groups } = await req('/api/categories');
+    const incomeCat = groups.find(
+      (g: { kind: string; categories: { id: string }[] }) => g.kind === 'income',
+    ).categories[0];
+
+    // 3-Account categorized Income Account Split
+    const threeWayIncome = await req('/api/transactions', {
+      method: 'POST',
+      body: JSON.stringify({
+        kind: 'account_split',
+        date: '2026-12-07',
+        payee: 'Year-End Bonus',
+        notes: '3-way split',
+        amountCents: 100000,
+        categoryId: incomeCat.id,
+        allocations: [
+          { accountId: checking.id, amountCents: 50000 },
+          { accountId: savings.id, amountCents: 35000 },
+          { accountId: cash.id, amountCents: 15000 },
+        ],
+      }),
+    });
+    expect(threeWayIncome.status).toBe(201);
+    expect(threeWayIncome.json.transactions).toHaveLength(3);
+    expect(
+      threeWayIncome.json.transactions.map((t: { accountId: string; amountCents: number; categoryId: string | null }) => ({
+        accountId: t.accountId,
+        amountCents: t.amountCents,
+        categoryId: t.categoryId,
+      })),
+    ).toEqual([
+      { accountId: checking.id, amountCents: 50000, categoryId: incomeCat.id },
+      { accountId: savings.id, amountCents: 35000, categoryId: incomeCat.id },
+      { accountId: cash.id, amountCents: 15000, categoryId: incomeCat.id },
+    ]);
+
+    // Uncategorized (categoryId: null) 3-Account Expense Account Split
+    const uncatExpense = await req('/api/transactions', {
+      method: 'POST',
+      body: JSON.stringify({
+        kind: 'account_split',
+        date: '2026-12-08',
+        payee: 'Hardware Store',
+        amountCents: -9000,
+        categoryId: null,
+        allocations: [
+          { accountId: checking.id, amountCents: -4000 },
+          { accountId: savings.id, amountCents: -3000 },
+          { accountId: cash.id, amountCents: -2000 },
+        ],
+      }),
+    });
+    expect(uncatExpense.status).toBe(201);
+    expect(uncatExpense.json.transactions).toHaveLength(3);
+    expect(
+      uncatExpense.json.transactions.every(
+        (t: { categoryId: string | null; isTransfer: boolean }) =>
+          t.categoryId === null && !t.isTransfer,
+      ),
+    ).toBe(true);
+
+    // Dynamic Account balances reflect both 3-Account splits
+    const { json: accountsList } = await req('/api/accounts');
+    const byId = new Map(
+      accountsList.map((a: { id: string; balanceCents: number }) => [a.id, a.balanceCents]),
+    );
+    expect(byId.get(checking.id)).toBe(100000 + 50000 - 4000);
+    expect(byId.get(savings.id)).toBe(50000 + 35000 - 3000);
+    expect(byId.get(cash.id)).toBe(20000 + 15000 - 2000);
+
+    // Uncategorized filter includes all 3 uncategorized rows and excludes the categorized rows
+    const uncatList = await req('/api/transactions?uncategorizedOnly=true');
+    expect(uncatList.json.total).toBe(3);
+  });
 });

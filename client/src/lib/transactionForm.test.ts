@@ -577,8 +577,8 @@ describe('transactionForm: Account Splits (dollar amounts)', () => {
     expect(withAccountSplit.isAccountSplit).toBe(true);
     expect(withAccountSplit.isSplit).toBe(false);
     expect(withAccountSplit.accountSplits).toEqual([
-      { accountId: 'acc-checking', amount: '' },
-      { accountId: 'acc-savings', amount: '' },
+      { accountId: 'acc-checking', value: '' },
+      { accountId: 'acc-savings', value: '' },
     ]);
 
     // Toggling Category Split back on disables Account Split
@@ -605,8 +605,8 @@ describe('transactionForm: Account Splits (dollar amounts)', () => {
       ...toggleAccountSplit(initial, THREE_ACCOUNTS),
       categoryId: 'cat-groceries',
       accountSplits: [
-        { accountId: 'acc-checking', amount: '60.00' },
-        { accountId: 'acc-cash', amount: '40.00' },
+        { accountId: 'acc-checking', value: '60.00' },
+        { accountId: 'acc-cash', value: '40.00' },
       ],
     };
 
@@ -615,8 +615,8 @@ describe('transactionForm: Account Splits (dollar amounts)', () => {
     expect(switchedToIncome.isAccountSplit).toBe(true);
     expect(switchedToIncome.categoryId).toBe('');
     expect(switchedToIncome.accountSplits).toEqual([
-      { accountId: 'acc-checking', amount: '60.00' },
-      { accountId: 'acc-cash', amount: '40.00' },
+      { accountId: 'acc-checking', value: '60.00' },
+      { accountId: 'acc-cash', value: '40.00' },
     ]);
 
     // Switching to transfer exits Account Split
@@ -645,8 +645,8 @@ describe('transactionForm: Account Splits (dollar amounts)', () => {
       notes: '  Direct deposit  ',
       categoryId: 'cat-salary',
       accountSplits: [
-        { accountId: 'acc-checking', amount: '2100.00' },
-        { accountId: 'acc-savings', amount: '900.00' },
+        { accountId: 'acc-checking', value: '2100.00' },
+        { accountId: 'acc-savings', value: '900.00' },
       ],
     });
 
@@ -681,9 +681,9 @@ describe('transactionForm: Account Splits (dollar amounts)', () => {
       notes: '',
       categoryId: '',
       accountSplits: [
-        { accountId: 'acc-checking', amount: '70.00' },
-        { accountId: 'acc-savings', amount: '50.00' },
-        { accountId: 'acc-cash', amount: '30.00' },
+        { accountId: 'acc-checking', value: '70.00' },
+        { accountId: 'acc-savings', value: '50.00' },
+        { accountId: 'acc-cash', value: '30.00' },
       ],
     });
 
@@ -707,7 +707,7 @@ describe('transactionForm: Account Splits (dollar amounts)', () => {
 
   it('rejects invalid Account Split rows (fewer than 2, missing/duplicate account, non-positive amount, sum mismatch)', () => {
     expect(
-      validateAndBuildAccountSplits([{ accountId: 'acc-checking', amount: '100' }], 10000, -1),
+      validateAndBuildAccountSplits([{ accountId: 'acc-checking', value: '100' }], 10000, -1),
     ).toEqual({
       ok: false,
       error: 'An Account Split needs at least 2 account lines.',
@@ -716,8 +716,8 @@ describe('transactionForm: Account Splits (dollar amounts)', () => {
     expect(
       validateAndBuildAccountSplits(
         [
-          { accountId: 'acc-checking', amount: '50' },
-          { accountId: '', amount: '50' },
+          { accountId: 'acc-checking', value: '50' },
+          { accountId: '', value: '50' },
         ],
         10000,
         -1,
@@ -730,8 +730,8 @@ describe('transactionForm: Account Splits (dollar amounts)', () => {
     expect(
       validateAndBuildAccountSplits(
         [
-          { accountId: 'acc-checking', amount: '50' },
-          { accountId: 'acc-checking', amount: '50' },
+          { accountId: 'acc-checking', value: '50' },
+          { accountId: 'acc-checking', value: '50' },
         ],
         10000,
         -1,
@@ -744,8 +744,8 @@ describe('transactionForm: Account Splits (dollar amounts)', () => {
     expect(
       validateAndBuildAccountSplits(
         [
-          { accountId: 'acc-checking', amount: '100' },
-          { accountId: 'acc-savings', amount: '0' },
+          { accountId: 'acc-checking', value: '100' },
+          { accountId: 'acc-savings', value: '0' },
         ],
         10000,
         1,
@@ -758,8 +758,8 @@ describe('transactionForm: Account Splits (dollar amounts)', () => {
     expect(
       validateAndBuildAccountSplits(
         [
-          { accountId: 'acc-checking', amount: '120' },
-          { accountId: 'acc-savings', amount: '-20' },
+          { accountId: 'acc-checking', value: '120' },
+          { accountId: 'acc-savings', value: '-20' },
         ],
         10000,
         1,
@@ -772,8 +772,8 @@ describe('transactionForm: Account Splits (dollar amounts)', () => {
     expect(
       validateAndBuildAccountSplits(
         [
-          { accountId: 'acc-checking', amount: '60' },
-          { accountId: 'acc-savings', amount: '30' },
+          { accountId: 'acc-checking', value: '60' },
+          { accountId: 'acc-savings', value: '30' },
         ],
         10000,
         -1,
@@ -792,8 +792,8 @@ describe('transactionForm: Account Splits (dollar amounts)', () => {
     });
     const filled = backfillTransactionFormAccounts(empty, ACCOUNTS);
     expect(filled.accountSplits).toEqual([
-      { accountId: 'acc-checking', amount: '' },
-      { accountId: 'acc-savings', amount: '' },
+      { accountId: 'acc-checking', value: '' },
+      { accountId: 'acc-savings', value: '' },
     ]);
 
     const editTx: TransactionDetail = {
@@ -832,8 +832,8 @@ describe('transactionForm: Account Splits (percentage mode)', () => {
     expect(
       computeAccountSplitCents(
         [
-          { accountId: 'acc-checking', amount: '50' },
-          { accountId: 'acc-savings', amount: '50' },
+          { accountId: 'acc-checking', value: '50' },
+          { accountId: 'acc-savings', value: '50' },
         ],
         2001,
       ),
@@ -843,9 +843,9 @@ describe('transactionForm: Account Splits (percentage mode)', () => {
     expect(
       computeAccountSplitCents(
         [
-          { accountId: 'acc-checking', amount: '33.33' },
-          { accountId: 'acc-savings', amount: '33.33' },
-          { accountId: 'acc-cash', amount: '33.34' },
+          { accountId: 'acc-checking', value: '33.33' },
+          { accountId: 'acc-savings', value: '33.33' },
+          { accountId: 'acc-cash', value: '33.34' },
         ],
         1000,
       ),
@@ -855,8 +855,8 @@ describe('transactionForm: Account Splits (percentage mode)', () => {
     expect(
       computeAccountSplitCents(
         [
-          { accountId: 'acc-checking', amount: '66.67%' },
-          { accountId: 'acc-savings', amount: '33.33%' },
+          { accountId: 'acc-checking', value: '66.67%' },
+          { accountId: 'acc-savings', value: '33.33%' },
         ],
         1000,
       ),
@@ -866,8 +866,8 @@ describe('transactionForm: Account Splits (percentage mode)', () => {
     expect(
       computeAccountSplitCents(
         [
-          { accountId: 'acc-checking', amount: '40' },
-          { accountId: 'acc-savings', amount: '' },
+          { accountId: 'acc-checking', value: '40' },
+          { accountId: 'acc-savings', value: '' },
         ],
         10000,
       ),
@@ -877,8 +877,8 @@ describe('transactionForm: Account Splits (percentage mode)', () => {
     expect(
       computeAccountSplitCents(
         [
-          { accountId: 'acc-checking', amount: '50' },
-          { accountId: 'acc-savings', amount: '50' },
+          { accountId: 'acc-checking', value: '50' },
+          { accountId: 'acc-savings', value: '50' },
         ],
         0,
       ),
@@ -901,8 +901,8 @@ describe('transactionForm: Account Splits (percentage mode)', () => {
       categoryId: 'cat-salary',
       accountSplitMode: 'percent',
       accountSplits: [
-        { accountId: 'acc-checking', amount: '50' },
-        { accountId: 'acc-savings', amount: '50' },
+        { accountId: 'acc-checking', value: '50' },
+        { accountId: 'acc-savings', value: '50' },
       ],
     });
     expect(incomeResult).toEqual({
@@ -939,9 +939,9 @@ describe('transactionForm: Account Splits (percentage mode)', () => {
       payee: 'Corner Market',
       accountSplitMode: 'percent',
       accountSplits: [
-        { accountId: 'acc-checking', amount: '33.33' },
-        { accountId: 'acc-savings', amount: '33.33' },
-        { accountId: 'acc-cash', amount: '33.34' },
+        { accountId: 'acc-checking', value: '33.33' },
+        { accountId: 'acc-savings', value: '33.33' },
+        { accountId: 'acc-cash', value: '33.34' },
       ],
     });
     expect(expenseResult).toEqual({
@@ -967,8 +967,8 @@ describe('transactionForm: Account Splits (percentage mode)', () => {
     expect(
       validateAndBuildAccountSplits(
         [
-          { accountId: 'acc-checking', amount: '50' },
-          { accountId: 'acc-savings', amount: '49.99' },
+          { accountId: 'acc-checking', value: '50' },
+          { accountId: 'acc-savings', value: '49.99' },
         ],
         10000,
         -1,
@@ -983,9 +983,9 @@ describe('transactionForm: Account Splits (percentage mode)', () => {
     expect(
       validateAndBuildAccountSplits(
         [
-          { accountId: 'acc-checking', amount: '0.1' },
-          { accountId: 'acc-savings', amount: '0.2' },
-          { accountId: 'acc-cash', amount: '99.7' },
+          { accountId: 'acc-checking', value: '0.1' },
+          { accountId: 'acc-savings', value: '0.2' },
+          { accountId: 'acc-cash', value: '99.7' },
         ],
         100000,
         1,
@@ -1004,8 +1004,8 @@ describe('transactionForm: Account Splits (percentage mode)', () => {
     expect(
       validateAndBuildAccountSplits(
         [
-          { accountId: 'acc-checking', amount: '100' },
-          { accountId: 'acc-savings', amount: '0' },
+          { accountId: 'acc-checking', value: '100' },
+          { accountId: 'acc-savings', value: '0' },
         ],
         10000,
         -1,
@@ -1020,8 +1020,8 @@ describe('transactionForm: Account Splits (percentage mode)', () => {
     expect(
       validateAndBuildAccountSplits(
         [
-          { accountId: 'acc-checking', amount: '50' },
-          { accountId: 'acc-savings', amount: '50' },
+          { accountId: 'acc-checking', value: '50' },
+          { accountId: 'acc-savings', value: '50' },
         ],
         1,
         -1,
@@ -1036,8 +1036,8 @@ describe('transactionForm: Account Splits (percentage mode)', () => {
     expect(
       validateAndBuildAccountSplits(
         [
-          { accountId: 'acc-checking', amount: '99' },
-          { accountId: 'acc-savings', amount: '1' },
+          { accountId: 'acc-checking', value: '99' },
+          { accountId: 'acc-savings', value: '1' },
         ],
         2,
         1,
@@ -1064,15 +1064,15 @@ describe('transactionForm: Account Splits (percentage mode)', () => {
       ...base,
       amount: '100.00',
       accountSplits: [
-        { accountId: 'acc-checking', amount: '70.00' },
-        { accountId: 'acc-savings', amount: '30.00' },
+        { accountId: 'acc-checking', value: '70.00' },
+        { accountId: 'acc-savings', value: '30.00' },
       ],
     };
     const asPercent = switchAccountSplitMode(dollarState, 'percent');
     expect(asPercent.accountSplitMode).toBe('percent');
     expect(asPercent.accountSplits).toEqual([
-      { accountId: 'acc-checking', amount: '70' },
-      { accountId: 'acc-savings', amount: '30' },
+      { accountId: 'acc-checking', value: '70' },
+      { accountId: 'acc-savings', value: '30' },
     ]);
 
     // No-op when switching to same mode
@@ -1083,16 +1083,16 @@ describe('transactionForm: Account Splits (percentage mode)', () => {
       ...base,
       amount: '3.00',
       accountSplits: [
-        { accountId: 'acc-checking', amount: '1.00' },
-        { accountId: 'acc-savings', amount: '1.00' },
-        { accountId: 'acc-cash', amount: '1.00' },
+        { accountId: 'acc-checking', value: '1.00' },
+        { accountId: 'acc-savings', value: '1.00' },
+        { accountId: 'acc-cash', value: '1.00' },
       ],
     };
     const threeWayPercent = switchAccountSplitMode(threeWayDollar, 'percent');
     expect(threeWayPercent.accountSplits).toEqual([
-      { accountId: 'acc-checking', amount: '33.33' },
-      { accountId: 'acc-savings', amount: '33.33' },
-      { accountId: 'acc-cash', amount: '33.34' },
+      { accountId: 'acc-checking', value: '33.33' },
+      { accountId: 'acc-savings', value: '33.33' },
+      { accountId: 'acc-cash', value: '33.34' },
     ]);
 
     // % -> $ with $20.01 at 50% / 50% assigns remainder cent to last line
@@ -1101,15 +1101,15 @@ describe('transactionForm: Account Splits (percentage mode)', () => {
       amount: '20.01',
       accountSplitMode: 'percent' as const,
       accountSplits: [
-        { accountId: 'acc-checking', amount: '50' },
-        { accountId: 'acc-savings', amount: '50' },
+        { accountId: 'acc-checking', value: '50' },
+        { accountId: 'acc-savings', value: '50' },
       ],
     };
     const backToDollar = switchAccountSplitMode(percentUneven, 'amount');
     expect(backToDollar.accountSplitMode).toBe('amount');
     expect(backToDollar.accountSplits).toEqual([
-      { accountId: 'acc-checking', amount: '10.00' },
-      { accountId: 'acc-savings', amount: '10.01' },
+      { accountId: 'acc-checking', value: '10.00' },
+      { accountId: 'acc-savings', value: '10.01' },
     ]);
 
     // Partial rows convert numeric entries and leave blank rows blank
@@ -1117,19 +1117,19 @@ describe('transactionForm: Account Splits (percentage mode)', () => {
       ...base,
       amount: '100.00',
       accountSplits: [
-        { accountId: 'acc-checking', amount: '70.00' },
-        { accountId: 'acc-savings', amount: '' },
+        { accountId: 'acc-checking', value: '70.00' },
+        { accountId: 'acc-savings', value: '' },
       ],
     };
     const partialPercent = switchAccountSplitMode(partialDollar, 'percent');
     expect(partialPercent.accountSplits).toEqual([
-      { accountId: 'acc-checking', amount: '70' },
-      { accountId: 'acc-savings', amount: '' },
+      { accountId: 'acc-checking', value: '70' },
+      { accountId: 'acc-savings', value: '' },
     ]);
     const partialBackToDollar = switchAccountSplitMode(partialPercent, 'amount');
     expect(partialBackToDollar.accountSplits).toEqual([
-      { accountId: 'acc-checking', amount: '70.00' },
-      { accountId: 'acc-savings', amount: '' },
+      { accountId: 'acc-checking', value: '70.00' },
+      { accountId: 'acc-savings', value: '' },
     ]);
   });
 
@@ -1147,8 +1147,8 @@ describe('transactionForm: Account Splits (percentage mode)', () => {
       ...base,
       amount: '',
       accountSplits: [
-        { accountId: 'acc-checking', amount: '60' },
-        { accountId: 'acc-savings', amount: '' },
+        { accountId: 'acc-checking', value: '60' },
+        { accountId: 'acc-savings', value: '' },
       ],
     };
     const toPercent = switchAccountSplitMode(emptyTotal, 'percent');

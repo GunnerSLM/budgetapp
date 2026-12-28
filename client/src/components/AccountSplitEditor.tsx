@@ -7,17 +7,12 @@ import {
 import { Badge, Input, Select } from './ui';
 import {
   computeAccountSplitCents,
+  formatPercentInput,
   parsePercentage,
   PERCENT_TOLERANCE,
   type AccountSplitMode,
   type AccountSplitRow,
 } from '../lib/transactionForm';
-
-function formatRemainingPercent(remaining: number): string {
-  if (Math.abs(remaining) <= PERCENT_TOLERANCE) return '0%';
-  const rounded = Math.round(remaining * 100) / 100;
-  return `${rounded === 0 ? 0 : rounded}%`;
-}
 
 export function AccountSplitEditor({
   rows,
@@ -41,68 +36,49 @@ export function AccountSplitEditor({
   amountColWidth?: string;
 }) {
   const isPercent = mode === 'percent';
-
-  const hasNegativeRow = rows.some((row) => {
-    const val = isPercent ? parsePercentage(row.amount) : parseCurrencyToCents(row.amount);
-    return val !== null && val < 0;
-  });
+  const parsedValues = rows.map((row) =>
+    isPercent ? parsePercentage(row.value) : parseCurrencyToCents(row.value),
+  );
+  const hasNegativeRow = parsedValues.some((val) => val !== null && val < 0);
 
   const selectedIds = rows.map((row) => row.accountId).filter(Boolean);
   const hasDuplicateAccount = new Set(selectedIds).size !== selectedIds.length;
 
-  let badgeTone: 'sage' | 'amber' | 'terracotta';
-  let badgeLabel: string;
+  const positiveSum = parsedValues.reduce<number>(
+    (acc, val) => acc + (val !== null && val > 0 ? val : 0),
+    0,
+  );
+  const remaining = isPercent ? 100 - positiveSum : totalAbsCents - positiveSum;
+  const isExact = isPercent
+    ? Math.abs(remaining) <= PERCENT_TOLERANCE
+    : remaining === 0 && totalAbsCents > 0;
+  const isOver = isPercent ? remaining < -PERCENT_TOLERANCE : remaining < 0;
 
-  if (isPercent) {
-    const sumPct = rows.reduce((acc, row) => {
-      const p = parsePercentage(row.amount);
-      return acc + (p !== null && p > 0 ? p : 0);
-    }, 0);
-    const remainingPct = 100 - sumPct;
+  const badgeTone: 'sage' | 'amber' | 'terracotta' =
+    hasNegativeRow || hasDuplicateAccount
+      ? 'terracotta'
+      : isExact
+        ? 'sage'
+        : isOver
+          ? 'terracotta'
+          : 'amber';
 
-    badgeTone =
-      hasNegativeRow || hasDuplicateAccount
-        ? 'terracotta'
-        : Math.abs(remainingPct) <= PERCENT_TOLERANCE
-          ? 'sage'
-          : remainingPct < -PERCENT_TOLERANCE
-            ? 'terracotta'
-            : 'amber';
-
-    badgeLabel = hasNegativeRow
-      ? 'Account Split percentages must be positive'
-      : hasDuplicateAccount
-        ? 'Accounts must be distinct'
-        : `Remaining: ${formatRemainingPercent(remainingPct)}`;
-  } else {
-    const sumAbsCents = rows.reduce((acc, row) => {
-      const c = parseCurrencyToCents(row.amount);
-      return acc + (c !== null && c > 0 ? c : 0);
-    }, 0);
-    const remainingCents = totalAbsCents - sumAbsCents;
-
-    badgeTone =
-      hasNegativeRow || hasDuplicateAccount
-        ? 'terracotta'
-        : remainingCents === 0 && totalAbsCents > 0
-          ? 'sage'
-          : remainingCents < 0
-            ? 'terracotta'
-            : 'amber';
-
-    badgeLabel = hasNegativeRow
-      ? 'Account Split amounts must be positive'
-      : hasDuplicateAccount
-        ? 'Accounts must be distinct'
-        : `Remaining: ${formatCents(remainingCents, currency, locale)}`;
-  }
+  const badgeLabel = hasNegativeRow
+    ? `Account Split ${isPercent ? 'percentages' : 'amounts'} must be positive`
+    : hasDuplicateAccount
+      ? 'Accounts must be distinct'
+      : `Remaining: ${
+          isPercent
+            ? `${formatPercentInput(remaining)}%`
+            : formatCents(remaining, currency, locale)
+        }`;
 
   const computedCents = isPercent ? computeAccountSplitCents(rows, totalAbsCents) : null;
 
   const handleAddRow = () => {
     const usedIds = new Set(rows.map((r) => r.accountId).filter(Boolean));
     const nextAccountId = accounts.find((a) => !usedIds.has(a.id))?.id ?? '';
-    onChange([...rows, { accountId: nextAccountId, amount: '' }]);
+    onChange([...rows, { accountId: nextAccountId, value: '' }]);
   };
 
   return (
@@ -147,9 +123,7 @@ export function AccountSplitEditor({
       </div>
 
       {rows.map((row, idx) => {
-        const parsedRow = isPercent
-          ? parsePercentage(row.amount)
-          : parseCurrencyToCents(row.amount);
+        const parsedRow = parsedValues[idx];
         const isNegative = parsedRow !== null && parsedRow < 0;
         const otherSelectedIds = new Set(
           rows.filter((_, i) => i !== idx).map((r) => r.accountId).filter(Boolean),
@@ -184,10 +158,10 @@ export function AccountSplitEditor({
             </Select>
             <Input
               aria-label={`Account split line ${idx + 1} ${isPercent ? 'percentage' : 'amount'}`}
-              value={row.amount}
+              value={row.value}
               onChange={(e) => {
                 const next = [...rows];
-                next[idx] = { ...next[idx], amount: e.target.value };
+                next[idx] = { ...next[idx], value: e.target.value };
                 onChange(next);
               }}
               placeholder={isPercent ? '0%' : '0.00'}

@@ -22,7 +22,7 @@ export interface SplitRow {
 
 export interface AccountSplitRow {
   accountId: string;
-  amount: string;
+  value: string;
 }
 
 export interface TransactionFormState {
@@ -53,8 +53,8 @@ function createEmptySplits(firstCategoryId = ''): SplitRow[] {
 
 function createEmptyAccountSplits(firstAccountId = '', secondAccountId = ''): AccountSplitRow[] {
   return [
-    { accountId: firstAccountId, amount: '' },
-    { accountId: secondAccountId, amount: '' },
+    { accountId: firstAccountId, value: '' },
+    { accountId: secondAccountId, value: '' },
   ];
 }
 
@@ -169,7 +169,7 @@ export function toggleAccountSplit(
   };
 }
 
-function formatPercentInput(pct: number): string {
+export function formatPercentInput(pct: number): string {
   const rounded = Math.round(pct * 100) / 100;
   return String(rounded === 0 ? 0 : rounded);
 }
@@ -186,7 +186,7 @@ export function switchAccountSplitMode(
   }
 
   if (nextMode === 'percent') {
-    const parsedRows = state.accountSplits.map((row) => parseCurrencyToCents(row.amount));
+    const parsedRows = state.accountSplits.map((row) => parseCurrencyToCents(row.value));
     const allPositive = parsedRows.every((c): c is number => c !== null && c > 0);
     const totalMatches =
       allPositive &&
@@ -201,11 +201,11 @@ export function switchAccountSplitMode(
         if (idx < state.accountSplits.length - 1) {
           const pct = Math.round(((cents / totalAbsCents) * 100) * 100) / 100;
           priorPctSum += pct;
-          return { ...row, amount: formatPercentInput(pct) };
+          return { ...row, value: formatPercentInput(pct) };
         }
-        return { ...row, amount: formatPercentInput(100 - priorPctSum) };
+        return { ...row, value: formatPercentInput(100 - priorPctSum) };
       }
-      return { ...row, amount: formatPercentInput((cents / totalAbsCents) * 100) };
+      return { ...row, value: formatPercentInput((cents / totalAbsCents) * 100) };
     });
 
     return {
@@ -219,12 +219,12 @@ export function switchAccountSplitMode(
   const nextRows = state.accountSplits.map((row, idx) => {
     const cents = computedCents[idx];
     if (cents !== null) {
-      return { ...row, amount: centsToInputString(cents) };
+      return { ...row, value: centsToInputString(cents) };
     }
-    const pct = parsePercentage(row.amount);
+    const pct = parsePercentage(row.value);
     if (pct !== null && pct < 0) {
       const signedCents = -roundHalfDown((totalAbsCents * Math.abs(pct)) / 100);
-      return { ...row, amount: centsToInputString(signedCents) };
+      return { ...row, value: centsToInputString(signedCents) };
     }
     return row;
   });
@@ -336,7 +336,7 @@ export function computeAccountSplitCents(
     return rows.map(() => null);
   }
 
-  const parsed = rows.map((row) => parsePercentage(row.amount));
+  const parsed = rows.map((row) => parsePercentage(row.value));
   const allValidPositive = parsed.every((p): p is number => p !== null && p > 0);
   const pctSum = parsed.reduce<number>((acc, p) => acc + (p !== null && p > 0 ? p : 0), 0);
   const sumsTo100 = allValidPositive && Math.abs(pctSum - 100) <= PERCENT_TOLERANCE;
@@ -372,20 +372,21 @@ export function validateAndBuildAccountSplits(
   }
 
   const seenAccounts = new Set<string>();
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (!row.accountId) {
+      return { ok: false, error: `Account Split line ${i + 1} needs an account.` };
+    }
+    if (seenAccounts.has(row.accountId)) {
+      return { ok: false, error: 'Each Account Split line must use a different account.' };
+    }
+    seenAccounts.add(row.accountId);
+  }
 
   if (mode === 'percent') {
     let pctSum = 0;
     for (let i = 0; i < rows.length; i++) {
-      const row = rows[i];
-      if (!row.accountId) {
-        return { ok: false, error: `Account Split line ${i + 1} needs an account.` };
-      }
-      if (seenAccounts.has(row.accountId)) {
-        return { ok: false, error: 'Each Account Split line must use a different account.' };
-      }
-      seenAccounts.add(row.accountId);
-
-      const pct = parsePercentage(row.amount);
+      const pct = parsePercentage(rows[i].value);
       if (pct === null || pct <= 0) {
         return {
           ok: false,
@@ -425,16 +426,7 @@ export function validateAndBuildAccountSplits(
   const allocations: { accountId: string; amountCents: number }[] = [];
 
   for (let i = 0; i < rows.length; i++) {
-    const row = rows[i];
-    if (!row.accountId) {
-      return { ok: false, error: `Account Split line ${i + 1} needs an account.` };
-    }
-    if (seenAccounts.has(row.accountId)) {
-      return { ok: false, error: 'Each Account Split line must use a different account.' };
-    }
-    seenAccounts.add(row.accountId);
-
-    const parsed = parseCurrencyToCents(row.amount);
+    const parsed = parseCurrencyToCents(rows[i].value);
     if (parsed === null || parsed <= 0) {
       return {
         ok: false,
@@ -443,7 +435,7 @@ export function validateAndBuildAccountSplits(
     }
     absSum += parsed;
     allocations.push({
-      accountId: row.accountId,
+      accountId: rows[i].accountId,
       amountCents: parsed * sign,
     });
   }

@@ -1,12 +1,13 @@
 import crypto from 'node:crypto';
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
-import type {
-  AccountSplitAllocationInput,
-  CreateTransactionInput,
-  TransactionDetail,
-  TransactionSplit,
-  TransactionSplitInput,
-  UpdateTransactionInput,
+import {
+  findAccountSplitAllocationIssues,
+  type AccountSplitAllocationInput,
+  type CreateTransactionInput,
+  type TransactionDetail,
+  type TransactionSplit,
+  type TransactionSplitInput,
+  type UpdateTransactionInput,
 } from '@budgetapp/shared';
 import { accounts, categories, transactions } from '../db/schema.js';
 import { hasPatchValues } from '../lib/http.js';
@@ -94,40 +95,9 @@ function validateAccountSplitAllocations(
   allocations: AccountSplitAllocationInput[],
   totalAmountCents: number,
 ): void {
-  if (!Number.isInteger(totalAmountCents) || totalAmountCents === 0) {
-    throw new LedgerError('VALIDATION', 'Amount cannot be zero');
-  }
-  if (allocations.length < 2) {
-    throw new LedgerError('VALIDATION', 'An Account Split must have at least 2 accounts');
-  }
-
-  const expectedSign = Math.sign(totalAmountCents);
-  const seenAccounts = new Set<string>();
-  let sum = 0;
-
-  for (const allocation of allocations) {
-    if (seenAccounts.has(allocation.accountId)) {
-      throw new LedgerError('VALIDATION', 'Account Split lines must use distinct accounts');
-    }
-    seenAccounts.add(allocation.accountId);
-
-    if (!Number.isInteger(allocation.amountCents) || allocation.amountCents === 0) {
-      throw new LedgerError('VALIDATION', 'Account Split allocation amount cannot be zero');
-    }
-    if (Math.sign(allocation.amountCents) !== expectedSign) {
-      throw new LedgerError(
-        'VALIDATION',
-        'Account Split amounts must match the sign of the total amount',
-      );
-    }
-    sum += allocation.amountCents;
-  }
-
-  if (sum !== totalAmountCents) {
-    throw new LedgerError(
-      'VALIDATION',
-      `Account Split amounts (${sum}) must sum to transaction amount (${totalAmountCents})`,
-    );
+  const [firstIssue] = findAccountSplitAllocationIssues(allocations, totalAmountCents);
+  if (firstIssue) {
+    throw new LedgerError('VALIDATION', firstIssue.message);
   }
 }
 

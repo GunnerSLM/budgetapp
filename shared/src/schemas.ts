@@ -362,6 +362,66 @@ export const accountSplitAllocationSchema = z.object({
 });
 export type AccountSplitAllocationInput = z.infer<typeof accountSplitAllocationSchema>;
 
+export interface AccountSplitAllocationIssue {
+  message: string;
+  path: (string | number)[];
+}
+
+export function findAccountSplitAllocationIssues(
+  allocations: ReadonlyArray<AccountSplitAllocationInput>,
+  totalAmountCents: number,
+): AccountSplitAllocationIssue[] {
+  const issues: AccountSplitAllocationIssue[] = [];
+  if (!Number.isInteger(totalAmountCents) || totalAmountCents === 0) {
+    issues.push({ message: 'Amount cannot be zero', path: ['amountCents'] });
+    return issues;
+  }
+  if (allocations.length < 2) {
+    issues.push({
+      message: 'An Account Split must have at least 2 accounts',
+      path: ['allocations'],
+    });
+    return issues;
+  }
+
+  const seenAccounts = new Set<string>();
+  const expectedSign = Math.sign(totalAmountCents);
+  let sum = 0;
+
+  for (let i = 0; i < allocations.length; i++) {
+    const allocation = allocations[i];
+    if (seenAccounts.has(allocation.accountId)) {
+      issues.push({
+        message: 'Account Split lines must use distinct accounts',
+        path: ['allocations', i, 'accountId'],
+      });
+    }
+    seenAccounts.add(allocation.accountId);
+
+    if (!Number.isInteger(allocation.amountCents) || allocation.amountCents === 0) {
+      issues.push({
+        message: 'Account Split allocation amount cannot be zero',
+        path: ['allocations', i, 'amountCents'],
+      });
+    } else if (Math.sign(allocation.amountCents) !== expectedSign) {
+      issues.push({
+        message: 'Account Split amounts must match the sign of the total amount',
+        path: ['allocations', i, 'amountCents'],
+      });
+    }
+    sum += allocation.amountCents;
+  }
+
+  if (sum !== totalAmountCents) {
+    issues.push({
+      message: `Account Split amounts (${sum}) must sum to transaction amount (${totalAmountCents})`,
+      path: ['allocations'],
+    });
+  }
+
+  return issues;
+}
+
 export const createAccountSplitTransactionSchema = z
   .object({
     kind: z.literal('account_split'),
@@ -373,36 +433,11 @@ export const createAccountSplitTransactionSchema = z
     allocations: z.array(accountSplitAllocationSchema).min(2, 'An Account Split must have at least 2 accounts'),
   })
   .superRefine((data, ctx) => {
-    const seenAccounts = new Set<string>();
-    const expectedSign = Math.sign(data.amountCents);
-    let sum = 0;
-
-    for (let i = 0; i < data.allocations.length; i++) {
-      const allocation = data.allocations[i];
-      if (seenAccounts.has(allocation.accountId)) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: 'Account Split lines must use distinct accounts',
-          path: ['allocations', i, 'accountId'],
-        });
-      }
-      seenAccounts.add(allocation.accountId);
-
-      if (Math.sign(allocation.amountCents) !== expectedSign) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          message: 'Account Split amounts must match the sign of the total amount',
-          path: ['allocations', i, 'amountCents'],
-        });
-      }
-      sum += allocation.amountCents;
-    }
-
-    if (sum !== data.amountCents) {
+    for (const issue of findAccountSplitAllocationIssues(data.allocations, data.amountCents)) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: `Account Split amounts (${sum}) must sum to transaction amount (${data.amountCents})`,
-        path: ['allocations'],
+        message: issue.message,
+        path: issue.path,
       });
     }
   });
