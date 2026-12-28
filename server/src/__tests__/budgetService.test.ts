@@ -233,7 +233,7 @@ describe('Budget & Categories module (MemberWorkspace seam)', () => {
         { categoryId: household.id, amountCents: -4000 },
       ],
     });
-    const splitId = 'id' in splitTx ? splitTx.id : splitTx.transaction.id;
+    const splitId = 'id' in splitTx ? splitTx.id : '';
 
     // Deleting referenced category or its group -> CONFLICT suggesting archiving
     const catErr = expectBudgetError(() => deleteCategory(wsA, groceries.id), 'CONFLICT');

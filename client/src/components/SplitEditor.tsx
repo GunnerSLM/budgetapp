@@ -40,7 +40,7 @@ export function SplitEditor({
   return (
     <div className="space-y-2 rounded-xl border border-border-soft bg-surface-subtle/60 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span className="text-ink-muted">Split breakdown</span>
+        <span className="text-ink-muted">Category Split breakdown</span>
         <Badge
           tone={
             hasNegativeRow
@@ -54,7 +54,7 @@ export function SplitEditor({
           className="tabular-nums"
         >
           {hasNegativeRow
-            ? 'Split amounts must be positive'
+            ? 'Category Split amounts must be positive'
             : `Remaining: ${formatCents(splitRemainingCents, currency, locale)}`}
         </Badge>
       </div>
@@ -110,7 +110,7 @@ export function SplitEditor({
         onClick={() => onChange([...splits, { categoryId: '', amount: '', memo: '' }])}
         className="inline-flex min-h-[44px] items-center gap-1 text-xs font-medium text-ink-muted hover:text-ink cursor-pointer sm:min-h-0 sm:pt-1"
       >
-        <Plus className="h-3.5 w-3.5" /> Add split line
+        <Plus className="h-3.5 w-3.5" /> Add category line
       </button>
     </div>
   );

@@ -1,11 +1,13 @@
 import crypto from 'node:crypto';
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
-import type {
-  CreateTransactionInput,
-  TransactionDetail,
-  TransactionSplit,
-  TransactionSplitInput,
-  UpdateTransactionInput,
+import {
+  findAccountSplitAllocationIssues,
+  type AccountSplitAllocationInput,
+  type CreateTransactionInput,
+  type TransactionDetail,
+  type TransactionSplit,
+  type TransactionSplitInput,
+  type UpdateTransactionInput,
 } from '@budgetapp/shared';
 import { accounts, categories, transactions } from '../db/schema.js';
 import { hasPatchValues } from '../lib/http.js';
@@ -74,6 +76,10 @@ export interface TransferCreationResult {
   peerTransaction: TransactionDetail;
 }
 
+export interface AccountSplitCreationResult {
+  transactions: TransactionDetail[];
+}
+
 export interface DeleteTransactionResult {
   deleted: true;
   id: string;
@@ -83,6 +89,16 @@ export interface DeleteTransactionResult {
 export interface DeleteAccountResult {
   deleted: true;
   id: string;
+}
+
+function validateAccountSplitAllocations(
+  allocations: AccountSplitAllocationInput[],
+  totalAmountCents: number,
+): void {
+  const [firstIssue] = findAccountSplitAllocationIssues(allocations, totalAmountCents);
+  if (firstIssue) {
+    throw new LedgerError('VALIDATION', firstIssue.message);
+  }
 }
 
 function validateSplits(splits: TransactionSplitInput[], parentAmountCents: number): void {
@@ -278,8 +294,56 @@ export function getTransaction(workspace: MemberWorkspace, id: string): Transact
 export function createTransaction(
   workspace: MemberWorkspace,
   input: CreateTransactionInput,
-): TransactionDetail | TransferCreationResult {
+): TransactionDetail | TransferCreationResult | AccountSplitCreationResult {
   const now = new Date().toISOString();
+
+  if (input.kind === 'account_split') {
+    const { date, payee, notes, amountCents, categoryId, allocations } = input;
+
+    validateAccountSplitAllocations(allocations, amountCents);
+
+    const accountIds = allocations.map((a) => a.accountId);
+    if (!workspace.allExist(accounts, accountIds)) {
+      throw new LedgerError('NOT_FOUND', 'One or more accounts were not found');
+    }
+
+    if (categoryId && !workspace.findById(categories, categoryId)) {
+      throw new LedgerError('NOT_FOUND', 'Category not found');
+    }
+
+    const createdIds: string[] = [];
+
+    workspace.transaction((tx) => {
+      for (const allocation of allocations) {
+        const id = crypto.randomUUID();
+        createdIds.push(id);
+        tx.insert(transactions, {
+          id,
+          accountId: allocation.accountId,
+          date,
+          payee,
+          notes: notes ?? null,
+          amountCents: allocation.amountCents,
+          categoryId: categoryId ?? null,
+          isTransfer: false,
+          transferPeerId: null,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+    });
+
+    const createdRows = workspace.findAll(transactions, {
+      where: inArray(transactions.id, createdIds),
+    });
+    const hydratedById = new Map(
+      hydrateTransactions(workspace, createdRows).map((tx) => [tx.id, tx]),
+    );
+
+    return {
+      transactions: createdIds.map((id) => hydratedById.get(id)!),
+    };
+  }
 
   if (input.kind === 'transfer') {
     const { fromAccountId, toAccountId, date, amountCents, payee, notes } = input;

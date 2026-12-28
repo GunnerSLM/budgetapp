@@ -8,11 +8,15 @@ import {
 import {
   changeTransferFromAccount,
   filterCategoryGroupsForMode,
+  switchAccountSplitMode,
   switchTransactionFormMode,
+  toggleAccountSplit,
+  toggleCategorySplit,
   type TransactionFormMode,
   type TransactionFormState,
 } from '../lib/transactionForm';
 import { Input, Label, Select } from './ui';
+import { AccountSplitEditor } from './AccountSplitEditor';
 import { CategoryModal } from './CategoryModal';
 import { CategorySelect } from './CategorySelect';
 import { SplitEditor } from './SplitEditor';
@@ -90,6 +94,8 @@ export function TransactionForm({
   const isTransfer = state.mode === 'transfer';
   const isTransferEdit = variant === 'edit' && isTransfer;
   const isTransferCreate = variant === 'create' && isTransfer;
+  const canAccountSplit = variant === 'create' && !isTransfer && accounts.length >= 2;
+  const isAccountSplitActive = canAccountSplit && state.isAccountSplit;
   const config = VARIANT_CONFIG[variant];
 
   const setField = <K extends keyof TransactionFormState>(
@@ -204,19 +210,52 @@ export function TransactionForm({
           </div>
         ) : !isTransfer ? (
           <div>
-            <Label htmlFor={`${idPrefix}-account`}>Account</Label>
-            <Select
-              id={`${idPrefix}-account`}
-              value={state.accountId}
-              onChange={(e) => setField('accountId', e.target.value)}
-              required={config.accountRequired}
-            >
-              {accounts.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </Select>
+            <div className="flex items-center justify-between mb-1.5">
+              <Label
+                htmlFor={isAccountSplitActive ? undefined : `${idPrefix}-account`}
+                className="mb-0"
+              >
+                Account
+              </Label>
+              {canAccountSplit && (
+                <button
+                  type="button"
+                  onClick={() => onChange((prev) => toggleAccountSplit(prev, accounts))}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-sage hover:underline cursor-pointer"
+                >
+                  <Split className="h-3.5 w-3.5" />
+                  {isAccountSplitActive ? 'Use single account' : 'Account Split'}
+                </button>
+              )}
+            </div>
+            {isAccountSplitActive ? (
+              <AccountSplitEditor
+                rows={state.accountSplits}
+                onChange={(nextRows) => setField('accountSplits', nextRows)}
+                mode={state.accountSplitMode}
+                onModeChange={(nextMode) =>
+                  onChange((prev) => switchAccountSplitMode(prev, nextMode))
+                }
+                accounts={accounts}
+                totalAbsCents={totalAbsCents}
+                currency={currency}
+                locale={locale}
+                amountColWidth={amountColWidth}
+              />
+            ) : (
+              <Select
+                id={`${idPrefix}-account`}
+                value={state.accountId}
+                onChange={(e) => setField('accountId', e.target.value)}
+                required={config.accountRequired}
+              >
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}
+                  </option>
+                ))}
+              </Select>
+            )}
           </div>
         ) : null}
 
@@ -241,11 +280,11 @@ export function TransactionForm({
               </Label>
               <button
                 type="button"
-                onClick={() => setField('isSplit', !state.isSplit)}
+                onClick={() => onChange((prev) => toggleCategorySplit(prev))}
                 className="inline-flex items-center gap-1 text-xs font-medium text-sage hover:underline cursor-pointer"
               >
                 <Split className="h-3.5 w-3.5" />
-                {state.isSplit ? 'Use single category' : 'Split transaction'}
+                {state.isSplit ? 'Use single category' : 'Category Split'}
               </button>
             </div>
 
