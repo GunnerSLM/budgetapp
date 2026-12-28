@@ -274,7 +274,7 @@ export function Modal({
   return (
     <div
       data-overlay-open="true"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/35 p-0 backdrop-blur-[2px] md:items-center md:p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -285,9 +285,13 @@ export function Modal({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={`w-full ${maxWidth} max-h-[90vh] overflow-y-auto rounded-2xl border border-border-soft bg-surface p-6 shadow-xl focus:outline-none`}
+        className={`flex w-full ${maxWidth} max-md:max-w-none max-h-[92dvh] md:max-h-[90dvh] flex-col rounded-t-2xl rounded-b-none border-t border-border-soft bg-surface shadow-2xl focus:outline-none md:rounded-2xl md:border md:shadow-xl`}
       >
-        <div className="flex items-start justify-between gap-4 mb-5">
+        <div
+          className="mx-auto mt-3 mb-1 h-1 w-10 shrink-0 rounded-full bg-border-soft md:hidden"
+          aria-hidden="true"
+        />
+        <div className="flex shrink-0 items-start justify-between gap-4 px-5 pt-3 pb-4 md:px-6 md:pt-6 md:pb-5">
           <div>
             <h2 id={titleId} className="text-lg font-semibold text-ink">
               {title}
@@ -297,13 +301,15 @@ export function Modal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer"
+            className="flex h-11 w-11 -mr-2 -mt-1 shrink-0 items-center justify-center rounded-xl text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer md:h-auto md:w-auto md:mr-0 md:mt-0 md:rounded-lg md:p-1.5"
             aria-label="Close modal"
           >
-            <X className="h-4 w-4" />
+            <X className="h-5 w-5 md:h-4 md:w-4" />
           </button>
         </div>
-        {children}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] md:px-6 md:pb-6">
+          {children}
+        </div>
       </div>
     </div>
   );
@@ -329,11 +335,21 @@ export function ConfirmDialog({
   return (
     <Modal open={open} onClose={onClose} title={title} maxWidth="max-w-md">
       <p className="text-sm text-ink-muted leading-relaxed">{message}</p>
-      <div className="mt-6 flex items-center justify-end gap-2">
-        <Button variant="secondary" onClick={onClose} disabled={isPending}>
+      <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
+        <Button
+          variant="secondary"
+          onClick={onClose}
+          disabled={isPending}
+          className="w-full min-h-[44px] sm:w-auto sm:min-h-0"
+        >
           Cancel
         </Button>
-        <Button variant="danger" onClick={onConfirm} disabled={isPending}>
+        <Button
+          variant="danger"
+          onClick={onConfirm}
+          disabled={isPending}
+          className="w-full min-h-[44px] sm:w-auto sm:min-h-0"
+        >
           {isPending ? 'Working...' : confirmLabel}
         </Button>
       </div>
@@ -374,9 +390,9 @@ export function Drawer({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="h-full w-full max-w-md overflow-y-auto border-l border-border-soft bg-surface p-6 shadow-2xl focus:outline-none"
+        className="flex h-[100dvh] w-full max-w-md flex-col border-l border-border-soft bg-surface shadow-2xl focus:outline-none"
       >
-        <div className="flex items-start justify-between gap-4 mb-6">
+        <div className="flex shrink-0 items-start justify-between gap-4 px-5 pt-[calc(1.25rem+env(safe-area-inset-top))] pb-4 sm:px-6 sm:pt-6 sm:pb-5">
           <div>
             <h2 id={titleId} className="text-lg font-semibold text-ink">
               {title}
@@ -386,13 +402,15 @@ export function Drawer({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer"
+            className="flex h-11 w-11 -mr-2 -mt-1 shrink-0 items-center justify-center rounded-xl text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer sm:h-auto sm:w-auto sm:mr-0 sm:mt-0 sm:rounded-lg sm:p-1.5"
             aria-label="Close drawer"
           >
-            <X className="h-4 w-4" />
+            <X className="h-5 w-5 sm:h-4 sm:w-4" />
           </button>
         </div>
-        {children}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:px-6 sm:pb-6">
+          {children}
+        </div>
       </div>
     </div>
   );

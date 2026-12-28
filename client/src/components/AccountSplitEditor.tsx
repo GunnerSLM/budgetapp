@@ -158,6 +158,7 @@ export function AccountSplitEditor({
             </Select>
             <Input
               aria-label={`Account split line ${idx + 1} ${isPercent ? 'percentage' : 'amount'}`}
+              inputMode="decimal"
               value={row.value}
               onChange={(e) => {
                 const next = [...rows];

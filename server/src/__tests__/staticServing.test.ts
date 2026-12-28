@@ -63,6 +63,45 @@ describe('Static asset serving and SPA fallback', () => {
     expect(postNonApiRes.status).toBe(404);
   });
 
+  it('serves PWA manifest, icon assets, and service worker directly without SPA HTML fallback', async () => {
+    fs.mkdirSync(path.join(tmpDir, 'icons'), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpDir, 'manifest.webmanifest'),
+      JSON.stringify({ name: 'BudgetApp', display: 'standalone', start_url: '/' }),
+    );
+    const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    fs.writeFileSync(path.join(tmpDir, 'icons', 'icon-192.png'), pngSignature);
+    fs.writeFileSync(path.join(tmpDir, 'sw.js'), 'self.addEventListener("install", () => {});');
+
+    const app = createApp(db, { clientDistDir: tmpDir });
+
+    const manifestRes = await app.request('/manifest.webmanifest');
+    expect(manifestRes.status).toBe(200);
+    expect(manifestRes.headers.get('content-type')).toContain('application/manifest+json');
+    const manifestJson = await manifestRes.json();
+    expect(manifestJson).toMatchObject({ name: 'BudgetApp', display: 'standalone' });
+
+    const iconRes = await app.request('/icons/icon-192.png');
+    expect(iconRes.status).toBe(200);
+    expect(iconRes.headers.get('content-type')).toContain('image/png');
+    expect(Buffer.from(await iconRes.arrayBuffer())).toEqual(pngSignature);
+
+    const swRes = await app.request('/sw.js');
+    expect(swRes.status).toBe(200);
+    expect(swRes.headers.get('content-type')).toMatch(/javascript/);
+    expect(await swRes.text()).toContain('self.addEventListener');
+
+    // SPA routes and /api/* 404 remain intact
+    const spaRes = await app.request('/budget');
+    expect(spaRes.status).toBe(200);
+    expect(spaRes.headers.get('content-type')).toContain('text/html');
+    expect(await spaRes.text()).toContain('BudgetApp SPA');
+
+    const missingApiRes = await app.request('/api/not-found');
+    expect(missingApiRes.status).toBe(404);
+    expect(await missingApiRes.text()).not.toContain('BudgetApp SPA');
+  });
+
   it('disables static serving cleanly when clientDistDir is missing or null', async () => {
     const appNull = createApp(db, { clientDistDir: null });
     expect((await appNull.request('/')).status).toBe(404);

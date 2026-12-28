@@ -183,6 +183,7 @@ export function CategoryModal({
               <Label htmlFor="cat-limit">Default Monthly Limit</Label>
               <Input
                 id="cat-limit"
+                inputMode="decimal"
                 value={defaultLimit}
                 onChange={(e) => setDefaultLimit(e.target.value)}
                 placeholder="0.00"

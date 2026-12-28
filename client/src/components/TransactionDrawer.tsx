@@ -122,28 +122,37 @@ export function TransactionDrawer({
             <button
               type="button"
               onClick={() => setRuleModalOpen(true)}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-sage hover:underline cursor-pointer"
+              className="inline-flex min-h-[44px] items-center gap-1.5 text-left text-xs font-medium text-sage hover:underline cursor-pointer sm:min-h-0"
             >
-              <Sparkles className="h-3.5 w-3.5" />
+              <Sparkles className="h-3.5 w-3.5 shrink-0" />
               Create auto-categorization rule for &ldquo;{formState.payee.trim()}&rdquo;
             </button>
           ) : null
         }
         footer={
-          <div className="flex items-center justify-between pt-4 border-t border-border-soft">
+          <div className="flex flex-col-reverse gap-2 pt-4 border-t border-border-soft sm:flex-row sm:items-center sm:justify-between">
             <Button
               variant="danger"
+              className="min-h-[44px] w-full sm:min-h-0 sm:w-auto"
               onClick={() => setConfirmDeleteOpen(true)}
               disabled={deleteTx.isPending}
             >
               <Trash2 className="h-4 w-4" />
               {transaction.isTransfer ? 'Delete Both Sides' : 'Delete'}
             </Button>
-            <div className="flex gap-2">
-              <Button variant="secondary" onClick={onClose}>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="secondary"
+                className="min-h-[44px] flex-1 sm:min-h-0 sm:flex-initial"
+                onClick={onClose}
+              >
                 Cancel
               </Button>
-              <Button type="submit" disabled={updateTx.isPending}>
+              <Button
+                type="submit"
+                className="min-h-[44px] flex-1 sm:min-h-0 sm:flex-initial"
+                disabled={updateTx.isPending}
+              >
                 {updateTx.isPending ? 'Saving...' : 'Save Changes'}
               </Button>
             </div>

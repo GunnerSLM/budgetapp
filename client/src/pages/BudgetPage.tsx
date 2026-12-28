@@ -134,7 +134,7 @@ export function BudgetPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-ink">Budget</h1>
           <p className="text-sm text-ink-muted mt-0.5">
@@ -142,11 +142,12 @@ export function BudgetPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
           <MonthSwitcher month={month} onChange={setMonth} locale={locale} />
           <Button
             variant="secondary"
             size="sm"
+            className="min-h-[44px] w-full sm:min-h-0 sm:w-auto"
             onClick={() => {
               setEditingGroup(null);
               setGroupModalOpen(true);
@@ -160,8 +161,8 @@ export function BudgetPage() {
 
       {/* Summary strip */}
       {budget && (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <Card className="p-5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
+          <Card className="p-4 sm:p-5">
             <div className="text-xs font-medium text-ink-muted">Monthly Budget</div>
             <div className="mt-1.5 text-2xl font-semibold tabular-nums text-ink">
               {formatCents(budget.summary.totalEffectiveBudgetCents, currency, locale)}
@@ -173,7 +174,7 @@ export function BudgetPage() {
             </div>
           </Card>
 
-          <Card className="p-5">
+          <Card className="p-4 sm:p-5">
             <div className="text-xs font-medium text-ink-muted">Spent This Month</div>
             <div className="mt-1.5 text-2xl font-semibold tabular-nums text-ink">
               {formatCents(budget.summary.totalSpentCents, currency, locale)}
@@ -186,7 +187,7 @@ export function BudgetPage() {
             </div>
           </Card>
 
-          <Card className="p-5">
+          <Card className="p-4 sm:p-5">
             <div className="text-xs font-medium text-ink-muted">Remaining</div>
             <div
               className={`mt-1.5 text-2xl font-semibold tabular-nums ${
@@ -203,7 +204,7 @@ export function BudgetPage() {
       )}
 
       {budget && budget.summary.uncategorizedExpenseCents > 0 && (
-        <div className="rounded-2xl border border-amber/30 bg-amber-soft/70 px-4 py-3 text-xs text-amber flex items-center justify-between">
+        <div className="rounded-2xl border border-amber/30 bg-amber-soft/70 px-4 py-3 text-xs text-amber flex flex-wrap items-center justify-between gap-2">
           <span>
             You have{' '}
             <strong className="tabular-nums">
@@ -246,13 +247,13 @@ export function BudgetPage() {
           )}
           {expenseGroups.map((group) => (
             <Card key={group.id} className="overflow-hidden">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-soft bg-surface-subtle/40 px-5 py-3.5">
-                <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-semibold text-ink">{group.name}</h2>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-soft bg-surface-subtle/40 px-4 py-3 sm:px-5 sm:py-3.5">
+                <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+                  <h2 className="truncate text-sm font-semibold text-ink">{group.name}</h2>
                   <button
                     type="button"
                     onClick={() => openEditGroup(group.id)}
-                    className="rounded-lg p-1 text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer"
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer sm:h-auto sm:w-auto sm:p-1"
                     title="Edit group"
                     aria-label={`Edit ${group.name} group`}
                   >
@@ -260,7 +261,7 @@ export function BudgetPage() {
                   </button>
                 </div>
 
-                <div className="flex items-center gap-4 text-xs text-ink-muted tabular-nums">
+                <div className="flex w-full flex-wrap items-center justify-between gap-2 text-xs text-ink-muted tabular-nums sm:w-auto sm:justify-end sm:gap-4">
                   <span>
                     Spent:{' '}
                     <strong className="text-ink">
@@ -271,7 +272,7 @@ export function BudgetPage() {
                   <button
                     type="button"
                     onClick={() => openAddCategory(group.id)}
-                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-sage hover:bg-sage-soft cursor-pointer"
+                    className="inline-flex min-h-[44px] items-center gap-1 rounded-lg px-3 py-2 text-xs font-medium text-sage hover:bg-sage-soft cursor-pointer sm:min-h-0 sm:px-2 sm:py-1"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Category
@@ -280,11 +281,12 @@ export function BudgetPage() {
               </div>
 
               {group.categories.length === 0 ? (
-                <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-6 text-xs text-ink-muted">
+                <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-6 text-xs text-ink-muted sm:px-5">
                   <span>No categories in this group yet.</span>
                   <Button
                     variant="secondary"
                     size="sm"
+                    className="min-h-[44px] sm:min-h-0"
                     onClick={() => openAddCategory(group.id)}
                   >
                     <Plus className="h-3.5 w-3.5" />
@@ -298,14 +300,14 @@ export function BudgetPage() {
                     const isOver = cat.remainingCents < 0;
 
                     return (
-                      <div key={cat.id} className="px-5 py-4 space-y-2.5">
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <div className="flex items-center gap-2.5 min-w-0">
+                      <div key={cat.id} className="px-4 py-3.5 sm:px-5 sm:py-4 space-y-2.5">
+                        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 min-w-0">
                             <span
                               className="h-2.5 w-2.5 shrink-0 rounded-full"
                               style={{ backgroundColor: cat.color ?? DEFAULT_CATEGORY_COLOR }}
                             />
-                            <span className="text-sm font-medium text-ink truncate">
+                            <span className="text-sm font-medium text-ink break-words sm:truncate">
                               {cat.name}
                             </span>
 
@@ -325,11 +327,11 @@ export function BudgetPage() {
                                   type="button"
                                   onClick={() => handleClearOverride(cat.id)}
                                   disabled={clearOverride.isPending}
-                                  className="rounded-lg p-1 text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer disabled:opacity-50"
+                                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer disabled:opacity-50 sm:h-auto sm:w-auto sm:p-1"
                                   title="Reset to default monthly limit"
                                   aria-label={`Reset ${cat.name} to default monthly limit`}
                                 >
-                                  <RotateCcw className="h-3 w-3" />
+                                  <RotateCcw className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                                 </button>
                               </span>
                             )}
@@ -337,7 +339,7 @@ export function BudgetPage() {
                             <button
                               type="button"
                               onClick={() => openEditCategory(cat)}
-                              className="rounded-lg p-1 text-ink-muted/70 hover:bg-surface-subtle hover:text-ink cursor-pointer"
+                              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-muted/70 hover:bg-surface-subtle hover:text-ink cursor-pointer sm:h-auto sm:w-auto sm:p-1"
                               title="Edit category settings"
                               aria-label={`Edit ${cat.name} category`}
                             >
@@ -346,25 +348,26 @@ export function BudgetPage() {
                           </div>
 
                           {/* Right side: spent / editable limit / remaining */}
-                          <div className="flex items-center gap-4 text-sm tabular-nums">
+                          <div className="flex items-center justify-between gap-3 text-sm tabular-nums sm:justify-end sm:gap-4">
                             {isEditing ? (
                               <form
                                 onSubmit={(e: React.FormEvent) => {
                                   e.preventDefault();
                                   commitInlineEdit(cat.id);
                                 }}
-                                className="flex flex-wrap items-center gap-2"
+                                className="flex w-full flex-wrap items-center gap-2 sm:w-auto"
                               >
                                 <input
+                                  inputMode="decimal"
                                   value={limitDraft}
                                   onChange={(e) => setLimitDraft(e.target.value)}
                                   onKeyDown={(e) => {
                                     if (e.key === 'Escape') cancelInlineEdit();
                                   }}
-                                  className="w-24 rounded-lg border border-sage bg-surface px-2.5 py-1 text-right text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-sage/20"
+                                  className="min-h-[44px] w-28 flex-1 rounded-lg border border-sage bg-surface px-3 py-2 text-right text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-sage/20 sm:min-h-0 sm:w-24 sm:flex-initial sm:px-2.5 sm:py-1"
                                   autoFocus
                                 />
-                                <label className="inline-flex items-center gap-1 text-xs text-ink-muted cursor-pointer">
+                                <label className="inline-flex min-h-[44px] items-center gap-1.5 px-1 text-xs text-ink-muted cursor-pointer sm:min-h-0 sm:px-0">
                                   <input
                                     type="checkbox"
                                     checked={applyToDefault}
@@ -375,33 +378,33 @@ export function BudgetPage() {
                                 </label>
                                 <button
                                   type="submit"
-                                  className="rounded-lg bg-sage p-1.5 text-white hover:opacity-90 cursor-pointer"
+                                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-sage text-white hover:opacity-90 cursor-pointer sm:h-auto sm:w-auto sm:p-1.5"
                                   title="Save limit"
                                   aria-label={`Save limit for ${cat.name}`}
                                 >
-                                  <Check className="h-3.5 w-3.5" />
+                                  <Check className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                                 </button>
                                 <button
                                   type="button"
                                   onClick={cancelInlineEdit}
-                                  className="rounded-lg p-1.5 text-ink-muted hover:bg-surface-subtle cursor-pointer"
+                                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-subtle cursor-pointer sm:h-auto sm:w-auto sm:p-1.5"
                                   title="Cancel"
                                   aria-label="Cancel editing limit"
                                 >
-                                  <X className="h-3.5 w-3.5" />
+                                  <X className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                                 </button>
                               </form>
                             ) : (
                               <>
-                                <div className="text-right">
+                                <div className="flex flex-wrap items-center gap-x-1 text-left sm:text-right">
                                   <span className="font-medium text-ink">
                                     {formatCents(cat.spentCents, currency, locale)}
                                   </span>
-                                  <span className="text-ink-muted"> / </span>
+                                  <span className="text-ink-muted">/</span>
                                   <button
                                     type="button"
                                     onClick={() => startInlineEdit(cat)}
-                                    className="rounded-lg px-1.5 py-0.5 text-ink-muted hover:bg-surface-subtle hover:text-ink transition-colors cursor-pointer underline decoration-dotted underline-offset-4"
+                                    className="inline-flex min-h-[44px] items-center rounded-lg px-2.5 py-1.5 text-ink-muted hover:bg-surface-subtle hover:text-ink transition-colors cursor-pointer underline decoration-dotted underline-offset-4 sm:min-h-0 sm:px-1.5 sm:py-0.5"
                                     title="Click to edit monthly limit"
                                   >
                                     {formatCents(cat.limitCents, currency, locale)}
@@ -409,7 +412,7 @@ export function BudgetPage() {
                                 </div>
 
                                 <div
-                                  className={`min-w-[88px] text-right font-semibold ${
+                                  className={`shrink-0 text-right font-semibold sm:min-w-[88px] ${
                                     isOver ? 'text-terracotta' : 'text-sage'
                                   }`}
                                 >
@@ -437,7 +440,7 @@ export function BudgetPage() {
           {/* Income Summary Card */}
           {incomeGroups.length > 0 && (
             <Card className="overflow-hidden">
-              <div className="flex items-center justify-between border-b border-border-soft bg-surface-subtle/40 px-5 py-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-soft bg-surface-subtle/40 px-4 py-3 sm:px-5 sm:py-3.5">
                 <h2 className="text-sm font-semibold text-ink">Income</h2>
                 <span className="text-xs font-semibold tabular-nums text-sage">
                   {formatCents(budget?.summary.totalIncomeCents ?? 0, currency, locale)} received
@@ -447,16 +450,16 @@ export function BudgetPage() {
                 {incomeGroups.flatMap((g) => g.categories).map((cat) => (
                   <div
                     key={cat.id}
-                    className="flex items-center justify-between px-5 py-3 text-sm"
+                    className="flex items-center justify-between gap-3 px-4 py-3 text-sm sm:px-5"
                   >
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
                       <span
-                        className="h-2.5 w-2.5 rounded-full"
+                        className="h-2.5 w-2.5 shrink-0 rounded-full"
                         style={{ backgroundColor: cat.color ?? DEFAULT_CATEGORY_COLOR }}
                       />
-                      <span className="text-ink">{cat.name}</span>
+                      <span className="truncate text-ink">{cat.name}</span>
                     </div>
-                    <span className="font-medium tabular-nums text-sage">
+                    <span className="shrink-0 font-medium tabular-nums text-sage">
                       {formatCents(cat.spentCents, currency, locale, { showSign: true })}
                     </span>
                   </div>

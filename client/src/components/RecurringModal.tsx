@@ -220,6 +220,7 @@ export function RecurringModal({
             <Label htmlFor="rec-amount">Expected Amount</Label>
             <Input
               id="rec-amount"
+              inputMode="decimal"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               placeholder="0.00"
