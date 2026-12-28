@@ -25,9 +25,7 @@ const HOUSEHOLD_OWNER_ROUTES = new Set(['admin.ts', 'members.ts']);
  *   set (the ratchet test fails if a listed file is already clean).
  */
 const LEGACY_ROUTE_DB_IMPORTS = new Set([
-  'accounts.ts',
   'imports.ts', // Issue #16
-  'recurring.ts',
 ]);
 
 const DISALLOWED_ROUTE_IMPORT_PATTERNS = [

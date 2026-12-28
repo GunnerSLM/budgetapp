@@ -3,10 +3,13 @@ import { and, desc, eq, gte, inArray, isNotNull, isNull, lte, or, sql, type SQL 
 import {
   findAccountSplitAllocationIssues,
   type AccountSplitAllocationInput,
+  type AccountWithBalance,
+  type CreateAccountInput,
   type CreateTransactionInput,
   type TransactionDetail,
   type TransactionSplit,
   type TransactionSplitInput,
+  type UpdateAccountInput,
   type UpdateTransactionInput,
 } from '@budgetapp/shared';
 import { accounts, categories, transactions } from '../db/schema.js';
@@ -617,6 +620,43 @@ export function deleteTransaction(
   });
 
   return { deleted: true, id, deletedPeerId: existing.transferPeerId ?? null };
+}
+
+export function createAccount(
+  workspace: MemberWorkspace,
+  input: CreateAccountInput,
+): AccountWithBalance {
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+
+  workspace.insert(accounts, {
+    id,
+    name: input.name,
+    type: input.type,
+    openingBalanceCents: input.openingBalanceCents,
+    openingBalanceDate: input.openingBalanceDate,
+    isArchived: false,
+    createdAt: now,
+  });
+
+  return workspace.getAccountWithBalance(id)!;
+}
+
+export function updateAccount(
+  workspace: MemberWorkspace,
+  id: string,
+  input: UpdateAccountInput,
+): AccountWithBalance {
+  const existing = workspace.findById(accounts, id);
+  if (!existing) {
+    throw new LedgerError('NOT_FOUND', 'Account not found');
+  }
+
+  if (hasPatchValues(input)) {
+    workspace.updateById(accounts, id, input);
+  }
+
+  return workspace.getAccountWithBalance(id)!;
 }
 
 export function deleteAccount(
