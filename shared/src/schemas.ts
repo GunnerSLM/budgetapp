@@ -715,6 +715,20 @@ export const createImportProfileSchema = csvColumnMappingSchema.extend({
 });
 export type CreateImportProfileInput = z.infer<typeof createImportProfileSchema>;
 
+export const updateImportProfileSchema = z.object({
+  name: z.string().trim().min(1, 'Profile name is required').max(100).optional(),
+  accountId: z.string().min(1).nullable().optional(),
+  dateColumn: z.string().min(1).optional(),
+  dateFormat: z.string().optional(),
+  payeeColumn: z.string().min(1).optional(),
+  amountColumn: z.string().nullable().optional(),
+  inflowColumn: z.string().nullable().optional(),
+  outflowColumn: z.string().nullable().optional(),
+  invertSign: z.boolean().optional(),
+  skipRows: z.number().int().min(0).optional(),
+});
+export type UpdateImportProfileInput = z.infer<typeof updateImportProfileSchema>;
+
 export interface ImportProfileDetail {
   id: string;
   name: string;

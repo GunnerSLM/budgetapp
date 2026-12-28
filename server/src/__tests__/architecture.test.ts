@@ -25,9 +25,7 @@ const HOUSEHOLD_OWNER_ROUTES = new Set(['admin.ts', 'members.ts']);
  * - When a route is refactored behind its domain service, remove it from this
  *   set (the ratchet test fails if a listed file is already clean).
  */
-const LEGACY_ROUTE_DB_IMPORTS = new Set([
-  'imports.ts', // Issue #16
-]);
+const LEGACY_ROUTE_DB_IMPORTS = new Set<string>();
 
 const DISALLOWED_ROUTE_IMPORT_PATTERNS = [
   /^drizzle-orm(?:\/.*)?$/,
