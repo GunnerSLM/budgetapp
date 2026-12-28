@@ -7,7 +7,7 @@ Self-hosted SQLite budgeting app (`shared`, `server`, `client` npm workspaces) w
 - **Domain language & architecture decisions**: [GLOSSARY.md](./GLOSSARY.md) and [docs/adr/](./docs/adr/) — read before naming symbols, error messages, or changing seams.
 - **Coding & review standards**: [CODING_STANDARDS.md](./CODING_STANDARDS.md) — backend seam/error patterns, frontend conventions, and testing expectations (consult during review and UI/API work).
 - **Product specs & backlog**: [DESIGN.md](./DESIGN.md) (note: CSV/OFX import uses a custom zero-dependency parser in `server/src/services/importService.ts`, not PapaParse) and [REFINEMENTS.md](./REFINEMENTS.md).
-- **Verification**: run `npm run check` (`npm test && npm run build`; also runs in `.githooks/pre-commit` and CI). After editing `server/src/db/schema.ts`, run `npm run db:generate` and commit the generated migration + snapshot in `server/drizzle/`.
+- **Verification**: run `npm run check` (`npm test && npm run build && npm run lint:unused`; also runs in `.githooks/pre-commit` and CI). After editing `server/src/db/schema.ts`, run `npm run db:generate` and commit the generated migration + snapshot in `server/drizzle/`.
 
 ## Non-Negotiable Domain & Financial Invariants
 
