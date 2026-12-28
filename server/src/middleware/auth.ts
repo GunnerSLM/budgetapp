@@ -10,7 +10,7 @@ import {
   type MemberWorkspace,
 } from '../services/memberWorkspace.js';
 
-export interface AppVariables {
+interface AppVariables {
   member: Member;
   workspace: MemberWorkspace;
 }
@@ -31,7 +31,7 @@ export interface AuthConfig {
   publicUrl?: string | null;
 }
 
-export function loadAuthConfig(env: NodeJS.ProcessEnv = process.env): AuthConfig {
+function loadAuthConfig(env: NodeJS.ProcessEnv = process.env): AuthConfig {
   return {
     trustProxy: env.TRUST_PROXY === 'true',
     nodeEnv: env.NODE_ENV ?? 'development',
@@ -176,7 +176,7 @@ type ExtractResult =
   | { ok: true; identity: AuthenticatedIdentity }
   | { ok: false; error: string };
 
-export function extractIdentity(c: Context, config: AuthConfig): ExtractResult {
+function extractIdentity(c: Context, config: AuthConfig): ExtractResult {
   if (config.trustProxy) {
     const externalIdentity = c.req.header(config.headerUser)?.trim();
     if (!externalIdentity) {

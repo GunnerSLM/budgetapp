@@ -11,7 +11,7 @@ import { hasPatchValues } from '../lib/http.js';
 import type { MemberWorkspace } from './memberWorkspace.js';
 import { uncategorizedTransactionCondition } from './ledgerService.js';
 
-export type RuleRecord = typeof categorizationRules.$inferSelect;
+type RuleRecord = typeof categorizationRules.$inferSelect;
 
 export type RuleErrorCode = 'VALIDATION' | 'NOT_FOUND';
 

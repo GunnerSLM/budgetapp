@@ -243,13 +243,6 @@ export function useTrends(months: 6 | 12, endMonth?: string) {
   });
 }
 
-export function useTransactions(filters: TransactionFilters = {}) {
-  return useQuery({
-    queryKey: ['transactions', filters],
-    queryFn: () => api.getTransactions(filters),
-  });
-}
-
 export function useInfiniteTransactions(
   filters: Omit<TransactionFilters, 'limit' | 'offset'> = {},
   pageSize = 50,

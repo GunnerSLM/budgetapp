@@ -20,7 +20,7 @@ import {
   type UncategorizedMonthTotals,
 } from './ledgerService.js';
 
-export type MemberScopedTable =
+type MemberScopedTable =
   | typeof settings
   | typeof accounts
   | typeof categoryGroups
@@ -31,19 +31,19 @@ export type MemberScopedTable =
   | typeof categorizationRules
   | typeof importProfiles;
 
-export type MemberEntityTable = Exclude<MemberScopedTable, typeof settings>;
+type MemberEntityTable = Exclude<MemberScopedTable, typeof settings>;
 
 type DbTransaction = Parameters<Parameters<AppDatabase['transaction']>[0]>[0];
 type DbHandle = AppDatabase | DbTransaction;
 
-export interface FindAllOptions {
+interface FindAllOptions {
   where?: SQL;
   orderBy?: (SQL | AnySQLiteColumn)[];
   limit?: number;
   offset?: number;
 }
 
-export interface SplitInsertInput {
+interface SplitInsertInput {
   categoryId: string;
   amountCents: number;
   memo?: string | null;
