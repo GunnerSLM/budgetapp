@@ -136,7 +136,7 @@ export function App() {
           />
 
           <main className="flex-1 min-w-0 overflow-y-auto">
-            <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
+            <div className="mx-auto max-w-5xl px-4 pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:px-6 sm:pt-8 md:pb-8">
               <ErrorBoundary>
                 <Suspense fallback={<PageSkeleton />}>
                   <Routes>
