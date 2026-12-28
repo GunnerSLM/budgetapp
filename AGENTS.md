@@ -22,6 +22,7 @@ Self-hosted SQLite budgeting app (`shared`, `server`, `client` npm workspaces) w
 
 - **ESM extensions**: all relative imports in `server/src/` require `.js` extensions (enforced by `server/src/__tests__/architecture.test.ts`).
 - **Shared workspace**: `@budgetapp/shared` exports `./src/index.ts` directly; `tsx` and Vite consume it without a prior compile step.
+- **Git worktrees**: run `npm ci --prefer-offline --no-audit --no-fund` in new worktrees rather than symlinking `node_modules`, so `@budgetapp/shared` resolves to the worktree's own `shared/`.
 - **Route seams**: Member-scoped route factories take no arguments and use `c.get('workspace')` (`MemberWorkspace`); Household Owner routes (`admin.ts`, `members.ts`) take `db: AppDatabase` and delegate to `memberService`. Enforced by `architecture.test.ts`.
 - **SQLite lifecycle**: `createDatabase()` enables `WAL`, `busy_timeout = 5000`, `foreign_keys = ON`, and auto-runs migrations. Tests use `createDatabase(':memory:')` (or temp dirs for WAL backups) and close `sqlite` in `afterEach`/`afterAll`.
 
