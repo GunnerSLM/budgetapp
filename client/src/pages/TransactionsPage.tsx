@@ -167,10 +167,10 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-ink">Transactions</h1>
-          <p className="text-sm text-ink-muted mt-0.5">
+          <p className="text-sm text-ink-muted mt-0.5 tabular-nums">
             {data
               ? `${totalCount} transaction${totalCount === 1 ? '' : 's'}`
               : 'Your personal ledger'}
@@ -180,6 +180,7 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
           {transactions.length > 0 && (
             <Button
               variant="secondary"
+              className="min-h-[44px] flex-1 whitespace-nowrap sm:min-h-0 sm:flex-initial"
               onClick={() =>
                 exportTransactionsToCsv(
                   transactions,
@@ -191,11 +192,18 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
               Export CSV
             </Button>
           )}
-          <Button variant="secondary" onClick={() => setImportOpen(true)}>
+          <Button
+            variant="secondary"
+            className="min-h-[44px] flex-1 whitespace-nowrap sm:min-h-0 sm:flex-initial"
+            onClick={() => setImportOpen(true)}
+          >
             <Upload className="h-4 w-4" />
             Import CSV / OFX
           </Button>
-          <Button onClick={onOpenQuickAdd}>
+          <Button
+            className="min-h-[44px] w-full sm:min-h-0 sm:w-auto"
+            onClick={onOpenQuickAdd}
+          >
             <Plus className="h-4 w-4" />
             Add Transaction
           </Button>
@@ -203,15 +211,15 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
       </div>
 
       {/* Filter bar */}
-      <Card className="p-4 space-y-3">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[1.5fr_1fr_1fr_150px]">
-          <div className="relative">
+      <Card className="p-3.5 sm:p-4 space-y-3">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3 lg:grid-cols-[1.5fr_1fr_1fr_150px]">
+          <div className="relative min-w-0">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
             <Input
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Search payee or notes..."
-              className="pl-9"
+              className="min-h-[44px] pl-9 sm:min-h-0"
               aria-label="Search payee or notes"
             />
           </div>
@@ -219,6 +227,7 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
           <Select
             value={accountId}
             onChange={(e) => updateParam('accountId', e.target.value || null)}
+            className="min-h-[44px] min-w-0 sm:min-h-0"
             aria-label="Filter by account"
           >
             <option value="">All accounts</option>
@@ -234,6 +243,7 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
             emptyLabel="All categories"
             value={categoryId}
             onChange={(e) => updateParam('categoryId', e.target.value || null)}
+            className="min-h-[44px] min-w-0 sm:min-h-0"
             aria-label="Filter by category"
           />
 
@@ -241,6 +251,7 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
             type="month"
             value={month}
             onChange={(e) => updateParam('month', e.target.value || null)}
+            className="min-h-[44px] min-w-0 sm:min-h-0"
             aria-label="Filter by month"
           />
         </div>
@@ -264,7 +275,7 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
                 { replace: true },
               );
             }}
-            className={`rounded-full px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
+            className={`inline-flex min-h-[44px] items-center rounded-full px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer sm:min-h-0 sm:px-3 sm:py-1 ${
               uncategorizedOnly
                 ? 'bg-amber-soft text-amber'
                 : 'bg-surface-subtle text-ink-muted hover:text-ink'
@@ -290,7 +301,7 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
                 { replace: true },
               );
             }}
-            className={`rounded-full px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
+            className={`inline-flex min-h-[44px] items-center rounded-full px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer sm:min-h-0 sm:px-3 sm:py-1 ${
               transfersOnly
                 ? 'bg-sage-soft text-sage'
                 : 'bg-surface-subtle text-ink-muted hover:text-ink'
@@ -303,7 +314,7 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
             <button
               type="button"
               onClick={clearFilters}
-              className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-ink-muted hover:text-ink cursor-pointer"
+              className="ml-auto inline-flex min-h-[44px] items-center gap-1 px-2 text-xs font-medium text-ink-muted hover:text-ink cursor-pointer sm:min-h-0 sm:px-0"
             >
               <X className="h-3.5 w-3.5" />
               Clear filters
@@ -360,10 +371,10 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
                     key={tx.id}
                     type="button"
                     onClick={() => setSelectedTx(tx)}
-                    className="flex w-full items-center justify-between gap-4 px-5 py-3.5 text-left transition-colors hover:bg-surface-subtle/50 cursor-pointer"
+                    className="flex min-h-[60px] w-full items-start justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-surface-subtle/50 cursor-pointer sm:min-h-0 sm:items-center sm:gap-4 sm:px-5"
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
                         <span className="truncate text-sm font-medium text-ink">{tx.payee}</span>
                         {tx.notes && (
                           <span className="hidden truncate text-xs text-ink-muted sm:inline">
@@ -371,33 +382,37 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
                           </span>
                         )}
                       </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-2">
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                         {tx.isTransfer ? (
-                          <Badge tone="sage">
-                            <ArrowLeftRight className="h-3 w-3" />
-                            Transfer{' '}
-                            {tx.transferPeerAccountName
-                              ? `↔ ${tx.transferPeerAccountName}`
-                              : ''}
+                          <Badge tone="sage" className="max-w-full">
+                            <ArrowLeftRight className="h-3 w-3 shrink-0" />
+                            <span className="truncate">
+                              Transfer{' '}
+                              {tx.transferPeerAccountName
+                                ? `↔ ${tx.transferPeerAccountName}`
+                                : ''}
+                            </span>
                           </Badge>
                         ) : tx.splits.length >= 2 ? (
                           <Badge tone="neutral">
-                            <Split className="h-3 w-3" />
+                            <Split className="h-3 w-3 shrink-0" />
                             Split ({tx.splits.length})
                           </Badge>
                         ) : tx.categoryName ? (
-                          <Badge tone="neutral">{tx.categoryName}</Badge>
+                          <Badge tone="neutral" className="max-w-full">
+                            <span className="truncate">{tx.categoryName}</span>
+                          </Badge>
                         ) : (
                           <Badge tone="amber">Uncategorized</Badge>
                         )}
                         {tx.accountName && (
-                          <span className="text-xs text-ink-muted">{tx.accountName}</span>
+                          <span className="truncate text-xs text-ink-muted">{tx.accountName}</span>
                         )}
                       </div>
                     </div>
 
                     <div
-                      className={`shrink-0 text-sm font-semibold tabular-nums ${
+                      className={`shrink-0 text-right text-sm font-semibold tabular-nums ${
                         tx.isTransfer
                           ? 'text-ink-muted'
                           : tx.amountCents > 0
@@ -415,11 +430,12 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
 
           {hasNextPage && (
             <div className="flex flex-col items-center gap-2 pt-2">
-              <p className="text-xs text-ink-muted">
+              <p className="text-xs text-ink-muted tabular-nums">
                 Showing {transactions.length} of {totalCount} transactions
               </p>
               <Button
                 variant="secondary"
+                className="min-h-[44px] w-full sm:min-h-0 sm:w-auto"
                 onClick={() => fetchNextPage()}
                 disabled={isFetchingNextPage}
               >

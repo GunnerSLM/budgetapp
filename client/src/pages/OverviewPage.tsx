@@ -57,7 +57,7 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-ink">Overview</h1>
           <p className="text-sm text-ink-muted mt-0.5">
@@ -65,9 +65,9 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
           <MonthSwitcher month={month} onChange={setMonth} locale={locale} />
-          <Button onClick={onOpenQuickAdd}>
+          <Button onClick={onOpenQuickAdd} className="min-h-[44px] w-full sm:min-h-0 sm:w-auto">
             <Plus className="h-4 w-4" />
             Add Transaction
           </Button>
@@ -76,7 +76,7 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
 
       {/* Onboarding prompt if no accounts yet */}
       {accounts.length === 0 && (
-        <Card className="p-6 flex flex-wrap items-center justify-between gap-4 bg-sage-soft/50 border-sage/20">
+        <Card className="p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4 bg-sage-soft/50 border-sage/20">
           <div>
             <h2 className="text-sm font-semibold text-ink">Welcome to BudgetApp</h2>
             <p className="text-xs text-ink-muted mt-0.5">
@@ -85,7 +85,7 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
             </p>
           </div>
           <Link to="/accounts">
-            <Button size="sm">
+            <Button size="sm" className="min-h-[44px] sm:min-h-0">
               Set up Accounts <ArrowRight className="h-3.5 w-3.5" />
             </Button>
           </Link>
@@ -103,8 +103,8 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
       ) : (
         <>
           {/* 3 Warm Summary Cards */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <Card className="p-5">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-4">
+            <Card className="p-4 sm:p-5">
               <div className="text-xs font-medium text-ink-muted">Income</div>
               <div className="mt-1.5 text-2xl font-semibold tabular-nums text-sage">
                 {formatCents(summary.incomeCents, currency, locale)}
@@ -117,8 +117,8 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
               </div>
             </Card>
 
-            <Card className="p-5">
-              <div className="flex items-center justify-between">
+            <Card className="p-4 sm:p-5">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-ink-muted">Spent</span>
                 <span className="text-xs font-medium tabular-nums text-ink-muted">
                   {pctUsed}% of budget
@@ -135,7 +135,7 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
               </div>
             </Card>
 
-            <Card className="p-5">
+            <Card className="p-4 sm:p-5">
               <div className="text-xs font-medium text-ink-muted">Budget Remaining</div>
               <div
                 className={`mt-1.5 text-2xl font-semibold tabular-nums ${
@@ -151,8 +151,8 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
           </div>
 
           {summary.uncategorizedCount > 0 && (
-            <div className="flex items-center justify-between rounded-2xl border border-amber/30 bg-amber-soft/70 px-4 py-3 text-xs text-amber">
-              <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber/30 bg-amber-soft/70 px-4 py-3 text-xs text-amber">
+              <div className="flex items-center gap-2 min-w-0">
                 <AlertCircle className="h-4 w-4 shrink-0" />
                 <span>
                   {summary.uncategorizedCount} uncategorized{' '}
@@ -161,7 +161,7 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
               </div>
               <Link
                 to={`/transactions?month=${month}&uncategorized=1`}
-                className="font-semibold hover:underline"
+                className="inline-flex min-h-[44px] items-center font-semibold hover:underline sm:min-h-0"
               >
                 Review in Transactions →
               </Link>
@@ -171,14 +171,14 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
           {/* Upcoming Bills & Income */}
           {overview.upcomingRecurring.length > 0 && (
             <Card className="overflow-hidden">
-              <div className="flex items-center justify-between border-b border-border-soft px-5 py-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-soft px-4 py-3 sm:px-5 sm:py-3.5">
                 <div className="flex items-center gap-2">
-                  <CalendarClock className="h-4 w-4 text-sage" />
+                  <CalendarClock className="h-4 w-4 shrink-0 text-sage" />
                   <h2 className="text-sm font-semibold text-ink">Upcoming Bills & Income</h2>
                 </div>
                 <Link
                   to="/settings?tab=recurring"
-                  className="inline-flex items-center gap-1 text-xs font-medium text-sage hover:underline"
+                  className="inline-flex min-h-[44px] items-center gap-1 text-xs font-medium text-sage hover:underline sm:min-h-0"
                 >
                   Manage recurring <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
@@ -187,11 +187,11 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
                 {overview.upcomingRecurring.map((item) => (
                   <div
                     key={item.id}
-                    className="flex flex-wrap items-center justify-between gap-3 px-5 py-3"
+                    className="flex flex-col gap-2.5 px-4 py-3.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 sm:px-5 sm:py-3"
                   >
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-medium text-ink">{item.name}</span>
+                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                        <span className="text-sm font-medium text-ink break-words">{item.name}</span>
                         <Badge>{item.cadence}</Badge>
                         {item.categoryName && <Badge>{item.categoryName}</Badge>}
                       </div>
@@ -201,7 +201,7 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center justify-between gap-3 sm:justify-end">
                       <span
                         className={`text-sm font-semibold tabular-nums ${
                           item.amountCents > 0 ? 'text-sage' : 'text-ink'
@@ -212,6 +212,7 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
                       <Button
                         variant="secondary"
                         size="sm"
+                        className="min-h-[44px] min-w-[44px] px-4 sm:min-h-0 sm:min-w-0 sm:px-3"
                         disabled={loggingId === item.id}
                         onClick={async () => {
                           setLoggingId(item.id);
@@ -241,7 +242,7 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             {/* Budget Snapshot */}
             <Card className="flex flex-col overflow-hidden">
-              <div className="flex items-center justify-between border-b border-border-soft px-5 py-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-soft px-4 py-3.5 sm:px-5 sm:py-4">
                 <div>
                   <h2 className="text-sm font-semibold text-ink">Budget Snapshot</h2>
                   <p className="text-xs text-ink-muted mt-0.5">
@@ -250,7 +251,7 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
                 </div>
                 <Link
                   to={`/budget?month=${month}`}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-sage hover:underline"
+                  className="inline-flex min-h-[44px] items-center gap-1 text-xs font-medium text-sage hover:underline sm:min-h-0"
                 >
                   Full budget <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
@@ -265,8 +266,8 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
                   overview.budgetSnapshot.map((cat) => {
                     const isOver = cat.remainingCents < 0;
                     return (
-                      <div key={cat.id} className="px-5 py-3.5 space-y-2">
-                        <div className="flex items-center justify-between gap-2 text-sm">
+                      <div key={cat.id} className="px-4 py-3.5 sm:px-5 space-y-2">
+                        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-2 text-sm">
                           <div className="flex items-center gap-2 min-w-0">
                             <span
                               className="h-2.5 w-2.5 shrink-0 rounded-full"
@@ -277,16 +278,18 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
                               <RefreshCw className="h-3 w-3 shrink-0 text-sage" />
                             )}
                           </div>
-                          <div className="shrink-0 text-xs tabular-nums">
-                            <span className="font-semibold text-ink">
-                              {formatCents(cat.spentCents, currency, locale)}
-                            </span>
-                            <span className="text-ink-muted">
-                              {' '}
-                              / {formatCents(cat.effectiveLimitCents, currency, locale)}
+                          <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-xs tabular-nums sm:shrink-0 sm:justify-end">
+                            <span>
+                              <span className="font-semibold text-ink">
+                                {formatCents(cat.spentCents, currency, locale)}
+                              </span>
+                              <span className="text-ink-muted">
+                                {' '}
+                                / {formatCents(cat.effectiveLimitCents, currency, locale)}
+                              </span>
                             </span>
                             <span
-                              className={`ml-2 font-medium ${
+                              className={`font-medium ${
                                 isOver ? 'text-terracotta' : 'text-sage'
                               }`}
                             >
@@ -310,14 +313,14 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
 
             {/* Recent Activity */}
             <Card className="flex flex-col overflow-hidden">
-              <div className="flex items-center justify-between border-b border-border-soft px-5 py-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-soft px-4 py-3.5 sm:px-5 sm:py-4">
                 <div>
                   <h2 className="text-sm font-semibold text-ink">Recent Activity</h2>
                   <p className="text-xs text-ink-muted mt-0.5">Latest entries this month</p>
                 </div>
                 <Link
                   to={`/transactions?month=${month}`}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-sage hover:underline"
+                  className="inline-flex min-h-[44px] items-center gap-1 text-xs font-medium text-sage hover:underline sm:min-h-0"
                 >
                   All transactions <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
@@ -329,7 +332,12 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
                     <p className="text-xs text-ink-muted">
                       No transactions recorded for this month yet.
                     </p>
-                    <Button variant="secondary" size="sm" onClick={onOpenQuickAdd} className="mt-3">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={onOpenQuickAdd}
+                      className="mt-3 min-h-[44px] sm:min-h-0"
+                    >
                       <Plus className="h-3.5 w-3.5" />
                       Log a transaction
                     </Button>
@@ -340,11 +348,11 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
                       key={tx.id}
                       type="button"
                       onClick={() => setSelectedTx(tx)}
-                      className="flex w-full items-center justify-between gap-3 px-5 py-3 text-left hover:bg-surface-subtle/50 transition-colors cursor-pointer"
+                      className="flex min-h-[56px] w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-surface-subtle/50 transition-colors cursor-pointer sm:min-h-0 sm:px-5"
                     >
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="truncate text-sm font-medium text-ink">{tx.payee}</div>
-                        <div className="mt-0.5 flex items-center gap-2 text-xs text-ink-muted">
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-muted">
                           <span>{formatDisplayDate(tx.date, locale)}</span>
                           {tx.isTransfer ? (
                             <Badge tone="sage">
