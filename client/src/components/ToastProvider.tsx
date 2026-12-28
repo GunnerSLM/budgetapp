@@ -19,7 +19,7 @@ const ToastContext = createContext<ToastContextValue>({
 
 let nextToastId = 1;
 
-export function ToastStack({
+function ToastStack({
   toasts,
   onDismiss,
 }: {

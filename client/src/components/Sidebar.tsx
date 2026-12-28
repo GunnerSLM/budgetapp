@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard,
@@ -12,9 +12,8 @@ import {
   Moon,
   Leaf,
   MoreHorizontal,
-  X,
 } from 'lucide-react';
-import { Button, useAccessibleOverlay } from './ui';
+import { Button, Modal } from './ui';
 import { getMobilePageTitle, resolveMobileTab } from '../lib/mobileNav';
 
 const NAV_ITEMS = [
@@ -128,75 +127,39 @@ function MoreSheet({
   isDark: boolean;
   onToggleTheme: () => void;
 }) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const titleId = useId();
-  useAccessibleOverlay(open, onClose, containerRef);
-
-  if (!open) return null;
-
   return (
-    <div
-      data-overlay-open="true"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/35 backdrop-blur-[2px] md:hidden"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        ref={containerRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        tabIndex={-1}
-        className="w-full rounded-t-2xl border-t border-border-soft bg-surface px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl focus:outline-none"
-      >
-        <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-border-soft" aria-hidden="true" />
-        <div className="mb-3 flex items-center justify-between px-1">
-          <h2 id={titleId} className="text-base font-semibold text-ink">
-            More
-          </h2>
-          <button
-            type="button"
+    <Modal open={open} onClose={onClose} title="More" maxWidth="max-w-md">
+      <nav className="space-y-1" aria-label="More navigation">
+        {MORE_SHEET_ITEMS.map(({ to, label, icon: Icon }) => (
+          <NavLink
+            key={to}
+            to={to}
             onClick={onClose}
-            className="flex h-11 w-11 items-center justify-center rounded-xl text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer"
-            aria-label="Close more menu"
+            className={({ isActive }) =>
+              `flex min-h-[48px] items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors ${
+                isActive
+                  ? 'bg-sage-soft text-sage font-semibold'
+                  : 'text-ink hover:bg-surface-subtle'
+              }`
+            }
           >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
+            <Icon className="h-5 w-5" />
+            {label}
+          </NavLink>
+        ))}
+      </nav>
 
-        <nav className="space-y-1" aria-label="More navigation">
-          {MORE_SHEET_ITEMS.map(({ to, label, icon: Icon }) => (
-            <NavLink
-              key={to}
-              to={to}
-              onClick={onClose}
-              className={({ isActive }) =>
-                `flex min-h-[48px] items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors ${
-                  isActive
-                    ? 'bg-sage-soft text-sage font-semibold'
-                    : 'text-ink hover:bg-surface-subtle'
-                }`
-              }
-            >
-              <Icon className="h-5 w-5" />
-              {label}
-            </NavLink>
-          ))}
-        </nav>
-
-        <div className="mt-3 border-t border-border-soft pt-3">
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            className="flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-ink hover:bg-surface-subtle transition-colors cursor-pointer"
-          >
-            {isDark ? <Sun className="h-5 w-5 text-ink-muted" /> : <Moon className="h-5 w-5 text-ink-muted" />}
-            {isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-          </button>
-        </div>
+      <div className="mt-3 border-t border-border-soft pt-3">
+        <button
+          type="button"
+          onClick={onToggleTheme}
+          className="flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-ink hover:bg-surface-subtle transition-colors cursor-pointer"
+        >
+          {isDark ? <Sun className="h-5 w-5 text-ink-muted" /> : <Moon className="h-5 w-5 text-ink-muted" />}
+          {isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+        </button>
       </div>
-    </div>
+    </Modal>
   );
 }
 

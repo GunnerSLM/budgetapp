@@ -1,10 +1,9 @@
 // BudgetApp minimal service worker (ADR-0005).
-// Mirrors client/src/lib/swPolicy.ts: never intercepts or caches /api/*,
-// HTML navigations, cross-origin requests, non-GET requests, or /sw.js.
+// Strictly caches only same-origin GET requests for Vite's content-hashed static
+// build assets under /assets/. Never intercepts or caches /api/*, HTML navigations,
+// unhashed icons/manifest, cross-origin requests, non-GET requests, or /sw.js.
 
 const CACHE_NAME = 'budgetapp-static-v1';
-const CACHEABLE_PREFIXES = ['/assets/', '/icons/'];
-const CACHEABLE_EXACT = new Set(['/manifest.webmanifest', '/apple-touch-icon.png']);
 
 function shouldCacheRequest(request) {
   if (request.method.toUpperCase() !== 'GET') {
@@ -30,16 +29,7 @@ function shouldCacheRequest(request) {
     return false;
   }
 
-  const { pathname } = parsed;
-  if (pathname === '/api' || pathname.startsWith('/api/') || pathname === '/sw.js') {
-    return false;
-  }
-
-  if (CACHEABLE_EXACT.has(pathname)) {
-    return true;
-  }
-
-  return CACHEABLE_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+  return parsed.pathname.startsWith('/assets/');
 }
 
 self.addEventListener('install', () => {
