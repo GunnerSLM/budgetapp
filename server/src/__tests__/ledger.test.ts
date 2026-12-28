@@ -12,6 +12,7 @@ import {
   LedgerError,
   listTransactions,
   updateTransaction,
+  type AccountSplitCreationResult,
   type TransferCreationResult,
 } from '../services/ledgerService.js';
 import { createMemberWorkspace, type MemberWorkspace } from '../services/memberWorkspace.js';
@@ -520,5 +521,213 @@ describe('Ledger module (MemberWorkspace seam)', () => {
     // Nonexistent delete throws NOT_FOUND
     expectLedgerError(() => deleteTransaction(wsA, crypto.randomUUID()), 'NOT_FOUND');
     expectLedgerError(() => deleteAccount(wsA, crypto.randomUUID()), 'NOT_FOUND');
+  });
+
+  it('creates an income Account Split as independent transactions in allocation order', () => {
+    const result = createTransaction(wsA, {
+      kind: 'account_split',
+      date: '2026-04-01',
+      payee: 'Acme Corp Payroll',
+      notes: 'Direct deposit split',
+      amountCents: 300000,
+      categoryId: null,
+      allocations: [
+        { accountId: a.checking.id, amountCents: 210000 },
+        { accountId: a.savings.id, amountCents: 90000 },
+      ],
+    }) as AccountSplitCreationResult;
+
+    expect(result.transactions).toHaveLength(2);
+    const [checkingTx, savingsTx] = result.transactions;
+
+    expect(checkingTx.accountId).toBe(a.checking.id);
+    expect(checkingTx.accountName).toBe('a Checking');
+    expect(checkingTx.amountCents).toBe(210000);
+    expect(checkingTx.date).toBe('2026-04-01');
+    expect(checkingTx.payee).toBe('Acme Corp Payroll');
+    expect(checkingTx.notes).toBe('Direct deposit split');
+    expect(checkingTx.categoryId).toBeNull();
+    expect(checkingTx.isTransfer).toBe(false);
+    expect(checkingTx.transferPeerId).toBeNull();
+    expect(checkingTx.splits).toEqual([]);
+
+    expect(savingsTx.accountId).toBe(a.savings.id);
+    expect(savingsTx.accountName).toBe('a Savings');
+    expect(savingsTx.amountCents).toBe(90000);
+    expect(savingsTx.date).toBe('2026-04-01');
+    expect(savingsTx.payee).toBe('Acme Corp Payroll');
+    expect(savingsTx.notes).toBe('Direct deposit split');
+    expect(savingsTx.categoryId).toBeNull();
+    expect(savingsTx.isTransfer).toBe(false);
+    expect(savingsTx.transferPeerId).toBeNull();
+    expect(savingsTx.splits).toEqual([]);
+
+    expect(wsA.getAccountWithBalance(a.checking.id)?.balanceCents).toBe(100000 + 210000);
+    expect(wsA.getAccountWithBalance(a.savings.id)?.balanceCents).toBe(50000 + 90000);
+  });
+
+  it('creates an expense Account Split across 3 accounts with shared category and independent siblings', () => {
+    const cash = wsA.insert(accounts, {
+      id: 'a-cash',
+      name: 'a Cash',
+      type: 'cash',
+      openingBalanceCents: 10000,
+      openingBalanceDate: '2026-01-01',
+      isArchived: false,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+
+    const result = createTransaction(wsA, {
+      kind: 'account_split',
+      date: '2026-04-02',
+      payee: 'Costco Wholesale',
+      notes: 'Paid with checking, savings, and cash',
+      amountCents: -15000,
+      categoryId: a.groceries.id,
+      allocations: [
+        { accountId: a.checking.id, amountCents: -7000 },
+        { accountId: a.savings.id, amountCents: -5000 },
+        { accountId: cash.id, amountCents: -3000 },
+      ],
+    }) as AccountSplitCreationResult;
+
+    expect(result.transactions).toHaveLength(3);
+    expect(result.transactions.map((t) => [t.accountId, t.amountCents, t.categoryId])).toEqual([
+      [a.checking.id, -7000, a.groceries.id],
+      [a.savings.id, -5000, a.groceries.id],
+      [cash.id, -3000, a.groceries.id],
+    ]);
+
+    // Sibling independence: editing one transaction leaves siblings untouched
+    const [tx1, tx2, tx3] = result.transactions;
+    updateTransaction(wsA, tx1.id, { payee: 'Costco (Edited)', amountCents: -6500 });
+    expect(getTransaction(wsA, tx2.id).payee).toBe('Costco Wholesale');
+    expect(getTransaction(wsA, tx2.id).amountCents).toBe(-5000);
+    expect(getTransaction(wsA, tx3.id).payee).toBe('Costco Wholesale');
+    expect(getTransaction(wsA, tx3.id).amountCents).toBe(-3000);
+
+    // Deleting one transaction leaves siblings untouched
+    const del = deleteTransaction(wsA, tx2.id);
+    expect(del).toEqual({ deleted: true, id: tx2.id, deletedPeerId: null });
+    expect(getTransaction(wsA, tx1.id).amountCents).toBe(-6500);
+    expect(getTransaction(wsA, tx3.id).amountCents).toBe(-3000);
+  });
+
+  it('validates Account Split invariants, rejects cross-Member FKs, and writes zero rows on failure', () => {
+    const beforeCount = listTransactions(wsA).total;
+
+    // Fewer than 2 allocations
+    expectLedgerError(
+      () =>
+        createTransaction(wsA, {
+          kind: 'account_split',
+          date: '2026-04-03',
+          payee: 'Single',
+          amountCents: -5000,
+          allocations: [{ accountId: a.checking.id, amountCents: -5000 }],
+        }),
+      'VALIDATION',
+    );
+
+    // Duplicate accounts
+    expectLedgerError(
+      () =>
+        createTransaction(wsA, {
+          kind: 'account_split',
+          date: '2026-04-03',
+          payee: 'Duplicate',
+          amountCents: -5000,
+          allocations: [
+            { accountId: a.checking.id, amountCents: -2500 },
+            { accountId: a.checking.id, amountCents: -2500 },
+          ],
+        }),
+      'VALIDATION',
+    );
+
+    // Zero allocation amount
+    expectLedgerError(
+      () =>
+        createTransaction(wsA, {
+          kind: 'account_split',
+          date: '2026-04-03',
+          payee: 'Zero',
+          amountCents: -5000,
+          allocations: [
+            { accountId: a.checking.id, amountCents: -5000 },
+            { accountId: a.savings.id, amountCents: 0 },
+          ],
+        }),
+      'VALIDATION',
+    );
+
+    // Opposite-sign allocation amount
+    expectLedgerError(
+      () =>
+        createTransaction(wsA, {
+          kind: 'account_split',
+          date: '2026-04-03',
+          payee: 'Opposite',
+          amountCents: -5000,
+          allocations: [
+            { accountId: a.checking.id, amountCents: -7000 },
+            { accountId: a.savings.id, amountCents: 2000 },
+          ],
+        }),
+      'VALIDATION',
+    );
+
+    // Sum mismatch
+    expectLedgerError(
+      () =>
+        createTransaction(wsA, {
+          kind: 'account_split',
+          date: '2026-04-03',
+          payee: 'Mismatch',
+          amountCents: -5000,
+          allocations: [
+            { accountId: a.checking.id, amountCents: -2000 },
+            { accountId: a.savings.id, amountCents: -2000 },
+          ],
+        }),
+      'VALIDATION',
+    );
+
+    // Cross-Member account (first valid, second belongs to Member B)
+    expectLedgerError(
+      () =>
+        createTransaction(wsA, {
+          kind: 'account_split',
+          date: '2026-04-03',
+          payee: 'Cross Member Account',
+          amountCents: -5000,
+          allocations: [
+            { accountId: a.checking.id, amountCents: -2500 },
+            { accountId: b.checking.id, amountCents: -2500 },
+          ],
+        }),
+      'NOT_FOUND',
+    );
+
+    // Cross-Member category
+    expectLedgerError(
+      () =>
+        createTransaction(wsA, {
+          kind: 'account_split',
+          date: '2026-04-03',
+          payee: 'Cross Member Category',
+          amountCents: -5000,
+          categoryId: b.groceries.id,
+          allocations: [
+            { accountId: a.checking.id, amountCents: -2500 },
+            { accountId: a.savings.id, amountCents: -2500 },
+          ],
+        }),
+      'NOT_FOUND',
+    );
+
+    // Atomicity: zero rows written across all failed attempts
+    expect(listTransactions(wsA).total).toBe(beforeCount);
+    expect(listTransactions(wsB).total).toBe(0);
   });
 });

@@ -19,3 +19,11 @@ _Avoid_: Admin, superuser
 **Account**:
 A financial account owned by a single **Member** (checking, savings, credit card, or cash) whose balance is the sum of its opening balance and transactions.
 _Avoid_: Login, user account, profile
+
+**Account Split**:
+Dividing an income or expense event across multiple **Accounts** on entry, producing one independent transaction per **Account**.
+_Avoid_: Multi-account transfer, split deposit
+
+**Category Split**:
+Dividing a single transaction within one **Account** across multiple categories.
+_Avoid_: Split transaction
