@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
 import type { Member } from '@budgetapp/shared';
 import { ApiError } from '../lib/api';
-import { AuthGate } from './AuthRequiredGate';
+import { AuthRequiredGate } from './AuthRequiredGate';
 
 const sampleMember: Member = {
   id: 'member-1',
@@ -17,22 +17,22 @@ const sampleMember: Member = {
   createdAt: '2026-01-01T00:00:00.000Z',
 };
 
-function renderAuthGate(
+function renderAuthRequiredGate(
   queryClient: QueryClient,
   initialEntry = '/transactions?month=2026-12',
 ): string {
   return renderToStaticMarkup(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[initialEntry]}>
-        <AuthGate>
+        <AuthRequiredGate>
           <div data-testid="app-shell">Protected Household Workspace</div>
-        </AuthGate>
+        </AuthRequiredGate>
       </MemoryRouter>
     </QueryClientProvider>,
   );
 }
 
-describe('AuthGate', () => {
+describe('AuthRequiredGate', () => {
   it('renders an accessible Authentication required screen with publicUrl link preserving path and query on 401', async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     await qc
@@ -48,7 +48,7 @@ describe('AuthGate', () => {
       })
       .catch(() => {});
 
-    const html = renderAuthGate(qc, '/transactions?month=2026-12');
+    const html = renderAuthRequiredGate(qc, '/transactions?month=2026-12');
 
     expect(html).not.toContain('Protected Household Workspace');
     expect(html).toMatch(/<main\b[^>]*aria-labelledby="auth-required-heading"/);
@@ -68,7 +68,7 @@ describe('AuthGate', () => {
       })
       .catch(() => {});
 
-    const html = renderAuthGate(qc, '/budget');
+    const html = renderAuthRequiredGate(qc, '/budget');
 
     expect(html).not.toContain('Protected Household Workspace');
     expect(html).toContain('Authentication required');
@@ -96,7 +96,7 @@ describe('AuthGate', () => {
       })
       .catch(() => {});
 
-    const html = renderAuthGate(qc, '/?month=2026-12');
+    const html = renderAuthRequiredGate(qc, '/?month=2026-12');
 
     expect(html).not.toContain('Protected Household Workspace');
     expect(html).toContain('Authentication required');
@@ -107,7 +107,7 @@ describe('AuthGate', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     qc.setQueryData(['me'], sampleMember);
 
-    const html = renderAuthGate(qc, '/');
+    const html = renderAuthRequiredGate(qc, '/');
 
     expect(html).toContain('Protected Household Workspace');
     expect(html).not.toContain('Authentication required');
@@ -129,7 +129,7 @@ describe('AuthGate', () => {
         })
         .catch(() => {});
 
-      const html = renderAuthGate(qc, '/');
+      const html = renderAuthRequiredGate(qc, '/');
 
       expect(html).toContain('Protected Household Workspace');
       expect(html).not.toContain('id="auth-required-heading"');

@@ -1,5 +1,5 @@
 import type { Context, MiddlewareHandler } from 'hono';
-import type { Member } from '@budgetapp/shared';
+import { parsePublicUrl, type Member } from '@budgetapp/shared';
 import type { AppDatabase } from '../db/index.js';
 import {
   resolveOrProvisionMember,
@@ -31,30 +31,6 @@ export interface AuthConfig {
   publicUrl?: string | null;
 }
 
-export function parsePublicUrl(raw: string | null | undefined): URL | null {
-  const trimmed = raw?.trim();
-  if (!trimmed) {
-    return null;
-  }
-
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return null;
-  }
-
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    return null;
-  }
-
-  if (parsed.username || parsed.password) {
-    return null;
-  }
-
-  return parsed;
-}
-
 export function loadAuthConfig(env: NodeJS.ProcessEnv = process.env): AuthConfig {
   return {
     trustProxy: env.TRUST_PROXY === 'true',
@@ -65,7 +41,7 @@ export function loadAuthConfig(env: NodeJS.ProcessEnv = process.env): AuthConfig
     devAuthUser: env.DEV_AUTH_USER,
     devAuthEmail: env.DEV_AUTH_EMAIL,
     devAuthName: env.DEV_AUTH_NAME,
-    publicUrl: parsePublicUrl(env.PUBLIC_URL)?.origin ?? null,
+    publicUrl: parsePublicUrl(env.PUBLIC_URL),
   };
 }
 
@@ -76,8 +52,124 @@ export function resolveAuthConfig(configOverride?: Partial<AuthConfig>): AuthCon
   };
   return {
     ...merged,
-    publicUrl: parsePublicUrl(merged.publicUrl)?.origin ?? null,
+    publicUrl: parsePublicUrl(merged.publicUrl),
   };
+}
+
+function splitUnquoted(input: string, delimiter: string): string[] {
+  const parts: string[] = [];
+  let start = 0;
+  let inQuotes = false;
+  let escaped = false;
+
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\' && inQuotes) {
+      escaped = true;
+      continue;
+    }
+    if (ch === '"') {
+      inQuotes = !inQuotes;
+      continue;
+    }
+    if (ch === delimiter && !inQuotes) {
+      parts.push(input.slice(start, i));
+      start = i + 1;
+    }
+  }
+
+  parts.push(input.slice(start));
+  return parts;
+}
+
+function extractForwardedHost(forwardedHeader: string | undefined): string | undefined {
+  if (!forwardedHeader) {
+    return undefined;
+  }
+
+  const firstElement = splitUnquoted(forwardedHeader, ',')[0];
+  if (!firstElement) {
+    return undefined;
+  }
+
+  for (const rawPair of splitUnquoted(firstElement, ';')) {
+    const eqIdx = rawPair.indexOf('=');
+    if (eqIdx === -1) {
+      continue;
+    }
+    const key = rawPair.slice(0, eqIdx).trim().toLowerCase();
+    if (key !== 'host') {
+      continue;
+    }
+
+    let value = rawPair.slice(eqIdx + 1).trim();
+    if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
+      value = value.slice(1, -1).replace(/\\(.)/g, '$1').trim();
+    }
+    return value || undefined;
+  }
+
+  return undefined;
+}
+
+function normalizeHost(rawHost: string | undefined, protocol: string): string | null {
+  const trimmed = rawHost?.trim();
+  if (!trimmed) {
+    return null;
+  }
+  try {
+    return new URL(`${protocol}//${trimmed}`).host.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+function isRequestTargetingHost(
+  forwardedHeader: string | undefined,
+  forwardedHostHeader: string | undefined,
+  hostHeader: string | undefined,
+  reqUrlHost: string,
+  target: URL,
+): boolean {
+  const targetHost = target.host.toLowerCase();
+  const rfc7239Host = extractForwardedHost(forwardedHeader);
+  const xForwardedHost = forwardedHostHeader?.split(',')[0]?.trim();
+  const candidates = [rfc7239Host, xForwardedHost, hostHeader, reqUrlHost];
+
+  return candidates.some((candidate) => normalizeHost(candidate, target.protocol) === targetHost);
+}
+
+export function getUnauthenticatedRedirectUrl(c: Context, config: AuthConfig): string | null {
+  if (!config.trustProxy || c.req.header(config.headerUser)?.trim()) {
+    return null;
+  }
+
+  const publicOrigin = parsePublicUrl(config.publicUrl);
+  if (!publicOrigin) {
+    return null;
+  }
+
+  const reqUrl = new URL(c.req.url);
+  const target = new URL(publicOrigin);
+  if (
+    isRequestTargetingHost(
+      c.req.header('forwarded'),
+      c.req.header('x-forwarded-host'),
+      c.req.header('host'),
+      reqUrl.host,
+      target,
+    )
+  ) {
+    return null;
+  }
+
+  target.pathname = reqUrl.pathname;
+  target.search = reqUrl.search;
+  return target.toString();
 }
 
 type ExtractResult =

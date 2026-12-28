@@ -18,6 +18,7 @@ import { createMembersRoutes } from './routes/members.js';
 import { createAdminRoutes } from './routes/admin.js';
 import {
   createAuthMiddleware,
+  getUnauthenticatedRedirectUrl,
   resolveAuthConfig,
   type AppEnv,
   type AuthConfig,
@@ -41,31 +42,6 @@ export interface CreateAppOptions {
 
 function isApiPath(reqPath: string): boolean {
   return reqPath === '/api' || reqPath.startsWith('/api/');
-}
-
-function normalizeHost(rawHost: string | undefined, protocol: string): string | null {
-  const trimmed = rawHost?.trim();
-  if (!trimmed) {
-    return null;
-  }
-  try {
-    return new URL(`${protocol}//${trimmed}`).host.toLowerCase();
-  } catch {
-    return null;
-  }
-}
-
-function isRequestTargetingHost(
-  forwardedHostHeader: string | undefined,
-  hostHeader: string | undefined,
-  reqUrlHost: string,
-  target: URL,
-): boolean {
-  const targetHost = target.host.toLowerCase();
-  const forwardedHost = forwardedHostHeader?.split(',')[0]?.trim();
-  const candidates = [forwardedHost, hostHeader, reqUrlHost];
-
-  return candidates.some((candidate) => normalizeHost(candidate, target.protocol) === targetHost);
 }
 
 export function createApp(db: AppDatabase, options: CreateAppOptions = {}) {
@@ -138,26 +114,12 @@ export function createApp(db: AppDatabase, options: CreateAppOptions = {}) {
           return next();
         }
 
-        const authConfig = resolveAuthConfig(options.authConfig);
-        if (
-          authConfig.trustProxy &&
-          authConfig.publicUrl &&
-          !c.req.header(authConfig.headerUser)?.trim()
-        ) {
-          const reqUrl = new URL(c.req.url);
-          const target = new URL(authConfig.publicUrl);
-          if (
-            !isRequestTargetingHost(
-              c.req.header('x-forwarded-host'),
-              c.req.header('host'),
-              reqUrl.host,
-              target,
-            )
-          ) {
-            target.pathname = reqUrl.pathname;
-            target.search = reqUrl.search;
-            return c.redirect(target.toString(), 302);
-          }
+        const redirectUrl = getUnauthenticatedRedirectUrl(
+          c,
+          resolveAuthConfig(options.authConfig),
+        );
+        if (redirectUrl) {
+          return c.redirect(redirectUrl, 302);
         }
 
         return c.html(fs.readFileSync(indexHtmlPath, 'utf-8'));

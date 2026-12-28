@@ -4,7 +4,7 @@ import { Sidebar } from './components/Sidebar';
 import { QuickAddModal } from './components/QuickAddModal';
 import { ToastProvider } from './components/ToastProvider';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { AuthGate } from './components/AuthRequiredGate';
+import { AuthRequiredGate } from './components/AuthRequiredGate';
 import { PageSkeleton } from './components/Skeletons';
 import { useSettings, useUpdateSettings } from './hooks/useApi';
 import { syncThemeColorMeta } from './lib/themeColor';
@@ -181,9 +181,9 @@ export function App() {
   return (
     <ToastProvider>
       <BrowserRouter>
-        <AuthGate>
+        <AuthRequiredGate>
           <AppShell />
-        </AuthGate>
+        </AuthRequiredGate>
       </BrowserRouter>
     </ToastProvider>
   );

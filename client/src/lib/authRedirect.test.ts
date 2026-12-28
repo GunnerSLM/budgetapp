@@ -33,12 +33,16 @@ describe('buildPublicAuthUrl', () => {
 });
 
 describe('shouldRetryQuery', () => {
-  it('skips retries for 401 and 403 ApiErrors', () => {
+  it('skips retries for 401 ApiError', () => {
     expect(shouldRetryQuery(0, new ApiError('Unauthorized', 401))).toBe(false);
-    expect(shouldRetryQuery(0, new ApiError('Deactivated', 403))).toBe(false);
   });
 
-  it('retries transient errors up to 3 times', () => {
+  it('retries non-401 errors up to 3 times', () => {
+    const forbiddenError = new ApiError('Deactivated', 403);
+    expect(shouldRetryQuery(0, forbiddenError)).toBe(true);
+    expect(shouldRetryQuery(2, forbiddenError)).toBe(true);
+    expect(shouldRetryQuery(3, forbiddenError)).toBe(false);
+
     const serverError = new ApiError('Server error', 500);
     expect(shouldRetryQuery(0, serverError)).toBe(true);
     expect(shouldRetryQuery(2, serverError)).toBe(true);

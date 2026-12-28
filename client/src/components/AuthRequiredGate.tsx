@@ -7,7 +7,7 @@ import { isUnauthorizedError, type ApiError } from '../lib/api';
 import { buildPublicAuthUrl, findUnauthorizedQueryError } from '../lib/authRedirect';
 import { Button, Card } from './ui';
 
-export function AuthRequiredScreen({
+function AuthRequiredScreen({
   error,
   pathname,
   search,
@@ -49,37 +49,27 @@ export function AuthRequiredScreen({
           </div>
 
           <div className="mt-6 flex flex-col items-center justify-center gap-2.5 sm:flex-row">
-            {targetUrl ? (
-              <>
-                <a
-                  href={targetUrl}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-sage px-4 py-2 text-sm font-medium text-white transition-colors hover:opacity-92 sm:w-auto"
-                >
-                  Open via reverse proxy
-                  <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                </a>
-                <Button
-                  variant="secondary"
-                  onClick={onRetry}
-                  disabled={isRetrying}
-                  className="w-full sm:w-auto"
-                >
-                  <RefreshCw
-                    className={`h-4 w-4 ${isRetrying ? 'animate-spin' : ''}`}
-                    aria-hidden="true"
-                  />
-                  Try again
-                </Button>
-              </>
-            ) : (
-              <Button onClick={onRetry} disabled={isRetrying}>
-                <RefreshCw
-                  className={`h-4 w-4 ${isRetrying ? 'animate-spin' : ''}`}
-                  aria-hidden="true"
-                />
-                Try again
-              </Button>
+            {targetUrl && (
+              <a
+                href={targetUrl}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-sage px-4 py-2 text-sm font-medium text-white transition-colors hover:opacity-92 sm:w-auto"
+              >
+                Open via reverse proxy
+                <ExternalLink className="h-4 w-4" aria-hidden="true" />
+              </a>
             )}
+            <Button
+              variant={targetUrl ? 'secondary' : 'primary'}
+              onClick={onRetry}
+              disabled={isRetrying}
+              className={targetUrl ? 'w-full sm:w-auto' : undefined}
+            >
+              <RefreshCw
+                className={`h-4 w-4 ${isRetrying ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              Try again
+            </Button>
           </div>
         </Card>
       </main>
@@ -87,7 +77,7 @@ export function AuthRequiredScreen({
   );
 }
 
-export function AuthGate({ children }: { children: React.ReactNode }) {
+export function AuthRequiredGate({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
   const location = useLocation();
   const meQuery = useMe();

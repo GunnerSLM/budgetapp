@@ -137,7 +137,7 @@ describe('PUBLIC_URL redirect and 401 API payload behavior', () => {
     expect(new URL(location!).origin).toBe('https://budget.tailnet.ts.net');
   });
 
-  it('prevents redirect loops when request already targets PUBLIC_URL host via Host, X-Forwarded-Host, or URL', async () => {
+  it('prevents redirect loops when request already targets PUBLIC_URL host via Forwarded, X-Forwarded-Host, Host, or URL', async () => {
     const app = createApp(db, {
       clientDistDir: tmpDir,
       authConfig: {
@@ -146,6 +146,46 @@ describe('PUBLIC_URL redirect and 401 API payload behavior', () => {
         publicUrl: 'https://budget.tailnet.ts.net',
       },
     });
+
+    // RFC 7239 Forwarded header (unquoted)
+    const viaForwarded = await app.request('http://127.0.0.1:3001/budget', {
+      headers: {
+        Host: '127.0.0.1:3001',
+        Forwarded: 'for=1.2.3.4;host=budget.tailnet.ts.net;proto=https',
+      },
+    });
+    expect(viaForwarded.status).toBe(200);
+    expect(await viaForwarded.text()).toContain('BudgetApp SPA');
+
+    // RFC 7239 Forwarded header with quoted host, default port, and uppercase parameter name
+    const viaQuotedForwarded = await app.request('http://127.0.0.1:3001/', {
+      headers: {
+        Host: '127.0.0.1:3001',
+        Forwarded: 'for="1.2.3.4,5.6.7.8"; HOST="BUDGET.TAILNET.TS.NET:443"; proto=https',
+      },
+    });
+    expect(viaQuotedForwarded.status).toBe(200);
+
+    // RFC 7239 multi-hop Forwarded header: first entry's host applies
+    const viaMultiHopForwardedFirst = await app.request('http://127.0.0.1:3001/', {
+      headers: {
+        Forwarded:
+          'for=1.2.3.4;host="budget.tailnet.ts.net";proto=https, for=10.0.0.2;host=127.0.0.1:3001',
+      },
+    });
+    expect(viaMultiHopForwardedFirst.status).toBe(200);
+
+    // RFC 7239 multi-hop Forwarded header: second entry does not suppress redirect when first entry differs
+    const viaMultiHopForwardedSecondOnly = await app.request('http://127.0.0.1:3001/budget', {
+      headers: {
+        Forwarded:
+          'for=10.0.0.2;host=budgetapp.orb.local;proto=http, for=1.2.3.4;host=budget.tailnet.ts.net',
+      },
+    });
+    expect(viaMultiHopForwardedSecondOnly.status).toBe(302);
+    expect(viaMultiHopForwardedSecondOnly.headers.get('location')).toBe(
+      'https://budget.tailnet.ts.net/budget',
+    );
 
     // Reverse proxy sets X-Forwarded-Host while Host/URL is localhost
     const viaForwardedHost = await app.request('http://127.0.0.1:3001/budget', {
