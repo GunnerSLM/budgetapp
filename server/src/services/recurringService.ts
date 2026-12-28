@@ -1,16 +1,19 @@
 import crypto from 'node:crypto';
 import { asc, eq } from 'drizzle-orm';
 import type {
+  CreateRecurringInput,
   LogRecurringInput,
   RecurringCadence,
   RecurringItemDetail,
   TransactionDetail,
+  UpdateRecurringInput,
 } from '@budgetapp/shared';
-import { recurringItems, transactions } from '../db/schema.js';
+import { accounts, categories, recurringItems, transactions } from '../db/schema.js';
+import { hasPatchValues } from '../lib/http.js';
 import type { MemberWorkspace } from './memberWorkspace.js';
 import { hydrateTransactions } from './ledgerService.js';
 
-export type RecurringRecord = typeof recurringItems.$inferSelect;
+type RecurringRecord = typeof recurringItems.$inferSelect;
 
 export type RecurringErrorCode = 'NOT_FOUND';
 
@@ -29,6 +32,11 @@ export function recurringErrorStatus(error: RecurringError): 404 {
     case 'NOT_FOUND':
       return 404;
   }
+}
+
+interface DeleteRecurringItemResult {
+  deleted: true;
+  id: string;
 }
 
 export interface LogOccurrenceResult {
@@ -129,7 +137,7 @@ function findMatchingRecurringItem(
   return null;
 }
 
-export function hydrateRecurringItems(
+function hydrateRecurringItems(
   workspace: MemberWorkspace,
   rows: RecurringRecord[],
 ): RecurringItemDetail[] {
@@ -150,6 +158,78 @@ export function hydrateRecurringItems(
     nextDueDate: r.nextDueDate,
     isActive: r.isActive,
   }));
+}
+
+export function listRecurringItems(workspace: MemberWorkspace): RecurringItemDetail[] {
+  const rows = workspace.findAll(recurringItems, {
+    orderBy: [asc(recurringItems.nextDueDate), asc(recurringItems.name)],
+  });
+  return hydrateRecurringItems(workspace, rows);
+}
+
+export function createRecurringItem(
+  workspace: MemberWorkspace,
+  input: CreateRecurringInput,
+): RecurringItemDetail {
+  if (!workspace.findById(accounts, input.accountId)) {
+    throw new RecurringError('NOT_FOUND', 'Account not found');
+  }
+  if (!workspace.findById(categories, input.categoryId)) {
+    throw new RecurringError('NOT_FOUND', 'Category not found');
+  }
+
+  const inserted = workspace.insert(recurringItems, {
+    id: crypto.randomUUID(),
+    name: input.name,
+    payeePattern: input.payeePattern,
+    accountId: input.accountId,
+    categoryId: input.categoryId,
+    amountCents: input.amountCents,
+    cadence: input.cadence,
+    nextDueDate: input.nextDueDate,
+    isActive: input.isActive,
+  });
+
+  return hydrateRecurringItems(workspace, [inserted])[0];
+}
+
+export function updateRecurringItem(
+  workspace: MemberWorkspace,
+  id: string,
+  input: UpdateRecurringInput,
+): RecurringItemDetail {
+  const existing = workspace.findById(recurringItems, id);
+  if (!existing) {
+    throw new RecurringError('NOT_FOUND', 'Recurring item not found');
+  }
+
+  if (!hasPatchValues(input)) {
+    return hydrateRecurringItems(workspace, [existing])[0];
+  }
+
+  if (input.accountId !== undefined && !workspace.findById(accounts, input.accountId)) {
+    throw new RecurringError('NOT_FOUND', 'Account not found');
+  }
+
+  if (input.categoryId !== undefined && !workspace.findById(categories, input.categoryId)) {
+    throw new RecurringError('NOT_FOUND', 'Category not found');
+  }
+
+  const updated = workspace.updateById(recurringItems, id, input)!;
+  return hydrateRecurringItems(workspace, [updated])[0];
+}
+
+export function deleteRecurringItem(
+  workspace: MemberWorkspace,
+  id: string,
+): DeleteRecurringItemResult {
+  const existing = workspace.findById(recurringItems, id);
+  if (!existing) {
+    throw new RecurringError('NOT_FOUND', 'Recurring item not found');
+  }
+
+  workspace.deleteById(recurringItems, id);
+  return { deleted: true, id };
 }
 
 /**

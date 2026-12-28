@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_SRC_DIR = path.resolve(THIS_DIR, '..');
 const ROUTES_DIR = path.join(SERVER_SRC_DIR, 'routes');
+const SERVICES_DIR = path.join(SERVER_SRC_DIR, 'services');
 
 /**
  * Household Owner routes legitimately receive `AppDatabase` directly
@@ -14,21 +15,6 @@ const ROUTES_DIR = path.join(SERVER_SRC_DIR, 'routes');
  * through `MemberWorkspace` / domain services.
  */
 const HOUSEHOLD_OWNER_ROUTES = new Set(['admin.ts', 'members.ts']);
-
-/**
- * Ratchet allowlist for Member-scoped route files that still touch Drizzle or
- * `db/schema` directly and are scheduled for seam consolidation.
- *
- * Rules:
- * - Never add a new route file here.
- * - When a route is refactored behind its domain service, remove it from this
- *   set (the ratchet test fails if a listed file is already clean).
- */
-const LEGACY_ROUTE_DB_IMPORTS = new Set([
-  'accounts.ts',
-  'imports.ts', // Issue #16
-  'recurring.ts',
-]);
 
 const DISALLOWED_ROUTE_IMPORT_PATTERNS = [
   /^drizzle-orm(?:\/.*)?$/,
@@ -95,6 +81,39 @@ function walkTsFiles(dir: string): string[] {
   return results.sort();
 }
 
+function findImportCycles(graph: ReadonlyMap<string, readonly string[]>): string[][] {
+  const cycles: string[][] = [];
+  const state = new Map<string, 'visiting' | 'visited'>();
+  const stack: string[] = [];
+
+  function dfs(node: string): void {
+    state.set(node, 'visiting');
+    stack.push(node);
+
+    for (const next of graph.get(node) ?? []) {
+      if (!graph.has(next)) continue;
+      const nextState = state.get(next);
+      if (nextState === 'visiting') {
+        const cycleStart = stack.indexOf(next);
+        cycles.push([...stack.slice(cycleStart), next]);
+      } else if (!nextState) {
+        dfs(next);
+      }
+    }
+
+    stack.pop();
+    state.set(node, 'visited');
+  }
+
+  for (const node of graph.keys()) {
+    if (!state.has(node)) {
+      dfs(node);
+    }
+  }
+
+  return cycles;
+}
+
 describe('architecture check helpers', () => {
   it('flags drizzle-orm and db/schema or db/index imports in route source', () => {
     const sample = `
@@ -136,14 +155,30 @@ describe('architecture check helpers', () => {
       './lazyModule',
     ]);
   });
+
+  it('detects direct and transitive import cycles', () => {
+    const cyclic = new Map<string, string[]>([
+      ['memberWorkspace.ts', ['ledgerService.ts']],
+      ['ledgerService.ts', ['memberWorkspace.ts']],
+      ['ruleEngine.ts', ['memberWorkspace.ts']],
+    ]);
+    expect(findImportCycles(cyclic)).toEqual([
+      ['memberWorkspace.ts', 'ledgerService.ts', 'memberWorkspace.ts'],
+    ]);
+
+    const acyclic = new Map<string, string[]>([
+      ['memberWorkspace.ts', []],
+      ['ledgerService.ts', ['memberWorkspace.ts']],
+      ['ruleEngine.ts', ['memberWorkspace.ts']],
+    ]);
+    expect(findImportCycles(acyclic)).toEqual([]);
+  });
 });
 
 describe('server architecture guardrails', () => {
-  it('forbids Drizzle and DB schema/index imports in Member-scoped route adapters (ratcheted)', () => {
+  it('forbids Drizzle and DB schema/index imports in Member-scoped route adapters', () => {
     const routeFiles = walkTsFiles(ROUTES_DIR);
-
-    const unexpectedViolations: string[] = [];
-    const staleAllowlistEntries: string[] = [];
+    const violations: string[] = [];
 
     for (const filePath of routeFiles) {
       const relPath = path.relative(ROUTES_DIR, filePath).replaceAll(path.sep, '/');
@@ -152,21 +187,14 @@ describe('server architecture guardrails', () => {
       const source = fs.readFileSync(filePath, 'utf8');
       const disallowed = findDisallowedRouteImports(source);
 
-      if (disallowed.length > 0 && !LEGACY_ROUTE_DB_IMPORTS.has(relPath)) {
-        unexpectedViolations.push(`${relPath}: ${disallowed.join(', ')}`);
-      }
-      if (disallowed.length === 0 && LEGACY_ROUTE_DB_IMPORTS.has(relPath)) {
-        staleAllowlistEntries.push(relPath);
+      if (disallowed.length > 0) {
+        violations.push(`${relPath}: ${disallowed.join(', ')}`);
       }
     }
 
     expect(
-      unexpectedViolations,
+      violations,
       'Member-scoped routes must delegate to domain services instead of importing Drizzle/DB directly',
-    ).toEqual([]);
-    expect(
-      staleAllowlistEntries,
-      'Remove refactored routes from LEGACY_ROUTE_DB_IMPORTS once they no longer import Drizzle/DB',
     ).toEqual([]);
   });
 
@@ -207,6 +235,31 @@ describe('server architecture guardrails', () => {
     expect(
       violations,
       'Server ESM files must include .js extensions on relative imports so Node runtime resolution succeeds',
+    ).toEqual([]);
+  });
+
+  it('forbids circular imports among service modules and keeps memberWorkspace leaf-level', () => {
+    const serviceFiles = walkTsFiles(SERVICES_DIR);
+    const graph = new Map<string, string[]>();
+
+    for (const filePath of serviceFiles) {
+      const relPath = path.relative(SERVICES_DIR, filePath).replaceAll(path.sep, '/');
+      const source = fs.readFileSync(filePath, 'utf8');
+      const siblingTargets = extractModuleSpecifiers(source)
+        .filter((spec) => spec.startsWith('./'))
+        .map((spec) => spec.slice(2).replace(/\.js$/, '.ts'));
+      graph.set(relPath, siblingTargets);
+    }
+
+    const cycles = findImportCycles(graph);
+    expect(
+      cycles,
+      'Domain service modules must form a DAG with zero circular imports (e.g. memberWorkspace <-> ledgerService)',
+    ).toEqual([]);
+
+    expect(
+      graph.get('memberWorkspace.ts') ?? [],
+      'memberWorkspace.ts is the base Member-scoped seam and must not import sibling service modules',
     ).toEqual([]);
   });
 });

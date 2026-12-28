@@ -4,13 +4,14 @@ import type Database from 'better-sqlite3';
 import { createDatabase, type AppDatabase } from '../db/index.js';
 import { accounts, categories, categoryGroups, members } from '../db/schema.js';
 import {
-  countUncategorizedTransactionsForMonth,
+  createAccount,
   createTransaction,
   deleteAccount,
   deleteTransaction,
   getTransaction,
   LedgerError,
   listTransactions,
+  updateAccount,
   updateTransaction,
   type AccountSplitCreationResult,
   type TransferCreationResult,
@@ -211,7 +212,7 @@ describe('Ledger module (MemberWorkspace seam)', () => {
     const uncat = listTransactions(wsA, { uncategorizedOnly: true });
     expect(uncat.total).toBe(1);
     expect(uncat.transactions[0].id).toBe('id' in t3 ? t3.id : '');
-    expect(countUncategorizedTransactionsForMonth(wsA, '2026-03')).toBe(1);
+    expect(wsA.countUncategorizedTransactionsForMonth('2026-03')).toBe(1);
 
     // Transfers-only filter
     const transfers = listTransactions(wsA, { transfersOnly: true });
@@ -729,5 +730,61 @@ describe('Ledger module (MemberWorkspace seam)', () => {
     // Atomicity: zero rows written across all failed attempts
     expect(listTransactions(wsA).total).toBe(beforeCount);
     expect(listTransactions(wsB).total).toBe(0);
+  });
+
+  it('creates and updates Accounts with dynamic balances, empty-patch safety, and Member isolation', () => {
+    const created = createAccount(wsA, {
+      name: 'Travel Card',
+      type: 'credit_card',
+      openingBalanceCents: -25000,
+      openingBalanceDate: '2026-02-01',
+    });
+
+    expect(created.id).toBeTruthy();
+    expect(created.name).toBe('Travel Card');
+    expect(created.type).toBe('credit_card');
+    expect(created.openingBalanceCents).toBe(-25000);
+    expect(created.openingBalanceDate).toBe('2026-02-01');
+    expect(created.isArchived).toBe(false);
+    expect(created.balanceCents).toBe(-25000);
+    expect(created.transactionCount).toBe(0);
+    expect(created.lastTransactionDate).toBeNull();
+
+    // Add a transaction so balance reflects openingBalanceCents + SUM(transactions)
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: created.id,
+      date: '2026-03-04',
+      payee: 'Airline',
+      amountCents: -15000,
+      categoryId: a.groceries.id,
+    });
+
+    // Empty patch is a safe no-op returning current hydrated AccountWithBalance
+    const unchanged = updateAccount(wsA, created.id, {});
+    expect(unchanged.name).toBe('Travel Card');
+    expect(unchanged.balanceCents).toBe(-40000);
+    expect(unchanged.transactionCount).toBe(1);
+    expect(unchanged.lastTransactionDate).toBe('2026-03-04');
+
+    // Update name, type, openingBalanceCents, openingBalanceDate, and archive flag
+    const updated = updateAccount(wsA, created.id, {
+      name: 'Rewards Card',
+      type: 'checking',
+      openingBalanceCents: 10000,
+      openingBalanceDate: '2026-01-15',
+      isArchived: true,
+    });
+    expect(updated.name).toBe('Rewards Card');
+    expect(updated.type).toBe('checking');
+    expect(updated.openingBalanceCents).toBe(10000);
+    expect(updated.openingBalanceDate).toBe('2026-01-15');
+    expect(updated.isArchived).toBe(true);
+    expect(updated.balanceCents).toBe(10000 - 15000);
+
+    // Nonexistent and cross-Member Account updates fail with NOT_FOUND
+    expectLedgerError(() => updateAccount(wsA, crypto.randomUUID(), { name: 'Ghost' }), 'NOT_FOUND');
+    expectLedgerError(() => updateAccount(wsB, created.id, { name: 'Hijacked' }), 'NOT_FOUND');
+    expect(wsA.getAccountWithBalance(created.id)?.name).toBe('Rewards Card');
   });
 });

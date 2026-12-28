@@ -1,61 +1,68 @@
-import crypto from 'node:crypto';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import { asc } from 'drizzle-orm';
 import {
   createImportProfileSchema,
   importCommitRequestSchema,
   importPreviewRequestSchema,
+  updateImportProfileSchema,
 } from '@budgetapp/shared';
-import { accounts, categories, importProfiles, recurringItems } from '../db/schema.js';
 import { parseJsonBody } from '../lib/http.js';
 import type { AppEnv } from '../middleware/auth.js';
-import { commitImport, previewImport } from '../services/importService.js';
+import {
+  commitImport,
+  createImportProfile,
+  deleteImportProfile,
+  ImportError,
+  importErrorStatus,
+  listImportProfiles,
+  previewImport,
+  updateImportProfile,
+} from '../services/importService.js';
+
+function handleImportError(c: Context<AppEnv>, err: unknown): Response {
+  if (err instanceof ImportError) {
+    return c.json({ error: err.message }, importErrorStatus(err));
+  }
+  throw err;
+}
 
 export function createImportsRoutes() {
   const app = new Hono<AppEnv>();
 
   app.get('/import-profiles', (c) => {
-    const rows = c.get('workspace').findAll(importProfiles, {
-      orderBy: [asc(importProfiles.name)],
-    });
-    return c.json(rows);
+    return c.json(listImportProfiles(c.get('workspace')));
   });
 
   app.post('/import-profiles', async (c) => {
-    const ws = c.get('workspace');
     const parsed = await parseJsonBody(c, createImportProfileSchema);
     if (!parsed.ok) return parsed.response;
 
-    if (parsed.data.accountId && !ws.findById(accounts, parsed.data.accountId)) {
-      return c.json({ error: 'Account not found' }, 404);
+    try {
+      const created = createImportProfile(c.get('workspace'), parsed.data);
+      return c.json(created, 201);
+    } catch (err) {
+      return handleImportError(c, err);
     }
+  });
 
-    const inserted = ws.insert(importProfiles, {
-      id: crypto.randomUUID(),
-      name: parsed.data.name,
-      accountId: parsed.data.accountId ?? null,
-      dateColumn: parsed.data.dateColumn,
-      dateFormat: parsed.data.dateFormat,
-      payeeColumn: parsed.data.payeeColumn,
-      amountColumn: parsed.data.amountColumn ?? null,
-      inflowColumn: parsed.data.inflowColumn ?? null,
-      outflowColumn: parsed.data.outflowColumn ?? null,
-      invertSign: parsed.data.invertSign,
-      skipRows: parsed.data.skipRows,
-    });
+  app.patch('/import-profiles/:id', async (c) => {
+    const parsed = await parseJsonBody(c, updateImportProfileSchema);
+    if (!parsed.ok) return parsed.response;
 
-    return c.json(inserted, 201);
+    try {
+      const updated = updateImportProfile(c.get('workspace'), c.req.param('id'), parsed.data);
+      return c.json(updated);
+    } catch (err) {
+      return handleImportError(c, err);
+    }
   });
 
   app.delete('/import-profiles/:id', (c) => {
-    const ws = c.get('workspace');
-    const id = c.req.param('id');
-    const existing = ws.findById(importProfiles, id);
-    if (!existing) return c.json({ error: 'Import profile not found' }, 404);
-
-    ws.deleteById(importProfiles, id);
-    return c.json({ deleted: true, id });
+    try {
+      return c.json(deleteImportProfile(c.get('workspace'), c.req.param('id')));
+    } catch (err) {
+      return handleImportError(c, err);
+    }
   });
 
   const importBodyLimit = bodyLimit({
@@ -64,43 +71,27 @@ export function createImportsRoutes() {
   });
 
   app.post('/imports/preview', importBodyLimit, async (c) => {
-    const ws = c.get('workspace');
     const parsed = await parseJsonBody(c, importPreviewRequestSchema);
     if (!parsed.ok) return parsed.response;
 
-    if (!ws.findById(accounts, parsed.data.accountId)) {
-      return c.json({ error: 'Account not found' }, 404);
+    try {
+      const preview = previewImport(c.get('workspace'), parsed.data);
+      return c.json(preview);
+    } catch (err) {
+      return handleImportError(c, err);
     }
-
-    const preview = previewImport(ws, parsed.data);
-    return c.json(preview);
   });
 
   app.post('/imports/commit', importBodyLimit, async (c) => {
-    const ws = c.get('workspace');
     const parsed = await parseJsonBody(c, importCommitRequestSchema);
     if (!parsed.ok) return parsed.response;
 
-    if (!ws.findById(accounts, parsed.data.accountId)) {
-      return c.json({ error: 'Account not found' }, 404);
+    try {
+      const result = commitImport(c.get('workspace'), parsed.data);
+      return c.json(result, 201);
+    } catch (err) {
+      return handleImportError(c, err);
     }
-
-    const catIds = parsed.data.rows
-      .map((r) => r.categoryId)
-      .filter((v): v is string => Boolean(v));
-    if (!ws.allExist(categories, catIds)) {
-      return c.json({ error: 'One or more referenced categories were not found' }, 400);
-    }
-
-    const recIds = parsed.data.rows
-      .map((r) => r.recurringItemId)
-      .filter((v): v is string => Boolean(v));
-    if (!ws.allExist(recurringItems, recIds)) {
-      return c.json({ error: 'One or more referenced recurring items were not found' }, 400);
-    }
-
-    const result = commitImport(ws, parsed.data);
-    return c.json(result, 201);
   });
 
   return app;
