@@ -26,8 +26,9 @@ import { Badge, Button, Card, DEFAULT_CATEGORY_COLOR, QueryErrorState } from '..
 import { PageSkeleton } from '../components/Skeletons';
 import { useToast } from '../components/ToastProvider';
 import {
+  UNCATEGORIZED_SLICE_KEY,
   buildTransactionsDrilldownHref,
-  getNetRefundReconciliationDiffCents,
+  formatNetRefundFootnote,
   type DonutBreakdownItem,
 } from '../lib/donutChart';
 
@@ -57,7 +58,7 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
   const spendingItems = useMemo<DonutBreakdownItem[]>(() => {
     if (!overview) return [];
     return overview.spendingBreakdown.map((item) => ({
-      key: item.categoryId ?? '__uncategorized__',
+      key: item.categoryId ?? UNCATEGORIZED_SLICE_KEY,
       label: item.isArchived ? `${item.categoryName} (Archived)` : item.categoryName,
       sublabel: item.groupName,
       color: item.color,
@@ -67,13 +68,13 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
     }));
   }, [overview, month]);
 
-  const spendingBreakdownTotalCents = useMemo(
-    () => spendingItems.reduce((sum, item) => sum + item.amountCents, 0),
-    [spendingItems],
+  const spendingFootnote = useMemo(
+    () =>
+      overview
+        ? formatNetRefundFootnote(spendingItems, overview.summary.spentCents, currency, locale)
+        : undefined,
+    [overview, spendingItems, currency, locale],
   );
-  const netRefundDiffCents = overview
-    ? getNetRefundReconciliationDiffCents(spendingBreakdownTotalCents, overview.summary.spentCents)
-    : 0;
 
   const summary = overview?.summary;
   const pctUsed =
@@ -278,11 +279,7 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
               layout="stacked"
               emptyMessage="No expenses recorded for this month."
               emptySubtext="Expenses you log or import will appear here by category."
-              footnote={
-                netRefundDiffCents > 0
-                  ? `Net refunds of ${formatCents(netRefundDiffCents, currency, locale)} in other categories reduce net Total Spent.`
-                  : undefined
-              }
+              footnote={spendingFootnote}
               headerAction={
                 <Link
                   to="/trends"

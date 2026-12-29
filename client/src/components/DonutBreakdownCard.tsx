@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
@@ -43,11 +43,28 @@ export function DonutBreakdownCard({
   onSelectKey,
   footnote,
   headerAction,
-  isCompact = false,
+  isCompact,
   layout = 'split',
 }: DonutBreakdownCardProps) {
+  const [detectedCompact, setDetectedCompact] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(max-width: 639px)').matches
+      : false,
+  );
   const [internalSelectedKey, setInternalSelectedKey] = useState<string | null>(null);
   const [otherHighlighted, setOtherHighlighted] = useState(false);
+
+  useEffect(() => {
+    if (isCompact !== undefined) return;
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(max-width: 639px)');
+    const onChange = (e: MediaQueryListEvent) => setDetectedCompact(e.matches);
+    setDetectedCompact(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, [isCompact]);
+
+  const effectiveCompact = isCompact ?? detectedCompact;
 
   const isControlled = controlledSelectedKey !== undefined;
   const activeKey = isControlled ? controlledSelectedKey : internalSelectedKey;
@@ -86,9 +103,9 @@ export function DonutBreakdownCard({
     handleSelectItem(slice.key);
   };
 
-  const innerRadius = isCompact ? 54 : 62;
-  const outerRadius = isCompact ? 84 : 94;
-  const isEmpty = ringSlices.length === 0 || totalCents <= 0;
+  const innerRadius = effectiveCompact ? 54 : 62;
+  const outerRadius = effectiveCompact ? 84 : 94;
+  const isEmpty = ringSlices.length === 0;
 
   return (
     <Card className="p-4 sm:p-6 min-w-0 flex flex-col">

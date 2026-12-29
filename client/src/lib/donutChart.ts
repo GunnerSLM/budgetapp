@@ -1,9 +1,10 @@
-import type { MonthlyBudgetGroup } from '@budgetapp/shared';
+import { formatCents, type MonthlyBudgetGroup } from '@budgetapp/shared';
 
 export const OTHER_SLICE_KEY = '__other__';
+export const UNCATEGORIZED_SLICE_KEY = '__uncategorized__';
 const DEFAULT_MAX_RING_SLICES = 7;
 
-const DEFAULT_CATEGORY_COLOR = '#3D7A5A';
+export const DEFAULT_CATEGORY_COLOR = '#3D7A5A';
 const OTHER_SLICE_COLOR = '#8C857B';
 
 export interface DonutBreakdownItem {
@@ -150,4 +151,16 @@ export function getNetRefundReconciliationDiffCents(
   netTotalSpentCents: number,
 ): number {
   return breakdownTotalCents > netTotalSpentCents ? breakdownTotalCents - netTotalSpentCents : 0;
+}
+
+export function formatNetRefundFootnote(
+  items: ReadonlyArray<Pick<DonutBreakdownItem, 'amountCents'>>,
+  netTotalSpentCents: number,
+  currency: string,
+  locale: string,
+): string | undefined {
+  const breakdownTotalCents = items.reduce((sum, item) => sum + item.amountCents, 0);
+  const diffCents = getNetRefundReconciliationDiffCents(breakdownTotalCents, netTotalSpentCents);
+  if (diffCents <= 0) return undefined;
+  return `Net refunds of ${formatCents(diffCents, currency, locale)} in other categories reduce net Total Spent.`;
 }

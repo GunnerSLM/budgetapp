@@ -24,8 +24,9 @@ import { AccountOverlayChart } from '../components/AccountOverlayChart';
 import { DonutBreakdownCard } from '../components/DonutBreakdownCard';
 import { PageSkeleton } from '../components/Skeletons';
 import {
+  UNCATEGORIZED_SLICE_KEY,
   buildTransactionsDrilldownHref,
-  getNetRefundReconciliationDiffCents,
+  formatNetRefundFootnote,
   type DonutBreakdownItem,
 } from '../lib/donutChart';
 import {
@@ -109,7 +110,7 @@ export function TrendsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {
     if (!selectedCategoryKey) return categoryBreakdown[0];
     return (
       categoryBreakdown.find(
-        (c) => (c.categoryId ?? '__uncategorized__') === selectedCategoryKey,
+        (c) => (c.categoryId ?? UNCATEGORIZED_SLICE_KEY) === selectedCategoryKey,
       ) ?? categoryBreakdown[0]
     );
   }, [categoryBreakdown, selectedCategoryKey]);
@@ -166,6 +167,31 @@ export function TrendsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {
   const handleChangeOverlayMetric = (metric: AccountOverlayMetric) => {
     setCardView(overlayMetricToView(metric));
   };
+
+  const trendsDonutItems = useMemo<DonutBreakdownItem[]>(() => {
+    if (!trends) return [];
+    return categoryBreakdown.map((item) => ({
+      key: item.categoryId ?? UNCATEGORIZED_SLICE_KEY,
+      label: item.categoryName,
+      sublabel: `${item.groupName} · ${formatCents(item.avgMonthlySpentCents, currency, locale)}/mo`,
+      color: item.color,
+      amountCents: item.totalSpentCents,
+      sharePct: item.sharePct,
+      drilldownHref: buildTransactionsDrilldownHref({
+        categoryId: item.categoryId,
+        startMonth: trends.startMonth,
+        endMonth: trends.endMonth,
+      }),
+    }));
+  }, [trends, categoryBreakdown, currency, locale]);
+
+  const trendsDonutFootnote = useMemo(
+    () =>
+      trends
+        ? formatNetRefundFootnote(trendsDonutItems, trends.summary.totalSpentCents, currency, locale)
+        : undefined,
+    [trends, trendsDonutItems, currency, locale],
+  );
 
   const categoryTrendData = useMemo(() => {
     if (!selectedCategory) return [];
@@ -564,54 +590,27 @@ export function TrendsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {
           </Card>
 
           {/* Spending by Category: Shared Donut + Interactive Ranked List */}
-          {categoryBreakdown.length > 0 && (() => {
-            const donutItems: DonutBreakdownItem[] = categoryBreakdown.map((item) => ({
-              key: item.categoryId ?? '__uncategorized__',
-              label: item.categoryName,
-              sublabel: `${item.groupName} · ${formatCents(item.avgMonthlySpentCents, currency, locale)}/mo`,
-              color: item.color,
-              amountCents: item.totalSpentCents,
-              sharePct: item.sharePct,
-              drilldownHref: buildTransactionsDrilldownHref({
-                categoryId: item.categoryId,
-                startMonth: trends.startMonth,
-                endMonth: trends.endMonth,
-              }),
-            }));
-            const breakdownTotal = categoryBreakdown.reduce(
-              (sum, item) => sum + item.totalSpentCents,
-              0,
-            );
-            const refundDiffCents = getNetRefundReconciliationDiffCents(
-              breakdownTotal,
-              trends.summary.totalSpentCents,
-            );
-            return (
-              <DonutBreakdownCard
-                title="Category Share"
-                subtitle={`Ranked by total spend over the last ${windowMonths} months — click a slice or row to inspect its monthly trend`}
-                centerLabel="Total Spent"
-                totalCents={trends.summary.totalSpentCents}
-                items={donutItems}
-                currency={currency}
-                locale={locale}
-                layout="split"
-                isCompact={isCompact}
-                selectedKey={
-                  selectedCategory
-                    ? (selectedCategory.categoryId ?? '__uncategorized__')
-                    : null
-                }
-                onSelectKey={setSelectedCategoryKey}
-                emptyMessage="No expenses recorded in this period."
-                footnote={
-                  refundDiffCents > 0
-                    ? `Net refunds of ${formatCents(refundDiffCents, currency, locale)} in other categories reduce net Total Spent.`
-                    : undefined
-                }
-              />
-            );
-          })()}
+          {categoryBreakdown.length > 0 && (
+            <DonutBreakdownCard
+              title="Category Share"
+              subtitle={`Ranked by total spend over the last ${windowMonths} months — click a slice or row to inspect its monthly trend`}
+              centerLabel="Total Spent"
+              totalCents={trends.summary.totalSpentCents}
+              items={trendsDonutItems}
+              currency={currency}
+              locale={locale}
+              layout="split"
+              isCompact={isCompact}
+              selectedKey={
+                selectedCategory
+                  ? (selectedCategory.categoryId ?? UNCATEGORIZED_SLICE_KEY)
+                  : null
+              }
+              onSelectKey={setSelectedCategoryKey}
+              emptyMessage="No expenses recorded in this period."
+              footnote={trendsDonutFootnote}
+            />
+          )}
 
           {/* Selected Category Multi-Month Trend */}
           {selectedCategory && (
