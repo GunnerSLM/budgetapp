@@ -216,7 +216,7 @@ describe('server architecture guardrails', () => {
 
     expect(
       violations,
-      'Household Owner route adapters must delegate to memberService instead of importing Drizzle or db/schema',
+      'Household Owner route adapters must delegate to Household domain services (e.g. memberService, databaseInspectorService) instead of importing Drizzle or db/schema',
     ).toEqual([]);
   });
 

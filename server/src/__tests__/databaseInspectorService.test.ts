@@ -218,4 +218,28 @@ describe('databaseInspectorService', () => {
     expect(onlyOwner.total).toBe(1);
     expect(onlyOwner.rows[0]?.display_name).toBe('Alice Owner');
   });
+
+  it('stays in lockstep with migrated SQLite tables and columns (schema-drift guardrail)', () => {
+    const sqliteTables = (
+      sqlite
+        .prepare(
+          `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name != '__drizzle_migrations' ORDER BY name ASC`,
+        )
+        .all() as Array<{ name: string }>
+    ).map((r) => r.name);
+
+    expect([...DATABASE_INSPECTOR_TABLES].sort()).toEqual(sqliteTables);
+
+    for (const tableName of DATABASE_INSPECTOR_TABLES) {
+      const pragmaCols = (
+        sqlite.prepare(`PRAGMA table_info("${tableName}")`).all() as Array<{ name: string }>
+      ).map((c) => c.name);
+      const inspectorCols = queryInspectorTable(db, tableName, { limit: 1 }).columns.map(
+        (c) => c.name,
+      );
+      expect([...inspectorCols].sort(), `column mismatch for table "${tableName}"`).toEqual(
+        [...pragmaCols].sort(),
+      );
+    }
+  });
 });
