@@ -3,14 +3,14 @@ import { Pencil, Plus, Sparkles } from 'lucide-react';
 import type { CategorizationRuleDetail } from '@budgetapp/shared';
 import { useApplyRules, useCategories, useRules } from '../../hooks/useApi';
 import { RuleModal } from '../../components/RuleModal';
-import { Badge, Button, Card } from '../../components/ui';
+import { Badge, Button, Card, QueryErrorState } from '../../components/ui';
 import { PageSkeleton } from '../../components/Skeletons';
 import { useToast } from '../../components/ToastProvider';
 
 export function RulesTab() {
   const { showToast } = useToast();
   const { data: groups = [] } = useCategories(false);
-  const { data: rules = [], isLoading } = useRules();
+  const { data: rules = [], isLoading, isError, error, refetch } = useRules();
   const applyRules = useApplyRules();
 
   const [applyBanner, setApplyBanner] = useState<string | null>(null);
@@ -69,7 +69,13 @@ export function RulesTab() {
         </div>
       )}
 
-      {isLoading ? (
+      {isError ? (
+        <QueryErrorState
+          title="Could not load rules"
+          error={error}
+          onRetry={() => refetch()}
+        />
+      ) : isLoading ? (
         <PageSkeleton cards={0} rows={4} />
       ) : rules.length === 0 ? (
         <Card className="p-8 text-center">

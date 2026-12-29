@@ -29,6 +29,7 @@ import {
   serializeTransactionsCsv,
   updateTransactionFilterParams,
 } from '../lib/transactionFilters';
+import { triggerBrowserDownload } from '../lib/browserDownload';
 import { TransactionDrawer } from '../components/TransactionDrawer';
 import { ImportModal } from '../components/ImportModal';
 import { CategorySelect } from '../components/CategorySelect';
@@ -36,15 +37,7 @@ import { PageSkeleton } from '../components/Skeletons';
 import { Badge, Button, Card, Input, QueryErrorState, Select } from '../components/ui';
 
 function downloadCsvFile(csv: string, filename: string) {
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  triggerBrowserDownload(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), filename);
 }
 
 export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {

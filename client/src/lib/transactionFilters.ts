@@ -5,28 +5,26 @@ import {
   type TransactionDetail,
 } from '@budgetapp/shared';
 
-interface TransactionLedgerFilters {
-  month: string;
-  startDate: string;
-  endDate: string;
-  accountId: string;
-  categoryId: string;
-  uncategorizedOnly: boolean;
-  transfersOnly: boolean;
-  search: string;
-  hasActiveFilters: boolean;
-}
-
-interface TransactionFilterPatch {
-  month?: string | null;
-  startDate?: string | null;
-  endDate?: string | null;
-  accountId?: string | null;
-  categoryId?: string | null;
-  search?: string | null;
+export interface TransactionFilterFields {
+  month?: string;
+  startDate?: string;
+  endDate?: string;
+  accountId?: string;
+  categoryId?: string;
+  search?: string;
   uncategorizedOnly?: boolean;
   transfersOnly?: boolean;
 }
+
+interface TransactionLedgerFilters extends Required<TransactionFilterFields> {
+  hasActiveFilters: boolean;
+}
+
+type TransactionFilterPatch = {
+  [K in keyof TransactionFilterFields]?: TransactionFilterFields[K] extends string | undefined
+    ? string | null
+    : TransactionFilterFields[K];
+};
 
 const TRANSACTION_FILTER_KEYS = [
   'month',
@@ -147,17 +145,11 @@ export function updateTransactionFilterParams(
   return next;
 }
 
-interface TransactionsHrefOptions {
-  month?: string;
+interface TransactionsHrefOptions extends Omit<TransactionFilterFields, 'accountId' | 'categoryId'> {
   startMonth?: string;
   endMonth?: string;
-  startDate?: string;
-  endDate?: string;
   accountId?: string | null;
   categoryId?: string | null;
-  uncategorizedOnly?: boolean;
-  transfersOnly?: boolean;
-  search?: string;
 }
 
 function monthEndIsoDate(yearMonth: string): string {

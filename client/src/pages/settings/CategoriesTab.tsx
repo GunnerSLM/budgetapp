@@ -8,12 +8,12 @@ import {
 import { useCategories, useSettings } from '../../hooks/useApi';
 import { CategoryModal } from '../../components/CategoryModal';
 import { CategoryGroupModal } from '../../components/CategoryGroupModal';
-import { Badge, Button, Card, DEFAULT_CATEGORY_COLOR } from '../../components/ui';
+import { Badge, Button, Card, DEFAULT_CATEGORY_COLOR, QueryErrorState } from '../../components/ui';
 import { PageSkeleton } from '../../components/Skeletons';
 
 export function CategoriesTab() {
   const { data: settings } = useSettings();
-  const { data: groups = [], isLoading } = useCategories(false);
+  const { data: groups = [], isLoading, isError, error, refetch } = useCategories(false);
 
   const [catModalOpen, setCatModalOpen] = useState(false);
   const [editingCat, setEditingCat] = useState<Category | null>(null);
@@ -45,7 +45,13 @@ export function CategoriesTab() {
         </Button>
       </div>
 
-      {isLoading ? (
+      {isError ? (
+        <QueryErrorState
+          title="Could not load categories"
+          error={error}
+          onRetry={() => refetch()}
+        />
+      ) : isLoading ? (
         <PageSkeleton cards={0} rows={4} />
       ) : (
         <div className="space-y-4">

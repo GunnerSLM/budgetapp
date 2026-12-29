@@ -8,14 +8,14 @@ import {
 import { useAccounts, useCategories, useRecurring, useSettings } from '../../hooks/useApi';
 import { useRecurringLogger } from '../../hooks/useRecurringLogger';
 import { RecurringModal } from '../../components/RecurringModal';
-import { Badge, Button, Card } from '../../components/ui';
+import { Badge, Button, Card, QueryErrorState } from '../../components/ui';
 import { PageSkeleton } from '../../components/Skeletons';
 
 export function RecurringTab() {
   const { data: settings } = useSettings();
   const { data: accounts = [] } = useAccounts(false);
   const { data: groups = [] } = useCategories(false);
-  const { data: recurring = [], isLoading } = useRecurring();
+  const { data: recurring = [], isLoading, isError, error, refetch } = useRecurring();
   const { loggingId, logItem } = useRecurringLogger();
 
   const [recModalOpen, setRecModalOpen] = useState(false);
@@ -45,7 +45,13 @@ export function RecurringTab() {
         </Button>
       </div>
 
-      {isLoading ? (
+      {isError ? (
+        <QueryErrorState
+          title="Could not load recurring items"
+          error={error}
+          onRetry={() => refetch()}
+        />
+      ) : isLoading ? (
         <PageSkeleton cards={0} rows={4} />
       ) : recurring.length === 0 ? (
         <Card className="p-8 text-center">

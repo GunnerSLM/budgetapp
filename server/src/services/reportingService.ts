@@ -58,7 +58,7 @@ function buildPositiveCategoryBreakdown(
   const rawBreakdown: Omit<PositiveCategoryBreakdown, 'sharePct'>[] = [];
   let colorIdx = 0;
 
-  for (const series of cashflow.listPositiveCategoryExpenses(monthList)) {
+  for (const series of cashflow.listPositiveCategoryExpenses()) {
     const cat = categoryById.get(series.categoryId);
     const group = cat ? groupById.get(cat.groupId) : undefined;
     rawBreakdown.push({
@@ -244,7 +244,7 @@ export function computeTrends(
   const accountById = new Map(workspace.findAll(accounts).map((acc) => [acc.id, acc]));
   const rawCashflowByAccount: Omit<TrendsAccountCashflowItem, 'color'>[] = [];
 
-  for (const series of cashflow.listAccountCashflowSeries(monthList)) {
+  for (const series of cashflow.listAccountCashflowSeries()) {
     const acc = accountById.get(series.accountId);
     if (!acc) continue;
 

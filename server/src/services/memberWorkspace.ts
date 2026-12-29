@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { and, eq, gte, inArray, isNotNull, isNull, lte, sql, type SQL } from 'drizzle-orm';
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
-import type { AccountWithBalance } from '@budgetapp/shared';
+import { listMonthsInclusive, type AccountWithBalance } from '@budgetapp/shared';
 import type { AppDatabase } from '../db/index.js';
 import {
   accounts,
@@ -85,8 +85,8 @@ export interface MonthlyCashflow {
   getMonthTotals(month: string): MonthlyCashflowTotals;
   getCategorySpentCents(categoryId: string, month: string): number;
   getCategoryIncomeCents(categoryId: string, month: string): number;
-  listPositiveCategoryExpenses(months: readonly string[]): CategoryExpenseSeries[];
-  listAccountCashflowSeries(months: readonly string[]): AccountCashflowSeries[];
+  listPositiveCategoryExpenses(months?: readonly string[]): CategoryExpenseSeries[];
+  listAccountCashflowSeries(months?: readonly string[]): AccountCashflowSeries[];
 }
 
 function emptyMonthTotals(month: string): MonthlyCashflowTotals {
@@ -693,6 +693,8 @@ export function createMemberWorkspace(db: DbHandle, memberId: string): MemberWor
         totals.netCents = totals.incomeCents - totals.spentCents;
       }
 
+      const defaultMonths = listMonthsInclusive(startMonth, endMonth);
+
       return {
         startMonth,
         endMonth,
@@ -705,7 +707,9 @@ export function createMemberWorkspace(db: DbHandle, memberId: string): MemberWor
         getCategoryIncomeCents(categoryId: string, month: string): number {
           return incomeByCategoryMonth.get(categoryId)?.get(month) ?? 0;
         },
-        listPositiveCategoryExpenses(months: readonly string[]): CategoryExpenseSeries[] {
+        listPositiveCategoryExpenses(
+          months: readonly string[] = defaultMonths,
+        ): CategoryExpenseSeries[] {
           const results: CategoryExpenseSeries[] = [];
           for (const [categoryId, monthMap] of expenseByCategoryMonth.entries()) {
             const monthlySeries = months.map((m) => ({
@@ -718,7 +722,9 @@ export function createMemberWorkspace(db: DbHandle, memberId: string): MemberWor
           }
           return results;
         },
-        listAccountCashflowSeries(months: readonly string[]): AccountCashflowSeries[] {
+        listAccountCashflowSeries(
+          months: readonly string[] = defaultMonths,
+        ): AccountCashflowSeries[] {
           const results: AccountCashflowSeries[] = [];
           for (const [accountId, monthMap] of cashflowByAccountMonth.entries()) {
             const monthlySeries = months.map((m) => {

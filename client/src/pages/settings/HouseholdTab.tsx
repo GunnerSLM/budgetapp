@@ -10,13 +10,20 @@ import {
   useSettings,
   useUpdateOwnerMember,
 } from '../../hooks/useApi';
-import { Badge, Button, Card, ConfirmDialog } from '../../components/ui';
+import { Badge, Button, Card, ConfirmDialog, QueryErrorState } from '../../components/ui';
 import { PageSkeleton } from '../../components/Skeletons';
 import { useToast } from '../../components/ToastProvider';
+import { triggerBrowserDownload } from '../../lib/browserDownload';
 
-function OwnerHouseholdAdmin({ currentMemberId, locale }: { currentMemberId: string; locale: string }) {
+function OwnerHouseholdControls({ currentMemberId, locale }: { currentMemberId: string; locale: string }) {
   const { showToast } = useToast();
-  const { data: membersList = [], isLoading: membersLoading } = useOwnerMembers(true);
+  const {
+    data: membersList = [],
+    isLoading: membersLoading,
+    isError: membersError,
+    error: membersErr,
+    refetch: refetchMembers,
+  } = useOwnerMembers(true);
   const updateOwnerMember = useUpdateOwnerMember();
   const deleteOwnerMember = useDeleteOwnerMember();
   const downloadOwnerBackup = useDownloadOwnerBackup();
@@ -59,14 +66,7 @@ function OwnerHouseholdAdmin({ currentMemberId, locale }: { currentMemberId: str
   const handleDownloadBackup = async () => {
     try {
       const { blob, filename } = await downloadOwnerBackup.mutateAsync();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      triggerBrowserDownload(blob, filename);
       showToast(`Downloaded ${filename}`, 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to download database backup');
@@ -75,7 +75,14 @@ function OwnerHouseholdAdmin({ currentMemberId, locale }: { currentMemberId: str
 
   return (
     <>
-      <Card className="overflow-hidden">
+      {membersError ? (
+        <QueryErrorState
+          title="Could not load Household Members"
+          error={membersErr}
+          onRetry={() => refetchMembers()}
+        />
+      ) : (
+        <Card className="overflow-hidden">
         <div className="border-b border-border-soft px-4 py-3.5 sm:px-5 flex items-center justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold text-ink flex items-center gap-2">
@@ -161,7 +168,8 @@ function OwnerHouseholdAdmin({ currentMemberId, locale }: { currentMemberId: str
             })}
           </div>
         )}
-      </Card>
+        </Card>
+      )}
 
       <Card className="p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -225,50 +233,58 @@ function OwnerHouseholdAdmin({ currentMemberId, locale }: { currentMemberId: str
 
 export function HouseholdTab() {
   const { data: settings } = useSettings();
-  const { data: me, isLoading: meLoading } = useMe();
+  const { data: me, isLoading: meLoading, isError: meError, error: meErr, refetch: refetchMe } = useMe();
   const locale = settings?.locale ?? 'en-US';
 
   return (
     <div className="space-y-5">
-      <Card className="p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-semibold text-ink">Your Member Profile</h2>
-            <p className="text-xs text-ink-muted mt-0.5">
-              Authenticated via reverse proxy identity headers.
-            </p>
+      {meError ? (
+        <QueryErrorState
+          title="Could not load your Member profile"
+          error={meErr}
+          onRetry={() => refetchMe()}
+        />
+      ) : (
+        <Card className="p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold text-ink">Your Member Profile</h2>
+              <p className="text-xs text-ink-muted mt-0.5">
+                Authenticated via reverse proxy identity headers.
+              </p>
+            </div>
+            {me && (
+              <Badge tone={me.role === 'owner' ? 'sage' : 'neutral'}>
+                <Shield className="h-3 w-3" />
+                {me.role === 'owner' ? 'Owner' : 'Member'}
+              </Badge>
+            )}
           </div>
-          {me && (
-            <Badge tone={me.role === 'owner' ? 'sage' : 'neutral'}>
-              <Shield className="h-3 w-3" />
-              {me.role === 'owner' ? 'Owner' : 'Member'}
-            </Badge>
+
+          {meLoading ? (
+            <PageSkeleton />
+          ) : me ? (
+            <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-sm">
+              <div className="rounded-xl border border-border-soft bg-surface-subtle/50 px-3.5 py-2.5">
+                <dt className="text-xs text-ink-muted">Display Name</dt>
+                <dd className="font-medium text-ink mt-0.5 break-words">{me.displayName}</dd>
+              </div>
+              <div className="rounded-xl border border-border-soft bg-surface-subtle/50 px-3.5 py-2.5">
+                <dt className="text-xs text-ink-muted">Identity</dt>
+                <dd className="font-medium text-ink mt-0.5 break-all">{me.externalIdentity}</dd>
+              </div>
+              <div className="rounded-xl border border-border-soft bg-surface-subtle/50 px-3.5 py-2.5">
+                <dt className="text-xs text-ink-muted">Email</dt>
+                <dd className="font-medium text-ink mt-0.5 break-all">{me.email ?? '—'}</dd>
+              </div>
+            </dl>
+          ) : (
+            <p className="text-xs text-ink-muted">Unable to load your Member profile.</p>
           )}
-        </div>
+        </Card>
+      )}
 
-        {meLoading ? (
-          <PageSkeleton />
-        ) : me ? (
-          <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-sm">
-            <div className="rounded-xl border border-border-soft bg-surface-subtle/50 px-3.5 py-2.5">
-              <dt className="text-xs text-ink-muted">Display Name</dt>
-              <dd className="font-medium text-ink mt-0.5 break-words">{me.displayName}</dd>
-            </div>
-            <div className="rounded-xl border border-border-soft bg-surface-subtle/50 px-3.5 py-2.5">
-              <dt className="text-xs text-ink-muted">Identity</dt>
-              <dd className="font-medium text-ink mt-0.5 break-all">{me.externalIdentity}</dd>
-            </div>
-            <div className="rounded-xl border border-border-soft bg-surface-subtle/50 px-3.5 py-2.5">
-              <dt className="text-xs text-ink-muted">Email</dt>
-              <dd className="font-medium text-ink mt-0.5 break-all">{me.email ?? '—'}</dd>
-            </div>
-          </dl>
-        ) : (
-          <p className="text-xs text-ink-muted">Unable to load your Member profile.</p>
-        )}
-      </Card>
-
-      {me?.role === 'owner' && <OwnerHouseholdAdmin currentMemberId={me.id} locale={locale} />}
+      {me?.role === 'owner' && <OwnerHouseholdControls currentMemberId={me.id} locale={locale} />}
     </div>
   );
 }

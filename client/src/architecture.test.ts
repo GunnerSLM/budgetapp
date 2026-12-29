@@ -61,7 +61,7 @@ describe('client architecture guardrails', () => {
     const disallowedPatterns: readonly RegExp[] = [
       /['"`]\/(?:api\/)?admin(?:\/|['"`?])/,
       /['"`]admin-[a-z0-9-]+['"`]/,
-      /\b(?:[a-z]+Admin[A-Z]\w*|Admin[A-Z]\w*|admin_[a-z]\w*)\b/,
+      /\b(?:[A-Za-z]+Admin(?:[A-Z]\w*)?|Admin[A-Z]\w*|admin_[a-z]\w*)\b/,
     ];
     const violations: string[] = [];
 

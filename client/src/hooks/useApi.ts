@@ -45,19 +45,7 @@ import {
   type UpdateTransactionInput,
 } from '@budgetapp/shared';
 import { downloadFile, request } from '../lib/api';
-
-interface TransactionFilters {
-  month?: string;
-  startDate?: string;
-  endDate?: string;
-  accountId?: string;
-  categoryId?: string;
-  search?: string;
-  uncategorizedOnly?: boolean;
-  transfersOnly?: boolean;
-  limit?: number;
-  offset?: number;
-}
+import type { TransactionFilterFields } from '../lib/transactionFilters';
 
 export const queryKeys = {
   me: ['me'] as const,
@@ -85,7 +73,7 @@ export const queryKeys = {
   },
   transactions: {
     all: ['transactions'] as const,
-    infinite: (filters: Omit<TransactionFilters, 'limit' | 'offset'>, pageSize: number) =>
+    infinite: (filters: TransactionFilterFields, pageSize: number) =>
       ['transactions', 'infinite', filters, pageSize] as const,
   },
   rules: ['rules'] as const,
@@ -458,7 +446,7 @@ export function useTrends(months: 6 | 12, endMonth?: string) {
 // --- Transactions ---
 
 export function useInfiniteTransactions(
-  filters: Omit<TransactionFilters, 'limit' | 'offset'> = {},
+  filters: TransactionFilterFields = {},
   pageSize = 50,
 ) {
   return useInfiniteQuery({
