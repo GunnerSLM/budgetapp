@@ -401,13 +401,30 @@ describe('Financial Math & Trends Verification (Phase 4)', () => {
       expect(t12.startMonth).toBe('2026-01');
       expect(t12.monthlyCashflow).toHaveLength(12);
 
-      // incomeByAccount reconciles with monthlyCashflow over HTTP
+      // incomeByAccount reconciles with monthlyCashflow over HTTP (6-month and 12-month windows)
       expect(t6.incomeByAccount).toHaveLength(1);
       expect(t6.incomeByAccount[0].accountId).toBe(checking.id);
       expect(t6.incomeByAccount[0].accountName).toBe('Checking');
       expect(t6.incomeByAccount[0].totalIncomeCents).toBe(1500000);
       expect(t6.incomeByAccount[0].monthlySeries).toHaveLength(6);
+
+      expect(t12.incomeByAccount).toHaveLength(1);
       expect(t12.incomeByAccount[0].monthlySeries).toHaveLength(12);
+      const t12AccountTotal = t12.incomeByAccount.reduce(
+        (sum: number, a: { totalIncomeCents: number }) => sum + a.totalIncomeCents,
+        0,
+      );
+      expect(t12AccountTotal).toBe(t12.summary.totalIncomeCents);
+      for (let m = 0; m < 12; m++) {
+        const monthSum = t12.incomeByAccount.reduce(
+          (sum: number, a: { monthlySeries: { month: string; incomeCents: number }[] }) => {
+            expect(a.monthlySeries[m].month).toBe(t12.monthlyCashflow[m].month);
+            return sum + a.monthlySeries[m].incomeCents;
+          },
+          0,
+        );
+        expect(monthSum).toBe(t12.monthlyCashflow[m].incomeCents);
+      }
 
       // Validation errors
       const badMonths = await req('/api/reports/trends?months=9');

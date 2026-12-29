@@ -33,17 +33,15 @@ interface UncategorizedMonthTotals {
   incomeCents: number;
 }
 
+interface UncategorizedAccountMonthTotals extends UncategorizedMonthTotals {
+  accountId: string;
+}
+
 interface AccountCategoryMonthNet {
   accountId: string;
   categoryId: string;
   month: string;
   netCents: number;
-}
-
-interface AccountMonthIncome {
-  accountId: string;
-  month: string;
-  incomeCents: number;
 }
 
 type MemberScopedTable =
@@ -135,10 +133,10 @@ export interface MemberWorkspace {
     endMonth: string,
   ): AccountCategoryMonthNet[];
   loadUncategorizedTotalsByMonth(startMonth: string, endMonth: string): UncategorizedMonthTotals[];
-  loadUncategorizedIncomeByAccountMonth(
+  loadUncategorizedTotalsByAccountMonth(
     startMonth: string,
     endMonth: string,
-  ): AccountMonthIncome[];
+  ): UncategorizedAccountMonthTotals[];
   countUncategorizedTransactionsForMonth(month: string): number;
   listUncategorizedTransactions(): (typeof transactions.$inferSelect)[];
 }
@@ -433,61 +431,11 @@ export function createMemberWorkspace(db: DbHandle, memberId: string): MemberWor
     },
 
     loadCategoryMonthNetAmounts(startMonth: string, endMonth: string): Map<string, number> {
-      const startDate = `${startMonth}-01`;
-      const endDate = `${endMonth}-31`;
       const result = new Map<string, number>();
-
-      // 1. Direct (non-split) categorized non-transfer transactions
-      const directRows = db
-        .select({
-          categoryId: transactions.categoryId,
-          month: sql<string>`substr(${transactions.date}, 1, 7)`,
-          netCents: sql<number>`COALESCE(SUM(${transactions.amountCents}), 0)`,
-        })
-        .from(transactions)
-        .where(
-          and(
-            eq(transactions.memberId, memberId),
-            eq(transactions.isTransfer, false),
-            isNotNull(transactions.categoryId),
-            gte(transactions.date, startDate),
-            lte(transactions.date, endDate),
-          ),
-        )
-        .groupBy(transactions.categoryId, sql`substr(${transactions.date}, 1, 7)`)
-        .all();
-
-      for (const r of directRows) {
-        if (!r.categoryId) continue;
+      for (const r of workspace.loadAccountCategoryMonthNetAmounts(startMonth, endMonth)) {
         const key = `${r.categoryId}|${r.month}`;
-        result.set(key, (result.get(key) ?? 0) + Number(r.netCents ?? 0));
+        result.set(key, (result.get(key) ?? 0) + r.netCents);
       }
-
-      // 2. Split transactions (non-transfer)
-      const splitRows = db
-        .select({
-          categoryId: transactionSplits.categoryId,
-          month: sql<string>`substr(${transactions.date}, 1, 7)`,
-          netCents: sql<number>`COALESCE(SUM(${transactionSplits.amountCents}), 0)`,
-        })
-        .from(transactionSplits)
-        .innerJoin(transactions, eq(transactionSplits.transactionId, transactions.id))
-        .where(
-          and(
-            eq(transactions.memberId, memberId),
-            eq(transactions.isTransfer, false),
-            gte(transactions.date, startDate),
-            lte(transactions.date, endDate),
-          ),
-        )
-        .groupBy(transactionSplits.categoryId, sql`substr(${transactions.date}, 1, 7)`)
-        .all();
-
-      for (const r of splitRows) {
-        const key = `${r.categoryId}|${r.month}`;
-        result.set(key, (result.get(key) ?? 0) + Number(r.netCents ?? 0));
-      }
-
       return result;
     },
 
@@ -575,38 +523,27 @@ export function createMemberWorkspace(db: DbHandle, memberId: string): MemberWor
       startMonth: string,
       endMonth: string,
     ): UncategorizedMonthTotals[] {
-      const startDate = `${startMonth}-01`;
-      const endDate = `${endMonth}-31`;
-
-      const rows = db
-        .select({
-          month: sql<string>`substr(${transactions.date}, 1, 7)`,
-          expenseCents: sql<number>`COALESCE(SUM(CASE WHEN ${transactions.amountCents} < 0 THEN -${transactions.amountCents} ELSE 0 END), 0)`,
-          incomeCents: sql<number>`COALESCE(SUM(CASE WHEN ${transactions.amountCents} > 0 THEN ${transactions.amountCents} ELSE 0 END), 0)`,
-        })
-        .from(transactions)
-        .where(
-          and(
-            eq(transactions.memberId, memberId),
-            uncategorizedTransactionCondition(),
-            gte(transactions.date, startDate),
-            lte(transactions.date, endDate),
-          ),
-        )
-        .groupBy(sql`substr(${transactions.date}, 1, 7)`)
-        .all();
-
-      return rows.map((r) => ({
-        month: r.month,
-        expenseCents: Number(r.expenseCents ?? 0),
-        incomeCents: Number(r.incomeCents ?? 0),
-      }));
+      const byMonth = new Map<string, UncategorizedMonthTotals>();
+      for (const r of workspace.loadUncategorizedTotalsByAccountMonth(startMonth, endMonth)) {
+        const existing = byMonth.get(r.month);
+        if (existing) {
+          existing.expenseCents += r.expenseCents;
+          existing.incomeCents += r.incomeCents;
+        } else {
+          byMonth.set(r.month, {
+            month: r.month,
+            expenseCents: r.expenseCents,
+            incomeCents: r.incomeCents,
+          });
+        }
+      }
+      return Array.from(byMonth.values()).sort((a, b) => a.month.localeCompare(b.month));
     },
 
-    loadUncategorizedIncomeByAccountMonth(
+    loadUncategorizedTotalsByAccountMonth(
       startMonth: string,
       endMonth: string,
-    ): AccountMonthIncome[] {
+    ): UncategorizedAccountMonthTotals[] {
       const startDate = `${startMonth}-01`;
       const endDate = `${endMonth}-31`;
 
@@ -614,6 +551,7 @@ export function createMemberWorkspace(db: DbHandle, memberId: string): MemberWor
         .select({
           accountId: transactions.accountId,
           month: sql<string>`substr(${transactions.date}, 1, 7)`,
+          expenseCents: sql<number>`COALESCE(SUM(CASE WHEN ${transactions.amountCents} < 0 THEN -${transactions.amountCents} ELSE 0 END), 0)`,
           incomeCents: sql<number>`COALESCE(SUM(CASE WHEN ${transactions.amountCents} > 0 THEN ${transactions.amountCents} ELSE 0 END), 0)`,
         })
         .from(transactions)
@@ -628,13 +566,12 @@ export function createMemberWorkspace(db: DbHandle, memberId: string): MemberWor
         .groupBy(transactions.accountId, sql`substr(${transactions.date}, 1, 7)`)
         .all();
 
-      return rows
-        .map((r) => ({
-          accountId: r.accountId,
-          month: r.month,
-          incomeCents: Number(r.incomeCents ?? 0),
-        }))
-        .filter((r) => r.incomeCents > 0);
+      return rows.map((r) => ({
+        accountId: r.accountId,
+        month: r.month,
+        expenseCents: Number(r.expenseCents ?? 0),
+        incomeCents: Number(r.incomeCents ?? 0),
+      }));
     },
 
     countUncategorizedTransactionsForMonth(month: string): number {

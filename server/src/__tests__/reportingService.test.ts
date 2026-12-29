@@ -646,7 +646,16 @@ describe('Reporting & Cashflow module (MemberWorkspace seam)', () => {
       categoryId: freelance.id,
     });
 
-    // 5. Historical income on Old Checking in 2026-02 ($250), then archive Old Checking
+    // 5. Historical income on Old Checking in 2026-02 ($250) and 2025-09 ($180, visible only in 12-month window),
+    //    then archive Old Checking
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: oldChecking.id,
+      date: '2025-09-01',
+      payee: 'Earlier Employer',
+      amountCents: 18000,
+      categoryId: salary.id,
+    });
     createTransaction(wsA, {
       kind: 'standard',
       accountId: oldChecking.id,
@@ -763,6 +772,26 @@ describe('Reporting & Cashflow module (MemberWorkspace seam)', () => {
         return sum + a.monthlySeries[i].incomeCents;
       }, 0);
       expect(monthSum).toBe(trends.monthlyCashflow[i].incomeCents);
+    }
+
+    // 12-month window (2025-07..2026-06) includes the 2025-09 income and reconciles every month 0..11
+    const trends12 = computeTrends(wsA, 12, '2026-06');
+    expect(trends12.monthlyCashflow).toHaveLength(12);
+    const total12FromAccounts = trends12.incomeByAccount.reduce(
+      (sum, a) => sum + a.totalIncomeCents,
+      0,
+    );
+    expect(total12FromAccounts).toBe(trends12.summary.totalIncomeCents);
+    expect(total12FromAccounts).toBe(593000);
+
+    for (let m = 0; m < 12; m++) {
+      const month = trends12.monthlyCashflow[m].month;
+      const monthSum = trends12.incomeByAccount.reduce((sum, a) => {
+        expect(a.monthlySeries).toHaveLength(12);
+        expect(a.monthlySeries[m].month).toBe(month);
+        return sum + a.monthlySeries[m].incomeCents;
+      }, 0);
+      expect(monthSum).toBe(trends12.monthlyCashflow[m].incomeCents);
     }
   });
 });

@@ -202,41 +202,11 @@ export function computeTrends(
       breakdownTotal > 0 ? Math.round((item.totalSpentCents / breakdownTotal) * 1000) / 10 : 0,
   }));
 
-  // Build per-Account income series using the exact same income rules as Monthly Cashflow
+  // Build per-Account income series from the same normalized cashflow pass as Monthly Cashflow
   const allAccounts = workspace.findAll(accounts);
-  const accountCatNets = workspace.loadAccountCategoryMonthNetAmounts(startMonth, resolvedEndMonth);
-  const uncatIncomeByAccount = workspace.loadUncategorizedIncomeByAccountMonth(
-    startMonth,
-    resolvedEndMonth,
-  );
-
-  const incomeByAccountMonth = new Map<string, Map<string, number>>();
-  const addAccountIncome = (accountId: string, month: string, amountCents: number) => {
-    let monthMap = incomeByAccountMonth.get(accountId);
-    if (!monthMap) {
-      monthMap = new Map();
-      incomeByAccountMonth.set(accountId, monthMap);
-    }
-    monthMap.set(month, (monthMap.get(month) ?? 0) + amountCents);
-  };
-
-  for (const row of accountCatNets) {
-    const cat = categoryById.get(row.categoryId);
-    const group = cat ? groupById.get(cat.groupId) : undefined;
-    if (group?.kind === 'income') {
-      addAccountIncome(row.accountId, row.month, row.netCents);
-    }
-  }
-
-  for (const row of uncatIncomeByAccount) {
-    if (row.incomeCents > 0) {
-      addAccountIncome(row.accountId, row.month, row.incomeCents);
-    }
-  }
-
   const rawIncomeByAccount: Omit<TrendsIncomeByAccountItem, 'color'>[] = [];
   for (const acc of allAccounts) {
-    const monthMap = incomeByAccountMonth.get(acc.id);
+    const monthMap = cashflow.incomeByAccountMonth.get(acc.id);
     if (!monthMap) continue;
 
     const monthlySeries = monthList.map((m) => ({

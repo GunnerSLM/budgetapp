@@ -20,7 +20,6 @@ import {
   formatAccountSeriesLabel,
   formatCompactAxis,
   getVisibleIncomeAccounts,
-  pruneHiddenAccountIds,
   type IncomeByAccountChartRow,
   type TrendsChartLayout,
 } from '../lib/trendsChart';
@@ -52,14 +51,9 @@ export function IncomeByAccountChart({
 }: IncomeByAccountChartProps) {
   const incomeGradientPrefix = useId();
 
-  const effectiveHiddenIds = useMemo(
-    () => pruneHiddenAccountIds(hiddenAccountIds, accounts),
-    [hiddenAccountIds, accounts],
-  );
-
   const visibleAccounts = useMemo(
-    () => getVisibleIncomeAccounts(accounts, effectiveHiddenIds),
-    [accounts, effectiveHiddenIds],
+    () => getVisibleIncomeAccounts(accounts, hiddenAccountIds),
+    [accounts, hiddenAccountIds],
   );
 
   const gradientIdByAccountId = useMemo(
@@ -84,7 +78,7 @@ export function IncomeByAccountChart({
     );
   }
 
-  const hasHiddenAccounts = effectiveHiddenIds.size > 0;
+  const hasHiddenAccounts = visibleAccounts.length < accounts.length;
 
   return (
     <>
@@ -94,7 +88,7 @@ export function IncomeByAccountChart({
         aria-label="Toggle Account series"
       >
         {accounts.map((acc) => {
-          const isHidden = effectiveHiddenIds.has(acc.accountId);
+          const isHidden = hiddenAccountIds.has(acc.accountId);
           const label = formatAccountSeriesLabel(acc.accountName, acc.isArchived);
           return (
             <button

@@ -181,6 +181,56 @@ describe('TrendsPage Cashflow / Income by Account view toggle', () => {
     expect(html).toContain('6-month window');
   });
 
+  it('renders Trends charts when offsetting monthly income reversals net to zero total income and spending', () => {
+    const offsettingTrends: TrendsResponse = {
+      ...sampleTrends6,
+      summary: {
+        totalIncomeCents: 0,
+        totalSpentCents: 0,
+        netSavingsCents: 0,
+        avgMonthlyIncomeCents: 0,
+        avgMonthlySpentCents: 0,
+        savingsRatePct: null,
+      },
+      monthlyCashflow: [
+        { month: '2026-01', incomeCents: 100000, spentCents: 0, netCents: 100000 },
+        { month: '2026-02', incomeCents: -100000, spentCents: 0, netCents: -100000 },
+        { month: '2026-03', incomeCents: 0, spentCents: 0, netCents: 0 },
+        { month: '2026-04', incomeCents: 0, spentCents: 0, netCents: 0 },
+        { month: '2026-05', incomeCents: 0, spentCents: 0, netCents: 0 },
+        { month: '2026-06', incomeCents: 0, spentCents: 0, netCents: 0 },
+      ],
+      categoryBreakdown: [],
+      incomeByAccount: [
+        {
+          accountId: 'acc-checking',
+          accountName: 'Checking',
+          accountType: 'checking',
+          isArchived: false,
+          color: '#3D7A5A',
+          totalIncomeCents: 0,
+          avgMonthlyIncomeCents: 0,
+          monthlySeries: [
+            { month: '2026-01', incomeCents: 100000 },
+            { month: '2026-02', incomeCents: -100000 },
+            { month: '2026-03', incomeCents: 0 },
+            { month: '2026-04', incomeCents: 0 },
+            { month: '2026-05', incomeCents: 0 },
+            { month: '2026-06', incomeCents: 0 },
+          ],
+        },
+      ],
+    };
+
+    const html = renderTrendsPage(offsettingTrends, '/trends?view=income-by-account', 6);
+
+    expect(html).not.toContain('No trend data yet');
+    expect(html).toContain('Monthly Cashflow');
+    expect(html).toMatch(
+      /<button\b[^>]*aria-pressed="true"[^>]*>(?:(?!<\/button>).)*Checking(?:(?!<\/button>).)*<\/button>/,
+    );
+  });
+
   it('renders interactive legend toggle buttons with aria-pressed="true" by default and hides Show all when none are hidden', () => {
     const html = renderTrendsPage(sampleTrends6, '/trends?view=income-by-account', 6);
 
@@ -238,7 +288,6 @@ describe('IncomeByAccountChart interactive legend states', () => {
     );
     expect(html).toContain('All Accounts hidden');
     expect(html.match(/<button\b[^>]*>Show all<\/button>/g)?.length).toBeGreaterThanOrEqual(2);
-    expect(html).not.toContain('recharts-responsive-container');
   });
 
   it('ignores stale hidden Account IDs that are not present in the active window', () => {

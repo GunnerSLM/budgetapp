@@ -116,13 +116,16 @@ export function TrendsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {
     [trends?.incomeByAccount],
   );
 
+  const effectiveHiddenAccountIds = useMemo(
+    () => pruneHiddenAccountIds(hiddenAccountIds, incomeByAccount),
+    [hiddenAccountIds, incomeByAccount],
+  );
+
   useEffect(() => {
-    if (!trends) return;
-    setHiddenAccountIds((prev) => {
-      const pruned = pruneHiddenAccountIds(prev, trends.incomeByAccount);
-      return pruned.size === prev.size ? prev : pruned;
-    });
-  }, [trends]);
+    if (effectiveHiddenAccountIds.size !== hiddenAccountIds.size) {
+      setHiddenAccountIds(effectiveHiddenAccountIds);
+    }
+  }, [effectiveHiddenAccountIds, hiddenAccountIds.size]);
 
   const handleToggleAccount = (accountId: string) => {
     setHiddenAccountIds((prev) => toggleHiddenAccountId(prev, accountId));
@@ -141,7 +144,11 @@ export function TrendsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {
   }, [selectedCategory, locale, spansMultipleYears]);
 
   const hasActivity =
-    trends && (trends.summary.totalIncomeCents > 0 || trends.summary.totalSpentCents > 0);
+    trends &&
+    (trends.summary.totalIncomeCents !== 0 ||
+      trends.summary.totalSpentCents !== 0 ||
+      trends.incomeByAccount.length > 0 ||
+      trends.monthlyCashflow.some((p) => p.incomeCents !== 0 || p.spentCents !== 0));
   const topCategory = categoryBreakdown[0] ?? null;
 
   return (
@@ -420,7 +427,7 @@ export function TrendsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {
               <IncomeByAccountChart
                 accounts={incomeByAccount}
                 months={trends.monthlyCashflow}
-                hiddenAccountIds={hiddenAccountIds}
+                hiddenAccountIds={effectiveHiddenAccountIds}
                 onToggleAccount={handleToggleAccount}
                 onShowAll={handleShowAllAccounts}
                 currency={currency}
