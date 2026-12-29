@@ -4,7 +4,7 @@ Judgement-call standards for BudgetApp code and reviews. Mechanical rules (ESM `
 
 ## Domain Vocabulary
 
-- Use [GLOSSARY.md](./GLOSSARY.md) terms (**Household**, **Member**, **Owner**, **Account**) in API error messages, UI copy, symbols, and tests.
+- Use canonical terms from [GLOSSARY.md](./GLOSSARY.md) in API error messages, UI copy, symbols, and tests.
 - Reserve **Account** for financial accounts; never write "user account", "user", "tenant", or "admin" when referring to a **Member** or **Owner**.
 
 ## Backend
@@ -26,5 +26,5 @@ Judgement-call standards for BudgetApp code and reviews. Mechanical rules (ESM `
 ## Testing
 
 - **Test at the right seam**: test domain service invariants directly against SQLite (`createDatabase(':memory:')` or temp directories for WAL backups) without proxy-header HTTP boilerplate; use `app.request('/api/...')` tests for routing, auth, and HTTP status mapping.
-- **Client tests**: client Vitest runs in a Node-only environment (no browser DOM). Extract interactive state and event logic into pure helper modules (`client/src/lib/*.ts`) for unit testing; test runtime scripts (e.g. `sw.js`) directly; and use `renderToStaticMarkup` (`react-dom/server`) in component tests to assert externally observable HTML/ARIA contracts (`inputMode`, semantic attributes, links)—not Tailwind CSS class lists or internal subcomponents.
+- **Client tests**: client Vitest runs in a Node-only environment (no browser DOM). Extract interactive state and event logic into pure helper modules (`client/src/lib/*.ts`) for unit testing; test runtime scripts (e.g. `sw.js`) directly; and use `renderToStaticMarkup` (`react-dom/server`) in component tests to assert externally observable HTML/ARIA contracts (`inputMode`, semantic attributes, links)—not Tailwind CSS class lists or internal subcomponents. Keep component seams minimal: test state transitions through pure view-model modules and render presentational views with that view-model rather than adding test-only props (e.g. `initial*` overrides) to stateful components.
 - **Cleanup**: always close `sqlite` and remove temporary directories in `afterEach`/`afterAll`.
