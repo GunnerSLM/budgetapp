@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
@@ -9,6 +9,7 @@ import {
   type DonutBreakdownItem,
   type DonutRingSlice,
 } from '../lib/donutChart';
+import { useIsCompactViewport } from '../hooks/useIsCompactViewport';
 import { Card } from './ui';
 
 export interface DonutBreakdownCardProps {
@@ -46,25 +47,9 @@ export function DonutBreakdownCard({
   isCompact,
   layout = 'split',
 }: DonutBreakdownCardProps) {
-  const [detectedCompact, setDetectedCompact] = useState(() =>
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia('(max-width: 639px)').matches
-      : false,
-  );
+  const effectiveCompact = useIsCompactViewport(isCompact);
   const [internalSelectedKey, setInternalSelectedKey] = useState<string | null>(null);
   const [otherHighlighted, setOtherHighlighted] = useState(false);
-
-  useEffect(() => {
-    if (isCompact !== undefined) return;
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const mq = window.matchMedia('(max-width: 639px)');
-    const onChange = (e: MediaQueryListEvent) => setDetectedCompact(e.matches);
-    setDetectedCompact(mq.matches);
-    mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
-  }, [isCompact]);
-
-  const effectiveCompact = isCompact ?? detectedCompact;
 
   const isControlled = controlledSelectedKey !== undefined;
   const activeKey = isControlled ? controlledSelectedKey : internalSelectedKey;

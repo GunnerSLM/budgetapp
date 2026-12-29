@@ -9,35 +9,24 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import {
-  formatCents,
-  type TrendsAccountCashflowItem,
-  type TrendsMonthlyPoint,
-} from '@budgetapp/shared';
+import { formatCents } from '@budgetapp/shared';
 import { Button } from './ui';
 import {
-  buildAccountOverlayChartData,
-  buildAccountOverlayTooltipData,
-  formatAccountSeriesLabel,
   formatCompactAxis,
-  getVisibleOverlayAccounts,
   type AccountOverlayChartRow,
   type AccountOverlayMetric,
   type TrendsChartLayout,
+  type TrendsOverlayModeViewModel,
 } from '../lib/trendsChart';
 
 interface AccountOverlayChartProps {
-  accounts: readonly TrendsAccountCashflowItem[];
-  months: ReadonlyArray<Pick<TrendsMonthlyPoint, 'month'>>;
-  metric: AccountOverlayMetric;
+  overlay: TrendsOverlayModeViewModel;
   onChangeMetric: (metric: AccountOverlayMetric) => void;
-  hiddenAccountIds: ReadonlySet<string>;
   onToggleAccount: (accountId: string) => void;
   onShowAll: () => void;
   currency: string;
   locale: string;
   windowMonths: 6 | 12;
-  spansMultipleYears: boolean;
   chartLayout: TrendsChartLayout;
 }
 
@@ -71,39 +60,25 @@ const METRIC_OPTIONS: ReadonlyArray<{
 ];
 
 export function AccountOverlayChart({
-  accounts,
-  months,
-  metric,
+  overlay,
   onChangeMetric,
-  hiddenAccountIds,
   onToggleAccount,
   onShowAll,
   currency,
   locale,
   windowMonths,
-  spansMultipleYears,
   chartLayout,
 }: AccountOverlayChartProps) {
   const gradientPrefix = useId();
+  const { metric, accounts, visibleAccounts, hiddenAccountIds, hasHiddenAccounts, chartData } =
+    overlay;
   const metricMeta = METRIC_OPTIONS.find((m) => m.id === metric) ?? METRIC_OPTIONS[0];
   const showSign = metric === 'net';
-
-  const visibleAccounts = useMemo(
-    () => getVisibleOverlayAccounts(accounts, hiddenAccountIds),
-    [accounts, hiddenAccountIds],
-  );
 
   const gradientIdByAccountId = useMemo(
     () => new Map(accounts.map((acc, idx) => [acc.accountId, `${gradientPrefix}-${idx}`])),
     [accounts, gradientPrefix],
   );
-
-  const chartData = useMemo(
-    () => buildAccountOverlayChartData(months, visibleAccounts, metric, locale, spansMultipleYears),
-    [months, visibleAccounts, metric, locale, spansMultipleYears],
-  );
-
-  const hasHiddenAccounts = visibleAccounts.length < accounts.length;
 
   return (
     <>
@@ -138,7 +113,6 @@ export function AccountOverlayChart({
           >
             {accounts.map((acc) => {
               const isHidden = hiddenAccountIds.has(acc.accountId);
-              const label = formatAccountSeriesLabel(acc.accountName, acc.isArchived);
               return (
                 <button
                   key={acc.accountId}
@@ -155,7 +129,7 @@ export function AccountOverlayChart({
                     className="h-2.5 w-2.5 shrink-0 rounded-full"
                     style={{ backgroundColor: acc.color }}
                   />
-                  <span>{label}</span>
+                  <span>{acc.label}</span>
                 </button>
               );
             })}
@@ -244,7 +218,7 @@ export function AccountOverlayChart({
                 content={({ active, payload }) => {
                   if (!active || !payload?.length) return null;
                   const pt = payload[0].payload as AccountOverlayChartRow;
-                  const tooltip = buildAccountOverlayTooltipData(visibleAccounts, pt.month, metric);
+                  const tooltip = overlay.getTooltipData(pt.month);
                   return (
                     <div className="rounded-xl border border-border-soft bg-surface px-3.5 py-2.5 text-xs shadow-lg">
                       <div className="font-semibold text-ink mb-1.5">{pt.label}</div>
@@ -290,7 +264,7 @@ export function AccountOverlayChart({
                     key={acc.accountId}
                     type="monotone"
                     dataKey={acc.accountId}
-                    name={formatAccountSeriesLabel(acc.accountName, acc.isArchived)}
+                    name={acc.label}
                     stroke={acc.color}
                     strokeWidth={2}
                     fill={gradientId ? `url(#${gradientId})` : 'none'}

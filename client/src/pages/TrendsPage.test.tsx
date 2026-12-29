@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
 import type { Settings, TrendsResponse } from '@budgetapp/shared';
-import { AccountOverlayChart } from '../components/AccountOverlayChart';
+import { TrendsCashflowCard } from '../components/TrendsCashflowCard';
 import { getTrendsChartLayout } from '../lib/trendsChart';
 import { TrendsPage } from './TrendsPage';
 
@@ -89,42 +89,6 @@ const sampleTrends6: TrendsResponse = {
         { month: '2026-04', incomeCents: 25000, spentCents: 0, netCents: 25000 },
         { month: '2026-05', incomeCents: 25000, spentCents: 0, netCents: 25000 },
         { month: '2026-06', incomeCents: 25000, spentCents: 0, netCents: 25000 },
-      ],
-    },
-  ],
-  incomeByAccount: [
-    {
-      accountId: 'acc-checking',
-      accountName: 'Checking',
-      accountType: 'checking',
-      isArchived: false,
-      color: '#3D7A5A',
-      totalIncomeCents: 450000,
-      avgMonthlyIncomeCents: 75000,
-      monthlySeries: [
-        { month: '2026-01', incomeCents: 75000 },
-        { month: '2026-02', incomeCents: 75000 },
-        { month: '2026-03', incomeCents: 75000 },
-        { month: '2026-04', incomeCents: 75000 },
-        { month: '2026-05', incomeCents: 75000 },
-        { month: '2026-06', incomeCents: 75000 },
-      ],
-    },
-    {
-      accountId: 'acc-old',
-      accountName: 'Old Savings',
-      accountType: 'savings',
-      isArchived: true,
-      color: '#C4513B',
-      totalIncomeCents: 150000,
-      avgMonthlyIncomeCents: 25000,
-      monthlySeries: [
-        { month: '2026-01', incomeCents: 25000 },
-        { month: '2026-02', incomeCents: 25000 },
-        { month: '2026-03', incomeCents: 25000 },
-        { month: '2026-04', incomeCents: 25000 },
-        { month: '2026-05', incomeCents: 25000 },
-        { month: '2026-06', incomeCents: 25000 },
       ],
     },
   ],
@@ -221,30 +185,28 @@ describe('TrendsPage Monthly Cashflow per-Account filter & By Account overlay vi
   });
 });
 
-describe('AccountOverlayChart interactive legend states', () => {
+describe('TrendsCashflowCard interactive legend states', () => {
   const desktopLayout = getTrendsChartLayout({ isCompact: false, windowMonths: 6 });
 
-  function renderChart(hiddenAccountIds: ReadonlySet<string>): string {
+  function renderCard(initialHiddenAccountIds: ReadonlySet<string>): string {
     return renderToStaticMarkup(
-      <AccountOverlayChart
-        accounts={sampleTrends6.cashflowByAccount}
-        months={sampleTrends6.monthlyCashflow}
-        metric="net"
-        onChangeMetric={() => {}}
-        hiddenAccountIds={hiddenAccountIds}
-        onToggleAccount={() => {}}
-        onShowAll={() => {}}
+      <TrendsCashflowCard
+        trends={sampleTrends6}
+        view="net-by-account"
+        accountId={null}
+        onChangeView={() => {}}
+        onChangeAccountId={() => {}}
         currency="USD"
         locale="en-US"
         windowMonths={6}
-        spansMultipleYears={false}
         chartLayout={desktopLayout}
+        initialHiddenAccountIds={initialHiddenAccountIds}
       />,
     );
   }
 
   it('marks hidden Account pills with aria-pressed="false" and reveals a Show all reset button', () => {
-    const html = renderChart(new Set(['acc-checking']));
+    const html = renderCard(new Set(['acc-checking']));
 
     expect(html).toMatch(
       /<button\b[^>]*aria-pressed="false"[^>]*>(?:(?!<\/button>).)*Checking(?:(?!<\/button>).)*<\/button>/,
@@ -257,7 +219,7 @@ describe('AccountOverlayChart interactive legend states', () => {
   });
 
   it('renders a clear in-chart prompt with a Show all action when all Accounts are hidden', () => {
-    const html = renderChart(new Set(['acc-checking', 'acc-old']));
+    const html = renderCard(new Set(['acc-checking', 'acc-old']));
 
     expect(html).toContain('All Accounts hidden');
     expect(html.match(/<button\b[^>]*>Show all<\/button>/g)?.length).toBeGreaterThanOrEqual(2);

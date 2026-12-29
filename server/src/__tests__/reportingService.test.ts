@@ -755,36 +755,18 @@ describe('Reporting & Cashflow module (MemberWorkspace seam)', () => {
       -7000,
     ]);
 
-    // Archived flag and account types preserved
+    // Archived flag, account types, and deterministic colors preserved
     const archivedEntry = trends.cashflowByAccount.find((a) => a.accountId === oldChecking.id)!;
     expect(archivedEntry.isArchived).toBe(true);
     expect(archivedEntry.accountType).toBe('checking');
-
-    // incomeByAccount excludes $0-income Accounts (Credit Card, Idle Vault) and assigns deterministic colors
-    expect(trends.incomeByAccount.map((a) => a.accountName)).toEqual([
-      'Checking',
-      'Savings',
-      'Alpha Side',
-      'Beta Side',
-      'Old Checking',
-    ]);
-    expect(trends.incomeByAccount.map((a) => a.totalIncomeCents)).toEqual([
-      320000,
-      150000,
-      40000,
-      40000,
-      25000,
-    ]);
-    expect(trends.incomeByAccount.map((a) => a.color)).toEqual([
+    expect(trends.cashflowByAccount.map((a) => a.color)).toEqual([
       '#3D7A5A',
       '#C4513B',
       '#C88A2E',
       '#4A7C9B',
       '#8B6D9C',
+      '#5C8D73',
     ]);
-    expect(
-      trends.incomeByAccount.reduce((sum, a) => sum + a.totalIncomeCents, 0),
-    ).toBe(trends.summary.totalIncomeCents);
 
     // 1:1 reconciliation across every month and totals (income, spent, net)
     const sumField = (
