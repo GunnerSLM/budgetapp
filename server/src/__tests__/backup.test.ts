@@ -6,7 +6,7 @@ import Database from 'better-sqlite3';
 import { createDatabase } from '../db/index.js';
 import { createApp } from '../app.js';
 
-describe('Owner-only SQLite backup endpoint (GET /api/admin/backup)', () => {
+describe('Owner-only SQLite backup endpoint (GET /api/owner/backup)', () => {
   const tempDirs: string[] = [];
 
   afterEach(() => {
@@ -73,11 +73,11 @@ describe('Owner-only SQLite backup endpoint (GET /api/admin/backup)', () => {
       expect(createAccountRes.status).toBe(201);
 
       // Unauthenticated request -> 401
-      const unauthRes = await app.request('/api/admin/backup');
+      const unauthRes = await app.request('/api/owner/backup');
       expect(unauthRes.status).toBe(401);
 
       // Non-Owner Member -> 403
-      const forbiddenRes = await app.request('/api/admin/backup', {
+      const forbiddenRes = await app.request('/api/owner/backup', {
         headers: memberHeaders,
       });
       expect(forbiddenRes.status).toBe(403);
@@ -89,7 +89,7 @@ describe('Owner-only SQLite backup endpoint (GET /api/admin/backup)', () => {
       );
 
       // Owner downloads backup -> 200 with valid SQLite file
-      const backupRes = await app.request('/api/admin/backup', {
+      const backupRes = await app.request('/api/owner/backup', {
         headers: ownerHeaders,
       });
       expect(backupRes.status).toBe(200);

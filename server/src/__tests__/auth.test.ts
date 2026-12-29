@@ -214,7 +214,7 @@ describe('Reverse-proxy authentication & Member provisioning', () => {
     expect(emptyRes.status).toBe(401);
   });
 
-  it('enforces Owner-only admin endpoints, Member deactivation/reactivation, and self-protection', async () => {
+  it('enforces Owner-only endpoints, Member deactivation/reactivation, and self-protection', async () => {
     const app = createApp(db, {
       clientDistDir: null,
       authConfig: {
@@ -239,11 +239,11 @@ describe('Reverse-proxy authentication & Member provisioning', () => {
     expect(owner.role).toBe('owner');
     expect(member.role).toBe('member');
 
-    // Non-owner cannot access admin endpoints
-    expect((await app.request('/api/admin/members', { headers: memberHeaders })).status).toBe(403);
+    // Non-owner cannot access Owner endpoints
+    expect((await app.request('/api/owner/members', { headers: memberHeaders })).status).toBe(403);
     expect(
       (
-        await app.request(`/api/admin/members/${owner.id}`, {
+        await app.request(`/api/owner/members/${owner.id}`, {
           method: 'PATCH',
           headers: { ...memberHeaders, 'content-type': 'application/json' },
           body: JSON.stringify({ isActive: false }),
@@ -252,7 +252,7 @@ describe('Reverse-proxy authentication & Member provisioning', () => {
     ).toBe(403);
     expect(
       (
-        await app.request(`/api/admin/members/${owner.id}`, {
+        await app.request(`/api/owner/members/${owner.id}`, {
           method: 'DELETE',
           headers: memberHeaders,
         })
@@ -260,7 +260,7 @@ describe('Reverse-proxy authentication & Member provisioning', () => {
     ).toBe(403);
 
     // Owner lists all members
-    const listRes = await app.request('/api/admin/members', { headers: ownerHeaders });
+    const listRes = await app.request('/api/owner/members', { headers: ownerHeaders });
     expect(listRes.status).toBe(200);
     const list = await listRes.json();
     expect(list).toHaveLength(2);
@@ -268,7 +268,7 @@ describe('Reverse-proxy authentication & Member provisioning', () => {
     expect(list[1].id).toBe(member.id);
 
     // Owner cannot deactivate or remove themselves
-    const selfDeactivate = await app.request(`/api/admin/members/${owner.id}`, {
+    const selfDeactivate = await app.request(`/api/owner/members/${owner.id}`, {
       method: 'PATCH',
       headers: { ...ownerHeaders, 'content-type': 'application/json' },
       body: JSON.stringify({ isActive: false }),
@@ -278,7 +278,7 @@ describe('Reverse-proxy authentication & Member provisioning', () => {
       error: 'Owner cannot deactivate their own Member access',
     });
 
-    const selfDelete = await app.request(`/api/admin/members/${owner.id}`, {
+    const selfDelete = await app.request(`/api/owner/members/${owner.id}`, {
       method: 'DELETE',
       headers: ownerHeaders,
     });
@@ -288,14 +288,14 @@ describe('Reverse-proxy authentication & Member provisioning', () => {
     });
 
     // Empty PATCH returns 400; nonexistent ID returns 404
-    const emptyPatch = await app.request(`/api/admin/members/${member.id}`, {
+    const emptyPatch = await app.request(`/api/owner/members/${member.id}`, {
       method: 'PATCH',
       headers: { ...ownerHeaders, 'content-type': 'application/json' },
       body: JSON.stringify({}),
     });
     expect(emptyPatch.status).toBe(400);
 
-    const notFoundPatch = await app.request('/api/admin/members/nonexistent-id', {
+    const notFoundPatch = await app.request('/api/owner/members/nonexistent-id', {
       method: 'PATCH',
       headers: { ...ownerHeaders, 'content-type': 'application/json' },
       body: JSON.stringify({ isActive: false }),
@@ -303,7 +303,7 @@ describe('Reverse-proxy authentication & Member provisioning', () => {
     expect(notFoundPatch.status).toBe(404);
 
     // Owner deactivates Member -> Member gets 403 on all protected endpoints
-    const deactivateRes = await app.request(`/api/admin/members/${member.id}`, {
+    const deactivateRes = await app.request(`/api/owner/members/${member.id}`, {
       method: 'PATCH',
       headers: { ...ownerHeaders, 'content-type': 'application/json' },
       body: JSON.stringify({ isActive: false }),
@@ -315,7 +315,7 @@ describe('Reverse-proxy authentication & Member provisioning', () => {
     expect((await app.request('/api/settings', { headers: memberHeaders })).status).toBe(403);
 
     // Owner reactivates Member -> Member regains access
-    const reactivateRes = await app.request(`/api/admin/members/${member.id}`, {
+    const reactivateRes = await app.request(`/api/owner/members/${member.id}`, {
       method: 'PATCH',
       headers: { ...ownerHeaders, 'content-type': 'application/json' },
       body: JSON.stringify({ isActive: true }),
@@ -325,7 +325,7 @@ describe('Reverse-proxy authentication & Member provisioning', () => {
     expect((await app.request('/api/me', { headers: memberHeaders })).status).toBe(200);
 
     // Owner removes Member
-    const deleteRes = await app.request(`/api/admin/members/${member.id}`, {
+    const deleteRes = await app.request(`/api/owner/members/${member.id}`, {
       method: 'DELETE',
       headers: ownerHeaders,
     });
@@ -333,7 +333,7 @@ describe('Reverse-proxy authentication & Member provisioning', () => {
     expect(await deleteRes.json()).toEqual({ deleted: true, id: member.id });
 
     const listAfterDelete = await (
-      await app.request('/api/admin/members', { headers: ownerHeaders })
+      await app.request('/api/owner/members', { headers: ownerHeaders })
     ).json();
     expect(listAfterDelete).toHaveLength(1);
     expect(listAfterDelete[0].id).toBe(owner.id);

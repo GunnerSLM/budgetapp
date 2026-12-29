@@ -119,7 +119,7 @@ describe('API client structured error handling', () => {
     expect((err502 as ApiError).message).toBe('Request failed (502)');
   });
 
-  it('throws ApiError with status and publicUrl from downloadAdminBackup on 401', async () => {
+  it('throws ApiError with status and publicUrl from downloadOwnerBackup on 401', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue(
@@ -135,7 +135,7 @@ describe('API client structured error handling', () => {
 
     let caught: unknown;
     try {
-      await api.downloadAdminBackup();
+      await api.downloadOwnerBackup();
     } catch (err) {
       caught = err;
     }

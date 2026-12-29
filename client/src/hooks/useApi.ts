@@ -37,52 +37,52 @@ export function useMe() {
   return useQuery({ queryKey: ['me'], queryFn: api.getMe });
 }
 
-export function useAdminMembers(enabled = true) {
+export function useOwnerMembers(enabled = true) {
   return useQuery({
-    queryKey: ['admin-members'],
-    queryFn: api.getAdminMembers,
+    queryKey: ['owner-members'],
+    queryFn: api.getOwnerMembers,
     enabled,
   });
 }
 
-export function useAdminDatabaseOverview(enabled = true) {
+export function useOwnerDatabaseOverview(enabled = true) {
   return useQuery({
-    queryKey: ['admin-database-overview'],
-    queryFn: api.getAdminDatabaseOverview,
+    queryKey: ['owner-database-overview'],
+    queryFn: api.getOwnerDatabaseOverview,
     enabled,
   });
 }
 
-export function useAdminDatabaseTable(
+export function useOwnerDatabaseTable(
   table: DatabaseInspectorTableName,
   params: DatabaseInspectorTableQuery,
   enabled = true,
 ) {
   return useQuery({
-    queryKey: ['admin-database-table', table, params],
-    queryFn: () => api.getAdminDatabaseTable(table, params),
+    queryKey: ['owner-database-table', table, params],
+    queryFn: () => api.getOwnerDatabaseTable(table, params),
     enabled,
   });
 }
 
-export function useUpdateAdminMember() {
+export function useUpdateOwnerMember() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: UpdateMemberInput }) =>
-      api.updateAdminMember(id, input),
+      api.updateOwnerMember(id, input),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['admin-members'] });
+      qc.invalidateQueries({ queryKey: ['owner-members'] });
       qc.invalidateQueries({ queryKey: ['me'] });
     },
   });
 }
 
-export function useDeleteAdminMember() {
+export function useDeleteOwnerMember() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api.deleteAdminMember(id),
+    mutationFn: (id: string) => api.deleteOwnerMember(id),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['admin-members'] });
+      qc.invalidateQueries({ queryKey: ['owner-members'] });
     },
   });
 }

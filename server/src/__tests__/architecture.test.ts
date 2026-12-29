@@ -14,7 +14,7 @@ const SERVICES_DIR = path.join(SERVER_SRC_DIR, 'services');
  * (see AGENTS.md §5). All other route files are Member-scoped and must go
  * through `MemberWorkspace` / domain services.
  */
-const HOUSEHOLD_OWNER_ROUTES = new Set(['admin.ts', 'members.ts']);
+const HOUSEHOLD_OWNER_ROUTES = new Set(['owner.ts', 'members.ts']);
 
 const DISALLOWED_ROUTE_IMPORT_PATTERNS = [
   /^drizzle-orm(?:\/.*)?$/,

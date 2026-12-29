@@ -91,14 +91,14 @@ const sampleTableResponse: DatabaseInspectorTableResponse = {
   },
 };
 
-function renderPage(me: Member, initialEntry = '/admin/data') {
+function renderPage(me: Member, initialEntry = '/owner/data') {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   qc.setQueryData(['me'], me);
   qc.setQueryData(['settings'], sampleSettings);
-  qc.setQueryData(['admin-database-overview'], sampleOverview);
+  qc.setQueryData(['owner-database-overview'], sampleOverview);
   qc.setQueryData(
     [
-      'admin-database-table',
+      'owner-database-table',
       'transactions',
       {
         limit: 50,
@@ -117,7 +117,7 @@ function renderPage(me: Member, initialEntry = '/admin/data') {
       <MemoryRouter initialEntries={[initialEntry]}>
         <Routes>
           <Route path="/" element={<div data-testid="overview-home">Overview Home</div>} />
-          <Route path="/admin/data" element={<DatabaseInspectorPage />} />
+          <Route path="/owner/data" element={<DatabaseInspectorPage />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -132,7 +132,7 @@ describe('DatabaseInspectorPage', () => {
   });
 
   it('renders database metadata, table list, and raw SQLite cell values for the Owner', () => {
-    const html = renderPage(ownerMember, '/admin/data');
+    const html = renderPage(ownerMember, '/owner/data');
     expect(html).toContain('Database Inspector');
     expect(html).toContain('Read-only');
     expect(html).toContain('64.0 KB');
@@ -146,7 +146,7 @@ describe('DatabaseInspectorPage', () => {
   });
 
   it('renders formatted currency and resolved FK names when mode=readable', () => {
-    const html = renderPage(ownerMember, '/admin/data?mode=readable');
+    const html = renderPage(ownerMember, '/owner/data?mode=readable');
     expect(html).toContain('-$42.50');
     expect(html).toContain('Groceries');
     expect(html).toContain('cat-1');
@@ -162,7 +162,7 @@ describe('DatabaseInspectorPage', () => {
       qc.setQueryData(['rules'], []);
       qc.setQueryData(['recurring'], []);
       qc.setQueryData(['import-profiles'], []);
-      qc.setQueryData(['admin-members'], [ownerMember, regularMember]);
+      qc.setQueryData(['owner-members'], [ownerMember, regularMember]);
 
       return renderToStaticMarkup(
         <QueryClientProvider client={qc}>
@@ -174,11 +174,11 @@ describe('DatabaseInspectorPage', () => {
     };
 
     const ownerHtml = renderSettings(ownerMember);
-    expect(ownerHtml).toContain('/admin/data');
+    expect(ownerHtml).toContain('/owner/data');
     expect(ownerHtml).toContain('Open Database Inspector');
 
     const memberHtml = renderSettings(regularMember);
-    expect(memberHtml).not.toContain('/admin/data');
+    expect(memberHtml).not.toContain('/owner/data');
     expect(memberHtml).not.toContain('Open Database Inspector');
   });
 });

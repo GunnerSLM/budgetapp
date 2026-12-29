@@ -16,9 +16,9 @@ import type {
   DatabaseInspectorTableName,
 } from '@budgetapp/shared';
 import {
-  useAdminDatabaseOverview,
-  useAdminDatabaseTable,
   useMe,
+  useOwnerDatabaseOverview,
+  useOwnerDatabaseTable,
   useSettings,
 } from '../hooks/useApi';
 import { Badge, Button, Card, Drawer, Input, QueryErrorState, Select } from '../components/ui';
@@ -81,7 +81,7 @@ export function DatabaseInspectorPage() {
 
   const isOwner = me?.role === 'owner';
 
-  const overviewQuery = useAdminDatabaseOverview(isOwner);
+  const overviewQuery = useOwnerDatabaseOverview(isOwner);
 
   const tableQueryParams = useMemo(
     () => ({
@@ -102,7 +102,7 @@ export function DatabaseInspectorPage() {
     ],
   );
 
-  const tableQuery = useAdminDatabaseTable(urlState.table, tableQueryParams, isOwner);
+  const tableQuery = useOwnerDatabaseTable(urlState.table, tableQueryParams, isOwner);
 
   if (meLoading) {
     return <PageSkeleton />;

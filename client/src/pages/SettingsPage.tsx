@@ -29,18 +29,18 @@ import {
 } from '@budgetapp/shared';
 import {
   useAccounts,
-  useAdminMembers,
   useApplyRules,
   useCategories,
-  useDeleteAdminMember,
   useDeleteImportProfile,
+  useDeleteOwnerMember,
   useImportProfiles,
   useLogRecurring,
   useMe,
+  useOwnerMembers,
   useRecurring,
   useRules,
   useSettings,
-  useUpdateAdminMember,
+  useUpdateOwnerMember,
   useUpdateSettings,
 } from '../hooks/useApi';
 import { CategoryModal } from '../components/CategoryModal';
@@ -85,9 +85,9 @@ export function SettingsPage() {
 
   const { data: me, isLoading: meLoading } = useMe();
   const isOwner = me?.role === 'owner';
-  const { data: membersList = [], isLoading: membersLoading } = useAdminMembers(isOwner);
-  const updateAdminMember = useUpdateAdminMember();
-  const deleteAdminMember = useDeleteAdminMember();
+  const { data: membersList = [], isLoading: membersLoading } = useOwnerMembers(isOwner);
+  const updateOwnerMember = useUpdateOwnerMember();
+  const deleteOwnerMember = useDeleteOwnerMember();
 
   const { data: settings } = useSettings();
   const updateSettings = useUpdateSettings();
@@ -145,7 +145,7 @@ export function SettingsPage() {
   const handleToggleMemberActive = async (member: Member) => {
     setTogglingMemberId(member.id);
     try {
-      await updateAdminMember.mutateAsync({
+      await updateOwnerMember.mutateAsync({
         id: member.id,
         input: { isActive: !member.isActive },
       });
@@ -165,7 +165,7 @@ export function SettingsPage() {
   const handleConfirmDeleteMember = async () => {
     if (!pendingDeleteMember) return;
     try {
-      await deleteAdminMember.mutateAsync(pendingDeleteMember.id);
+      await deleteOwnerMember.mutateAsync(pendingDeleteMember.id);
       showToast(`Removed ${pendingDeleteMember.displayName} from the Household.`, 'success');
       setPendingDeleteMember(null);
     } catch (err) {
@@ -177,7 +177,7 @@ export function SettingsPage() {
   const handleDownloadBackup = async () => {
     setDownloadingBackup(true);
     try {
-      const { blob, filename } = await api.downloadAdminBackup();
+      const { blob, filename } = await api.downloadOwnerBackup();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -827,7 +827,7 @@ export function SettingsPage() {
                     </p>
                   </div>
                   <Link
-                    to="/admin/data"
+                    to="/owner/data"
                     className="inline-flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl border border-border-soft bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-surface-subtle sm:w-auto sm:min-h-0"
                   >
                     <Table2 className="h-3.5 w-3.5" />
@@ -886,7 +886,7 @@ export function SettingsPage() {
         title="Remove Member?"
         message={`Remove "${pendingDeleteMember?.displayName ?? ''}" (${pendingDeleteMember?.externalIdentity ?? ''}) from this Household? If they authenticate through the reverse proxy again, they will be provisioned as a new Member.`}
         confirmLabel="Remove Member"
-        isPending={deleteAdminMember.isPending}
+        isPending={deleteOwnerMember.isPending}
       />
     </div>
   );

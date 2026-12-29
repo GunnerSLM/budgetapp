@@ -912,7 +912,7 @@ describe('Per-Member Workspace Isolation & Legacy Owner Migration (Issue #3)', (
     expect(splitRes.status).toBe(201);
 
     // Owner removes Bob
-    const delRes = await reqAs(alice, `/api/admin/members/${bobMe.id}`, { method: 'DELETE' });
+    const delRes = await reqAs(alice, `/api/owner/members/${bobMe.id}`, { method: 'DELETE' });
     expect(delRes.status).toBe(200);
     expect(delRes.json.deleted).toBe(true);
 

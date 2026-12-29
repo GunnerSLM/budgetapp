@@ -25,14 +25,14 @@ export function createMembersRoutes(db: AppDatabase) {
     return c.json(c.get('member'));
   });
 
-  app.use('/admin/members', requireOwner);
-  app.use('/admin/members/*', requireOwner);
+  app.use('/owner/members', requireOwner);
+  app.use('/owner/members/*', requireOwner);
 
-  app.get('/admin/members', (c) => {
+  app.get('/owner/members', (c) => {
     return c.json(listMembers(db));
   });
 
-  app.patch('/admin/members/:id', async (c) => {
+  app.patch('/owner/members/:id', async (c) => {
     const parsed = await parseJsonBody(c, updateMemberSchema);
     if (!parsed.ok) return parsed.response;
 
@@ -44,7 +44,7 @@ export function createMembersRoutes(db: AppDatabase) {
     }
   });
 
-  app.delete('/admin/members/:id', (c) => {
+  app.delete('/owner/members/:id', (c) => {
     try {
       return c.json(removeMember(db, c.get('member').id, c.req.param('id')));
     } catch (err) {

@@ -111,16 +111,16 @@ export interface TransactionFilters {
 
 export const api = {
   getMe: () => request<Member>('/api/me'),
-  getAdminMembers: () => request<Member[]>('/api/admin/members'),
-  updateAdminMember: (id: string, input: UpdateMemberInput) =>
-    request<Member>(`/api/admin/members/${id}`, {
+  getOwnerMembers: () => request<Member[]>('/api/owner/members'),
+  updateOwnerMember: (id: string, input: UpdateMemberInput) =>
+    request<Member>(`/api/owner/members/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(input),
     }),
-  deleteAdminMember: (id: string) =>
-    request<{ deleted: boolean; id: string }>(`/api/admin/members/${id}`, { method: 'DELETE' }),
-  downloadAdminBackup: async (): Promise<{ blob: Blob; filename: string }> => {
-    const res = await fetch('/api/admin/backup');
+  deleteOwnerMember: (id: string) =>
+    request<{ deleted: boolean; id: string }>(`/api/owner/members/${id}`, { method: 'DELETE' }),
+  downloadOwnerBackup: async (): Promise<{ blob: Blob; filename: string }> => {
+    const res = await fetch('/api/owner/backup');
     if (!res.ok) {
       throw await parseApiError(res);
     }
@@ -130,8 +130,8 @@ export const api = {
     const blob = await res.blob();
     return { blob, filename };
   },
-  getAdminDatabaseOverview: () => request<DatabaseInspectorOverview>('/api/admin/data/overview'),
-  getAdminDatabaseTable: (
+  getOwnerDatabaseOverview: () => request<DatabaseInspectorOverview>('/api/owner/data/overview'),
+  getOwnerDatabaseTable: (
     table: DatabaseInspectorTableName,
     filters: DatabaseInspectorTableQuery = {},
   ) => {
@@ -144,7 +144,7 @@ export const api = {
     if (filters.search) params.set('search', filters.search);
     const qs = params.toString();
     return request<DatabaseInspectorTableResponse>(
-      `/api/admin/data/tables/${encodeURIComponent(table)}${qs ? `?${qs}` : ''}`,
+      `/api/owner/data/tables/${encodeURIComponent(table)}${qs ? `?${qs}` : ''}`,
     );
   },
 

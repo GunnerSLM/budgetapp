@@ -164,7 +164,7 @@ function AppShell() {
                   element={<TrendsPage onOpenQuickAdd={() => openQuickAdd('expense')} />}
                 />
                 <Route path="/settings" element={<SettingsPage />} />
-                <Route path="/admin/data" element={<DatabaseInspectorPage />} />
+                <Route path="/owner/data" element={<DatabaseInspectorPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </Suspense>

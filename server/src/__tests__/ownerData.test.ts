@@ -15,7 +15,7 @@ const memberHeaders = {
   'Remote-Name': 'Bob Member',
 };
 
-describe('Owner-only Database Inspector routes (/api/admin/data)', () => {
+describe('Owner-only Database Inspector routes (/api/owner/data)', () => {
   let sqlite: Database.Database;
   let db: AppDatabase;
   let app: ReturnType<typeof createApp>;
@@ -40,10 +40,10 @@ describe('Owner-only Database Inspector routes (/api/admin/data)', () => {
   });
 
   it('serves overview metadata to the Owner and rejects regular Members with 403', async () => {
-    const forbidden = await app.request('/api/admin/data/overview', { headers: memberHeaders });
+    const forbidden = await app.request('/api/owner/data/overview', { headers: memberHeaders });
     expect(forbidden.status).toBe(403);
 
-    const ok = await app.request('/api/admin/data/overview', { headers: ownerHeaders });
+    const ok = await app.request('/api/owner/data/overview', { headers: ownerHeaders });
     expect(ok.status).toBe(200);
     const body = await ok.json();
     expect(body.tables).toHaveLength(11);
@@ -52,23 +52,23 @@ describe('Owner-only Database Inspector routes (/api/admin/data)', () => {
   });
 
   it('queries allowlisted tables with query params, rejects Members with 403, and returns 400 on invalid table or sort column', async () => {
-    const forbidden = await app.request('/api/admin/data/tables/members', {
+    const forbidden = await app.request('/api/owner/data/tables/members', {
       headers: memberHeaders,
     });
     expect(forbidden.status).toBe(403);
 
-    const badTable = await app.request('/api/admin/data/tables/sqlite_master', {
+    const badTable = await app.request('/api/owner/data/tables/sqlite_master', {
       headers: ownerHeaders,
     });
     expect(badTable.status).toBe(400);
 
-    const badSort = await app.request('/api/admin/data/tables/members?sortBy=nonexistent', {
+    const badSort = await app.request('/api/owner/data/tables/members?sortBy=nonexistent', {
       headers: ownerHeaders,
     });
     expect(badSort.status).toBe(400);
 
     const ok = await app.request(
-      '/api/admin/data/tables/members?limit=1&offset=0&sortBy=display_name&sortDir=desc&search=Bob',
+      '/api/owner/data/tables/members?limit=1&offset=0&sortBy=display_name&sortDir=desc&search=Bob',
       { headers: ownerHeaders },
     );
     expect(ok.status).toBe(200);

@@ -10,7 +10,7 @@ import {
   queryInspectorTable,
 } from '../services/databaseInspectorService.js';
 
-export function createAdminRoutes(db: AppDatabase) {
+export function createOwnerRoutes(db: AppDatabase) {
   const app = new Hono<AppEnv>();
 
   app.get('/backup', requireOwner, async (c) => {

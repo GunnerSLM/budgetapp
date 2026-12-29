@@ -1,6 +1,6 @@
 # Owner-only read-only Database Inspector across the Household
 
-The **Owner** can inspect all 11 application tables and database metadata across the **Household** SQLite file through a strictly read-only Database Inspector (`/admin/data`, backed by `requireOwner` endpoints under `/api/admin/data`). This matches the existing **Owner** trust boundary of `/api/admin/backup` while keeping all writes routed through validated domain endpoints so financial invariants cannot be bypassed.
+The **Owner** can inspect all 11 application tables and database metadata across the **Household** SQLite file through a strictly read-only Database Inspector (`/owner/data`, backed by `requireOwner` endpoints under `/api/owner/data`). This matches the existing **Owner** trust boundary of `/api/owner/backup` while keeping all writes routed through validated domain endpoints so financial invariants cannot be bypassed.
 
 ## Considered Options
 
@@ -12,4 +12,4 @@ The **Owner** can inspect all 11 application tables and database metadata across
 ## Consequences
 
 - Extends the **Owner**'s operational visibility in [0001-isolated-member-workspaces.md](./0001-isolated-member-workspaces.md) from raw SQLite backup downloads to in-app read-only inspection across all **Members'** rows; non-**Owners** receive `403` from the API and are silently redirected to Overview in the UI.
-- Adding a new application table to `server/src/db/schema.ts` requires registering it in the inspector's explicit table allowlist to appear in `/admin/data`.
+- Adding a new application table to `server/src/db/schema.ts` requires registering it in the inspector's explicit table allowlist to appear in `/owner/data`.

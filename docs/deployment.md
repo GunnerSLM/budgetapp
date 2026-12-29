@@ -132,5 +132,5 @@ The `Dockerfile` wires this endpoint into Docker's native `HEALTHCHECK`.
 ## Persistence & Backups
 
 - The SQLite database runs in **WAL mode** inside `/data/budget.db` (alongside `-wal` and `-shm` files).
-- **Do not** copy raw `.db` files directly while the container is running; instead, use the **Owner**-only online backup download in **Settings → Backups** (`GET /api/admin/backup`), which uses SQLite's online backup API to produce a consistent snapshot.
+- **Do not** copy raw `.db` files directly while the container is running; instead, use the **Owner**-only online backup download in **Settings → Backups** (`GET /api/owner/backup`), which uses SQLite's online backup API to produce a consistent snapshot.
 - If you mount a host directory instead of the named volume (`./data:/data`), ensure it is writable by UID/GID `1000` (`node` inside the container).

@@ -15,7 +15,7 @@ import { createRulesRoutes } from './routes/rules.js';
 import { createRecurringRoutes } from './routes/recurring.js';
 import { createImportsRoutes } from './routes/imports.js';
 import { createMembersRoutes } from './routes/members.js';
-import { createAdminRoutes } from './routes/admin.js';
+import { createOwnerRoutes } from './routes/owner.js';
 import {
   createAuthMiddleware,
   getUnauthenticatedRedirectUrl,
@@ -78,7 +78,7 @@ export function createApp(db: AppDatabase, options: CreateAppOptions = {}) {
   });
 
   app.route('/api', createMembersRoutes(db));
-  app.route('/api/admin', createAdminRoutes(db));
+  app.route('/api/owner', createOwnerRoutes(db));
   app.route('/api/settings', createSettingsRoutes());
   app.route('/api/accounts', createAccountsRoutes());
   app.route('/api', createCategoriesRoutes());
