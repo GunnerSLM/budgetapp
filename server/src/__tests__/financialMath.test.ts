@@ -401,6 +401,51 @@ describe('Financial Math & Trends Verification (Phase 4)', () => {
       expect(t12.startMonth).toBe('2026-01');
       expect(t12.monthlyCashflow).toHaveLength(12);
 
+      // cashflowByAccount reconciles with monthlyCashflow over HTTP (6-month and 12-month windows)
+      expect(t6.cashflowByAccount).toHaveLength(1);
+      expect(t6.cashflowByAccount[0].accountId).toBe(checking.id);
+      expect(t6.cashflowByAccount[0].accountName).toBe('Checking');
+      expect(t6.cashflowByAccount[0].totalIncomeCents).toBe(1500000);
+      expect(t6.cashflowByAccount[0].totalSpentCents).toBe(675000);
+      expect(t6.cashflowByAccount[0].netSavingsCents).toBe(825000);
+      expect(t6.cashflowByAccount[0].monthlySeries).toHaveLength(6);
+
+      expect(t12.cashflowByAccount).toHaveLength(1);
+      expect(t12.cashflowByAccount[0].monthlySeries).toHaveLength(12);
+      const t12AccountIncomeTotal = t12.cashflowByAccount.reduce(
+        (sum: number, a: { totalIncomeCents: number }) => sum + a.totalIncomeCents,
+        0,
+      );
+      const t12AccountSpentTotal = t12.cashflowByAccount.reduce(
+        (sum: number, a: { totalSpentCents: number }) => sum + a.totalSpentCents,
+        0,
+      );
+      expect(t12AccountIncomeTotal).toBe(t12.summary.totalIncomeCents);
+      expect(t12AccountSpentTotal).toBe(t12.summary.totalSpentCents);
+      for (let m = 0; m < 12; m++) {
+        const expected = t12.monthlyCashflow[m];
+        const incomeSum = t12.cashflowByAccount.reduce(
+          (sum: number, a: { monthlySeries: { month: string; incomeCents: number }[] }) => {
+            expect(a.monthlySeries[m].month).toBe(expected.month);
+            return sum + a.monthlySeries[m].incomeCents;
+          },
+          0,
+        );
+        const spentSum = t12.cashflowByAccount.reduce(
+          (sum: number, a: { monthlySeries: { spentCents: number }[] }) =>
+            sum + a.monthlySeries[m].spentCents,
+          0,
+        );
+        const netSum = t12.cashflowByAccount.reduce(
+          (sum: number, a: { monthlySeries: { netCents: number }[] }) =>
+            sum + a.monthlySeries[m].netCents,
+          0,
+        );
+        expect(incomeSum).toBe(expected.incomeCents);
+        expect(spentSum).toBe(expected.spentCents);
+        expect(netSum).toBe(expected.netCents);
+      }
+
       // Validation errors
       const badMonths = await req('/api/reports/trends?months=9');
       expect(badMonths.status).toBe(400);

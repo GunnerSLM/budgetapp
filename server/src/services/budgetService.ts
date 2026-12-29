@@ -297,10 +297,10 @@ export function clearMonthlyBudgetOverride(
   return computeMonthlyBudget(workspace, month);
 }
 
-export function computeMonthlyBudget(
+export function computeMonthlyBudgetWithCashflow(
   workspace: MemberWorkspace,
   month: string,
-): MonthlyBudgetResponse {
+) {
   assertValidMonth(month);
 
   const groups = workspace.findAll(categoryGroups, {
@@ -454,7 +454,7 @@ export function computeMonthlyBudget(
     };
   });
 
-  return {
+  const budget: MonthlyBudgetResponse = {
     month,
     summary: {
       totalIncomeCents: monthTotals.incomeCents,
@@ -468,4 +468,13 @@ export function computeMonthlyBudget(
     },
     groups: budgetGroups,
   };
+
+  return { budget, cashflow, groups, categories: allCategories };
+}
+
+export function computeMonthlyBudget(
+  workspace: MemberWorkspace,
+  month: string,
+): MonthlyBudgetResponse {
+  return computeMonthlyBudgetWithCashflow(workspace, month).budget;
 }

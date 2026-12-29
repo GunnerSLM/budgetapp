@@ -1,7 +1,6 @@
 import React, { useEffect, useId, useRef } from 'react';
 import { AlertCircle, RefreshCw, X } from 'lucide-react';
-
-export const DEFAULT_CATEGORY_COLOR = '#3D7A5A';
+export { DEFAULT_CATEGORY_COLOR } from '../lib/donutChart';
 
 export function Card({
   className = '',

@@ -1,0 +1,236 @@
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { describe, expect, it } from 'vitest';
+import type { Settings, TrendsResponse } from '@budgetapp/shared';
+import { AccountOverlayChart } from '../components/AccountOverlayChart';
+import { buildTrendsCashflowViewModel, getTrendsChartLayout } from '../lib/trendsChart';
+import { TrendsPage } from './TrendsPage';
+
+const sampleSettings: Settings = {
+  id: 1,
+  currencyCode: 'USD',
+  locale: 'en-US',
+  theme: 'light',
+};
+
+const sampleTrends6: TrendsResponse = {
+  months: 6,
+  startMonth: '2026-01',
+  endMonth: '2026-06',
+  summary: {
+    totalIncomeCents: 600000,
+    totalSpentCents: 200000,
+    netSavingsCents: 400000,
+    avgMonthlyIncomeCents: 100000,
+    avgMonthlySpentCents: 33333,
+    savingsRatePct: 66.7,
+  },
+  monthlyCashflow: [
+    { month: '2026-01', incomeCents: 100000, spentCents: 50000, netCents: 50000 },
+    { month: '2026-02', incomeCents: 100000, spentCents: 50000, netCents: 50000 },
+    { month: '2026-03', incomeCents: 100000, spentCents: 25000, netCents: 75000 },
+    { month: '2026-04', incomeCents: 100000, spentCents: 25000, netCents: 75000 },
+    { month: '2026-05', incomeCents: 100000, spentCents: 25000, netCents: 75000 },
+    { month: '2026-06', incomeCents: 100000, spentCents: 25000, netCents: 75000 },
+  ],
+  categoryBreakdown: [
+    {
+      categoryId: 'cat-groceries',
+      categoryName: 'Groceries',
+      groupName: 'Living',
+      color: '#3D7A5A',
+      totalSpentCents: 200000,
+      avgMonthlySpentCents: 33333,
+      sharePct: 100,
+      monthlySeries: [
+        { month: '2026-01', spentCents: 50000 },
+        { month: '2026-02', spentCents: 50000 },
+        { month: '2026-03', spentCents: 25000 },
+        { month: '2026-04', spentCents: 25000 },
+        { month: '2026-05', spentCents: 25000 },
+        { month: '2026-06', spentCents: 25000 },
+      ],
+    },
+  ],
+  cashflowByAccount: [
+    {
+      accountId: 'acc-checking',
+      accountName: 'Checking',
+      accountType: 'checking',
+      isArchived: false,
+      color: '#3D7A5A',
+      totalIncomeCents: 450000,
+      totalSpentCents: 200000,
+      netSavingsCents: 250000,
+      monthlySeries: [
+        { month: '2026-01', incomeCents: 75000, spentCents: 50000, netCents: 25000 },
+        { month: '2026-02', incomeCents: 75000, spentCents: 50000, netCents: 25000 },
+        { month: '2026-03', incomeCents: 75000, spentCents: 25000, netCents: 50000 },
+        { month: '2026-04', incomeCents: 75000, spentCents: 25000, netCents: 50000 },
+        { month: '2026-05', incomeCents: 75000, spentCents: 25000, netCents: 50000 },
+        { month: '2026-06', incomeCents: 75000, spentCents: 25000, netCents: 50000 },
+      ],
+    },
+    {
+      accountId: 'acc-old',
+      accountName: 'Old Savings',
+      accountType: 'savings',
+      isArchived: true,
+      color: '#C4513B',
+      totalIncomeCents: 150000,
+      totalSpentCents: 0,
+      netSavingsCents: 150000,
+      monthlySeries: [
+        { month: '2026-01', incomeCents: 25000, spentCents: 0, netCents: 25000 },
+        { month: '2026-02', incomeCents: 25000, spentCents: 0, netCents: 25000 },
+        { month: '2026-03', incomeCents: 25000, spentCents: 0, netCents: 25000 },
+        { month: '2026-04', incomeCents: 25000, spentCents: 0, netCents: 25000 },
+        { month: '2026-05', incomeCents: 25000, spentCents: 0, netCents: 25000 },
+        { month: '2026-06', incomeCents: 25000, spentCents: 0, netCents: 25000 },
+      ],
+    },
+  ],
+};
+
+function renderTrendsPage(
+  trends: TrendsResponse,
+  initialEntry: string,
+  months: 6 | 12 = 6,
+): string {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc.setQueryData(['settings'], sampleSettings);
+  qc.setQueryData(['trends', months, 'current'], trends);
+
+  return renderToStaticMarkup(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={[initialEntry]}>
+        <TrendsPage onOpenQuickAdd={() => {}} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe('TrendsPage Monthly Cashflow per-Account filter & By Account overlay views', () => {
+  it('defaults to Cashflow (All Accounts) when view/account params are absent or invalid', () => {
+    for (const url of ['/trends', '/trends?view=invalid&account=unknown']) {
+      const html = renderTrendsPage(sampleTrends6, url, 6);
+
+      expect(html).toMatch(/<button\b[^>]*aria-pressed="true"[^>]*>Cashflow<\/button>/);
+      expect(html).toMatch(/<button\b[^>]*aria-pressed="false"[^>]*>By Account<\/button>/);
+      expect(html).toMatch(/<button\b[^>]*aria-pressed="true"[^>]*>All Accounts<\/button>/);
+      expect(html).toMatch(/<button\b[^>]*aria-pressed="false"[^>]*>Checking<\/button>/);
+      expect(html).toMatch(
+        /<button\b[^>]*aria-pressed="false"[^>]*>Old Savings \(Archived\)<\/button>/,
+      );
+    }
+  });
+
+  it('filters Cashflow to an individual Account via ?account=<id> and displays Account totals', () => {
+    const html = renderTrendsPage(sampleTrends6, '/trends?account=acc-checking', 6);
+
+    expect(html).toMatch(/<button\b[^>]*aria-pressed="false"[^>]*>All Accounts<\/button>/);
+    expect(html).toMatch(/<button\b[^>]*aria-pressed="true"[^>]*>Checking<\/button>/);
+    expect(html).toContain('Checking · Income vs. expenses with net monthly savings');
+    expect(html).toContain('$4,500.00');
+    expect(html).toContain('$2,000.00');
+    expect(html).toContain('+$2,500.00');
+  });
+
+  it('renders By Account overlay for income, expenses, and net via URL view params', () => {
+    const incomeHtml = renderTrendsPage(sampleTrends6, '/trends?view=income-by-account', 6);
+    expect(incomeHtml).toMatch(/<button\b[^>]*aria-pressed="true"[^>]*>By Account<\/button>/);
+    expect(incomeHtml).toMatch(/<button\b[^>]*aria-pressed="true"[^>]*>Income<\/button>/);
+    expect(incomeHtml).toContain('Monthly income overlaid by Account (transfers excluded)');
+    expect(incomeHtml).toContain('Old Savings (Archived)');
+
+    const expensesHtml = renderTrendsPage(sampleTrends6, '/trends?view=expenses-by-account', 6);
+    expect(expensesHtml).toMatch(/<button\b[^>]*aria-pressed="true"[^>]*>Expenses<\/button>/);
+    expect(expensesHtml).toContain('Monthly expenses overlaid by Account (transfers excluded)');
+    // Old Savings has $0 expenses so only Checking appears in expenses overlay
+    expect(expensesHtml).toContain('Checking');
+    expect(expensesHtml).not.toContain('Old Savings (Archived)');
+
+    const netHtml = renderTrendsPage(sampleTrends6, '/trends?view=net-by-account', 6);
+    expect(netHtml).toMatch(/<button\b[^>]*aria-pressed="true"[^>]*>Net<\/button>/);
+    expect(netHtml).toContain('Monthly net cashflow overlaid by Account (transfers excluded)');
+    expect(netHtml).toContain('Old Savings (Archived)');
+  });
+
+  it('renders an in-card empty state in Expenses overlay when only income was recorded', () => {
+    const incomeOnlyTrends: TrendsResponse = {
+      ...sampleTrends6,
+      summary: {
+        ...sampleTrends6.summary,
+        totalSpentCents: 0,
+        netSavingsCents: 600000,
+      },
+      cashflowByAccount: sampleTrends6.cashflowByAccount.map((acc) => ({
+        ...acc,
+        totalSpentCents: 0,
+        netSavingsCents: acc.totalIncomeCents,
+        monthlySeries: acc.monthlySeries.map((p) => ({
+          ...p,
+          spentCents: 0,
+          netCents: p.incomeCents,
+        })),
+      })),
+    };
+
+    const html = renderTrendsPage(incomeOnlyTrends, '/trends?view=expenses-by-account', 6);
+    expect(html).not.toContain('No trend data yet');
+    expect(html).toContain('No expenses recorded');
+    expect(html).toContain('6-month window');
+  });
+});
+
+describe('AccountOverlayChart interactive legend states', () => {
+  const desktopLayout = getTrendsChartLayout({ isCompact: false, windowMonths: 6 });
+
+  function renderOverlay(hiddenAccountIds: ReadonlySet<string>): string {
+    const viewModel = buildTrendsCashflowViewModel({
+      trends: sampleTrends6,
+      view: 'net-by-account',
+      accountId: null,
+      hiddenAccountIds,
+      locale: 'en-US',
+    });
+    if (viewModel.mode !== 'overlay') {
+      throw new Error('Expected overlay view model');
+    }
+
+    return renderToStaticMarkup(
+      <AccountOverlayChart
+        overlay={viewModel}
+        onChangeMetric={() => {}}
+        onToggleAccount={() => {}}
+        onShowAll={() => {}}
+        currency="USD"
+        locale="en-US"
+        windowMonths={6}
+        chartLayout={desktopLayout}
+      />,
+    );
+  }
+
+  it('marks hidden Account pills with aria-pressed="false" and reveals a Show all reset button', () => {
+    const html = renderOverlay(new Set(['acc-checking']));
+
+    expect(html).toMatch(
+      /<button\b[^>]*aria-pressed="false"[^>]*>(?:(?!<\/button>).)*Checking(?:(?!<\/button>).)*<\/button>/,
+    );
+    expect(html).toMatch(
+      /<button\b[^>]*aria-pressed="true"[^>]*>(?:(?!<\/button>).)*Old Savings \(Archived\)(?:(?!<\/button>).)*<\/button>/,
+    );
+    expect(html).toMatch(/<button\b[^>]*>Show all<\/button>/);
+    expect(html).toContain('#C4513B');
+  });
+
+  it('renders a clear in-chart prompt with a Show all action when all Accounts are hidden', () => {
+    const html = renderOverlay(new Set(['acc-checking', 'acc-old']));
+
+    expect(html).toContain('All Accounts hidden');
+    expect(html.match(/<button\b[^>]*>Show all<\/button>/g)?.length).toBeGreaterThanOrEqual(2);
+  });
+});

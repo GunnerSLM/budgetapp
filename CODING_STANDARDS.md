@@ -4,7 +4,7 @@ Judgement-call standards for BudgetApp code and reviews. Mechanical rules (ESM `
 
 ## Domain Vocabulary
 
-- Use [GLOSSARY.md](./GLOSSARY.md) terms (**Household**, **Member**, **Owner**, **Account**) in API error messages, UI copy, symbols, and tests.
+- Use canonical terms from [GLOSSARY.md](./GLOSSARY.md) in API error messages, UI copy, symbols, and tests.
 - Reserve **Account** for financial accounts; never write "user account", "user", "tenant", or "admin" when referring to a **Member** or **Owner**.
 
 ## Backend
@@ -21,10 +21,10 @@ Judgement-call standards for BudgetApp code and reviews. Mechanical rules (ESM `
 - **Data fetching & cache invalidation**: route all API requests through `client/src/lib/api.ts` and TanStack Query hooks in `client/src/hooks/useApi.ts`. Any mutation affecting balances, budgets, or transactions must call `invalidateFinancialViews(qc)`. Surface query errors with `<QueryErrorState>` from `client/src/components/ui.tsx` and mutation feedback via `useToast()`.
 - **Accessible overlays**: reuse `<Modal>`, `<Drawer>`, and `<ConfirmDialog>` from `client/src/components/ui.tsx` instead of `window.confirm` or custom backdrops (they manage focus trap, scroll lock, stacked `Escape`, and `data-overlay-open`).
 - **Form reset rule**: initialize modal/drawer form state only when `open` transitions `false -> true`—never reset on React Query array reference changes (`accounts`, `groups`, etc.), or background refetches will wipe user input.
-- **Reusable domain UI & URL state**: use `<CategorySelect>`, `<SplitEditor>`, and `<AccountSplitEditor>` for category pickers and splits; sync page filters, active month, and Settings tabs with `useSearchParams`; keep heavy pages (especially `TrendsPage`) lazy-loaded in `client/src/App.tsx`.
+- **Reusable domain UI & URL state**: use `<CategorySelect>`, `<SplitEditor>`, and `<AccountSplitEditor>` for category pickers and splits; sync page filters, active month, and Settings tabs with `useSearchParams`; keep heavy pages (especially `TrendsPage`) lazy-loaded in `client/src/App.tsx`; have shared responsive components detect viewport breakpoints internally (with an optional override prop) rather than requiring every caller to pass `isCompact`.
 
 ## Testing
 
 - **Test at the right seam**: test domain service invariants directly against SQLite (`createDatabase(':memory:')` or temp directories for WAL backups) without proxy-header HTTP boilerplate; use `app.request('/api/...')` tests for routing, auth, and HTTP status mapping.
-- **Client tests**: client Vitest runs in a Node-only environment (no browser DOM). Extract interactive state and event logic into pure helper modules (`client/src/lib/*.ts`) for unit testing; test runtime scripts (e.g. `sw.js`) directly; and use `renderToStaticMarkup` (`react-dom/server`) in component tests to assert externally observable HTML/ARIA contracts (`inputMode`, semantic attributes, links)—not Tailwind CSS class lists or internal subcomponents.
+- **Client tests**: client Vitest runs in a Node-only environment (no browser DOM). Extract interactive state and event logic into pure helper modules (`client/src/lib/*.ts`) for unit testing; test runtime scripts (e.g. `sw.js`) directly; and use `renderToStaticMarkup` (`react-dom/server`) in component tests to assert externally observable HTML/ARIA contracts (`inputMode`, semantic attributes, links)—not Tailwind CSS class lists or internal subcomponents. Keep component seams minimal: test state transitions through pure view-model modules and render presentational views with that view-model rather than adding test-only props (e.g. `initial*` overrides) to stateful components.
 - **Cleanup**: always close `sqlite` and remove temporary directories in `afterEach`/`afterAll`.
