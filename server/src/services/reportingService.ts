@@ -13,10 +13,9 @@ import {
 } from '@budgetapp/shared';
 import { accounts, categories, categoryGroups } from '../db/schema.js';
 import { DomainError } from '../lib/domainError.js';
-import { computeMonthlyBudgetWithCashflow } from './budgetService.js';
+import { computeMonthlyBudget } from './budgetService.js';
 import { listTransactions } from './ledgerService.js';
-import type { MemberWorkspace } from './memberWorkspace.js';
-import { loadMonthlyCashflow } from './monthlyCashflow.js';
+import type { MemberWorkspace, MonthlyCashflow } from './memberWorkspace.js';
 import { listUpcoming } from './recurringService.js';
 
 const FALLBACK_COLORS = [
@@ -43,7 +42,7 @@ interface PositiveCategoryBreakdown {
 }
 
 function buildPositiveCategoryBreakdown(
-  cashflow: ReturnType<typeof loadMonthlyCashflow>,
+  cashflow: MonthlyCashflow,
   monthList: readonly string[],
   groups: ReadonlyArray<{ id: string; name: string }>,
   allCategories: ReadonlyArray<{
@@ -59,24 +58,17 @@ function buildPositiveCategoryBreakdown(
   const rawBreakdown: Omit<PositiveCategoryBreakdown, 'sharePct'>[] = [];
   let colorIdx = 0;
 
-  for (const [catId, mMap] of cashflow.expenseByCategoryMonth.entries()) {
-    const monthlySeries = monthList.map((m) => ({
-      month: m,
-      spentCents: mMap.get(m) ?? 0,
-    }));
-    const catTotal = monthlySeries.reduce((acc, p) => acc + p.spentCents, 0);
-    if (catTotal <= 0) continue;
-
-    const cat = categoryById.get(catId);
+  for (const series of cashflow.listPositiveCategoryExpenses(monthList)) {
+    const cat = categoryById.get(series.categoryId);
     const group = cat ? groupById.get(cat.groupId) : undefined;
     rawBreakdown.push({
-      categoryId: catId,
+      categoryId: series.categoryId,
       categoryName: cat?.name ?? 'Unknown Category',
       groupName: group?.name ?? 'Other',
       color: cat?.color ?? FALLBACK_COLORS[colorIdx++ % FALLBACK_COLORS.length],
-      totalSpentCents: catTotal,
+      totalSpentCents: series.totalSpentCents,
       isArchived: cat?.isArchived ?? false,
-      monthlySeries,
+      monthlySeries: series.monthlySeries,
     });
   }
 
@@ -138,12 +130,13 @@ export function computeOverview(
   const resolvedMonth = month ?? currentYearMonth();
   assertValidYearMonth(resolvedMonth, 'month');
 
-  const {
-    budget,
-    cashflow,
+  const groups = workspace.findAll(categoryGroups);
+  const allCategories = workspace.findAll(categories);
+  const cashflow = workspace.loadMonthlyCashflow(resolvedMonth, resolvedMonth, {
     groups,
     categories: allCategories,
-  } = computeMonthlyBudgetWithCashflow(workspace, resolvedMonth);
+  });
+  const budget = computeMonthlyBudget(workspace, resolvedMonth, { cashflow });
   const uncategorizedCount = workspace.countUncategorizedTransactionsForMonth(resolvedMonth);
   const { transactions: recentTransactions } = listTransactions(workspace, {
     month: resolvedMonth,
@@ -211,7 +204,7 @@ export function computeTrends(
   const groups = workspace.findAll(categoryGroups);
   const allCategories = workspace.findAll(categories);
 
-  const cashflow = loadMonthlyCashflow(workspace, startMonth, resolvedEndMonth, {
+  const cashflow = workspace.loadMonthlyCashflow(startMonth, resolvedEndMonth, {
     groups,
     categories: allCategories,
   });
@@ -248,37 +241,22 @@ export function computeTrends(
   }));
 
   // Build per-Account monthly cashflow series from the same normalized cashflow pass
-  const allAccounts = workspace.findAll(accounts);
+  const accountById = new Map(workspace.findAll(accounts).map((acc) => [acc.id, acc]));
   const rawCashflowByAccount: Omit<TrendsAccountCashflowItem, 'color'>[] = [];
 
-  for (const acc of allAccounts) {
-    const monthMap = cashflow.cashflowByAccountMonth.get(acc.id);
-    if (!monthMap) continue;
+  for (const series of cashflow.listAccountCashflowSeries(monthList)) {
+    const acc = accountById.get(series.accountId);
+    if (!acc) continue;
 
-    const monthlySeries: TrendsMonthlyPoint[] = monthList.map((m) => {
-      const pt = monthMap.get(m);
-      const incomeCents = pt?.incomeCents ?? 0;
-      const spentCents = pt?.spentCents ?? 0;
-      return {
-        month: m,
-        incomeCents,
-        spentCents,
-        netCents: incomeCents - spentCents,
-      };
-    });
-    if (!monthlySeries.some((p) => p.incomeCents !== 0 || p.spentCents !== 0)) continue;
-
-    const accIncomeCents = monthlySeries.reduce((accSum, p) => accSum + p.incomeCents, 0);
-    const accSpentCents = monthlySeries.reduce((accSum, p) => accSum + p.spentCents, 0);
     rawCashflowByAccount.push({
       accountId: acc.id,
       accountName: acc.name,
       accountType: acc.type,
       isArchived: acc.isArchived,
-      totalIncomeCents: accIncomeCents,
-      totalSpentCents: accSpentCents,
-      netSavingsCents: accIncomeCents - accSpentCents,
-      monthlySeries,
+      totalIncomeCents: series.totalIncomeCents,
+      totalSpentCents: series.totalSpentCents,
+      netSavingsCents: series.netSavingsCents,
+      monthlySeries: series.monthlySeries,
     });
   }
 
