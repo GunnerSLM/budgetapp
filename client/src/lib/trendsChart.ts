@@ -1,3 +1,7 @@
+import type { TrendsIncomeByAccountItem, TrendsMonthlyPoint } from '@budgetapp/shared';
+
+export type TrendsCardView = 'cashflow' | 'income-by-account';
+
 export interface TrendsChartLayout {
   yAxisWidth: number;
   tickFontSize: number;
@@ -56,4 +60,84 @@ export function formatCompactAxis(cents: number, currency: string, locale: strin
     notation: Math.abs(value) >= 1000 ? 'compact' : 'standard',
     maximumFractionDigits: Math.abs(value) >= 1000 ? 1 : 0,
   }).format(value);
+}
+
+export function parseTrendsViewParam(value: string | null): TrendsCardView {
+  return value === 'income-by-account' ? 'income-by-account' : 'cashflow';
+}
+
+export function applyTrendsViewParam(
+  prev: URLSearchParams,
+  view: TrendsCardView,
+): URLSearchParams {
+  const next = new URLSearchParams(prev);
+  if (view === 'income-by-account') {
+    next.set('view', 'income-by-account');
+  } else {
+    next.delete('view');
+  }
+  return next;
+}
+
+export function formatAccountSeriesLabel(accountName: string, isArchived: boolean): string {
+  return isArchived ? `${accountName} (Archived)` : accountName;
+}
+
+export interface IncomeByAccountChartRow {
+  month: string;
+  label: string;
+  [accountId: string]: number | string;
+}
+
+export function buildIncomeByAccountChartData(
+  months: ReadonlyArray<Pick<TrendsMonthlyPoint, 'month'>>,
+  incomeByAccount: readonly TrendsIncomeByAccountItem[],
+  locale: string,
+  spansMultipleYears: boolean,
+): IncomeByAccountChartRow[] {
+  const monthLookups = incomeByAccount.map((acc) => ({
+    accountId: acc.accountId,
+    byMonth: new Map(acc.monthlySeries.map((pt) => [pt.month, pt.incomeCents])),
+  }));
+
+  return months.map(({ month }) => {
+    const row: IncomeByAccountChartRow = {
+      month,
+      label: formatShortMonth(month, locale, spansMultipleYears),
+    };
+    for (const entry of monthLookups) {
+      row[entry.accountId] = entry.byMonth.get(month) ?? 0;
+    }
+    return row;
+  });
+}
+
+interface IncomeByAccountTooltipRow {
+  accountId: string;
+  label: string;
+  color: string;
+  incomeCents: number;
+}
+
+interface IncomeByAccountTooltipData {
+  rows: IncomeByAccountTooltipRow[];
+  totalIncomeCents: number;
+}
+
+export function buildIncomeByAccountTooltipData(
+  accounts: readonly TrendsIncomeByAccountItem[],
+  month: string,
+): IncomeByAccountTooltipData {
+  let totalIncomeCents = 0;
+  const rows: IncomeByAccountTooltipRow[] = accounts.map((acc) => {
+    const incomeCents = acc.monthlySeries.find((pt) => pt.month === month)?.incomeCents ?? 0;
+    totalIncomeCents += incomeCents;
+    return {
+      accountId: acc.accountId,
+      label: formatAccountSeriesLabel(acc.accountName, acc.isArchived),
+      color: acc.color,
+      incomeCents,
+    };
+  });
+  return { rows, totalIncomeCents };
 }

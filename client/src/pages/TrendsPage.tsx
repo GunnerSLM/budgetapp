@@ -25,9 +25,16 @@ import { useSettings, useTrends } from '../hooks/useApi';
 import { Badge, Button, Card, QueryErrorState } from '../components/ui';
 import { PageSkeleton } from '../components/Skeletons';
 import {
+  applyTrendsViewParam,
+  buildIncomeByAccountChartData,
+  buildIncomeByAccountTooltipData,
+  formatAccountSeriesLabel,
   formatCompactAxis,
   formatShortMonth,
   getTrendsChartLayout,
+  parseTrendsViewParam,
+  type IncomeByAccountChartRow,
+  type TrendsCardView,
 } from '../lib/trendsChart';
 
 function useIsCompactViewport(): boolean {
@@ -58,6 +65,10 @@ export function TrendsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {
       return next;
     });
   };
+  const cardView: TrendsCardView = parseTrendsViewParam(searchParams.get('view'));
+  const setCardView = (view: TrendsCardView) => {
+    setSearchParams((prev) => applyTrendsViewParam(prev, view));
+  };
   const { data: trends, isLoading, isError, error, refetch } = useTrends(windowMonths);
   const { data: settings } = useSettings();
 
@@ -66,6 +77,7 @@ export function TrendsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {
 
   const [selectedCategoryKey, setSelectedCategoryKey] = useState<string | null>(null);
   const gradientId = useId();
+  const incomeGradientPrefix = useId();
   const isCompact = useIsCompactViewport();
   const chartLayout = useMemo(
     () => getTrendsChartLayout({ isCompact, windowMonths }),
@@ -99,6 +111,21 @@ export function TrendsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {
       label: formatShortMonth(p.month, locale, spansMultipleYears),
     }));
   }, [trends, locale, spansMultipleYears]);
+
+  const incomeByAccount = useMemo(
+    () => trends?.incomeByAccount ?? [],
+    [trends?.incomeByAccount],
+  );
+
+  const incomeByAccountChartData = useMemo(() => {
+    if (!trends) return [];
+    return buildIncomeByAccountChartData(
+      trends.monthlyCashflow,
+      incomeByAccount,
+      locale,
+      spansMultipleYears,
+    );
+  }, [trends, incomeByAccount, locale, spansMultipleYears]);
 
   const categoryTrendData = useMemo(() => {
     if (!selectedCategory) return [];
@@ -238,120 +265,279 @@ export function TrendsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {
             </Card>
           </div>
 
-          {/* Monthly Cashflow Chart */}
+          {/* Monthly Cashflow / Income by Account Chart */}
           <Card className="p-4 sm:p-6 overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+            <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
               <div>
                 <h2 className="text-sm font-semibold text-ink">Monthly Cashflow</h2>
                 <p className="text-xs text-ink-muted mt-0.5">
-                  Income vs. expenses with net monthly savings
+                  {cardView === 'income-by-account'
+                    ? 'Monthly income overlaid by Account (transfers excluded)'
+                    : 'Income vs. expenses with net monthly savings'}
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-ink-muted">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-sm bg-sage" />
-                  Income
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-sm bg-terracotta" />
-                  Expenses
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="h-0.5 w-3 rounded-full bg-ink" />
-                  Net
-                </span>
+              <div
+                className="inline-flex w-full sm:w-auto rounded-xl border border-border-soft bg-surface p-1"
+                role="group"
+                aria-label="Chart view"
+              >
+                {(
+                  [
+                    { id: 'cashflow', label: 'Cashflow' },
+                    { id: 'income-by-account', label: 'Income by Account' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    aria-pressed={cardView === tab.id}
+                    onClick={() => setCardView(tab.id)}
+                    className={`flex-1 sm:flex-initial min-h-[44px] sm:min-h-0 rounded-lg px-3 py-2 sm:py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                      cardView === tab.id
+                        ? 'bg-sage text-white'
+                        : 'text-ink-muted hover:text-ink hover:bg-surface-subtle'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
               </div>
             </div>
 
-            <div className="h-[240px] sm:h-[280px] w-full min-w-0">
-              <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart
-                  data={cashflowChartData}
-                  margin={chartLayout.cartesianMargin}
-                >
-                  <CartesianGrid
-                    stroke="var(--border-soft)"
-                    strokeDasharray="3 3"
-                    vertical={false}
-                  />
-                  <XAxis
-                    dataKey="label"
-                    axisLine={false}
-                    tickLine={false}
-                    interval="preserveStartEnd"
-                    minTickGap={chartLayout.xAxisMinTickGap}
-                    tick={{ fill: 'var(--text-muted)', fontSize: chartLayout.tickFontSize }}
-                    dy={6}
-                  />
-                  <YAxis
-                    axisLine={false}
-                    tickLine={false}
-                    tick={{ fill: 'var(--text-muted)', fontSize: chartLayout.tickFontSize }}
-                    tickFormatter={(v) => formatCompactAxis(Number(v), currency, locale)}
-                    width={chartLayout.yAxisWidth}
-                  />
-                  <Tooltip
-                    cursor={{ fill: 'var(--bg-surface-subtle)', opacity: 0.55 }}
-                    content={({ active, payload }) => {
-                      if (!active || !payload?.length) return null;
-                      const pt = payload[0].payload as TrendsMonthlyPoint & { label: string };
-                      return (
-                        <div className="rounded-xl border border-border-soft bg-surface px-3.5 py-2.5 text-xs shadow-lg">
-                          <div className="font-semibold text-ink mb-1.5">{pt.label}</div>
-                          <div className="space-y-1 tabular-nums">
-                            <div className="flex items-center justify-between gap-5">
-                              <span className="text-ink-muted">Income</span>
-                              <span className="font-medium text-sage">
-                                {formatCents(pt.incomeCents, currency, locale)}
-                              </span>
+            {cardView === 'cashflow' ? (
+              <>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-ink-muted mb-4">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-sm bg-sage" />
+                    Income
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-sm bg-terracotta" />
+                    Expenses
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="h-0.5 w-3 rounded-full bg-ink" />
+                    Net
+                  </span>
+                </div>
+
+                <div className="h-[240px] sm:h-[280px] w-full min-w-0">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <ComposedChart
+                      data={cashflowChartData}
+                      margin={chartLayout.cartesianMargin}
+                    >
+                      <CartesianGrid
+                        stroke="var(--border-soft)"
+                        strokeDasharray="3 3"
+                        vertical={false}
+                      />
+                      <XAxis
+                        dataKey="label"
+                        axisLine={false}
+                        tickLine={false}
+                        interval="preserveStartEnd"
+                        minTickGap={chartLayout.xAxisMinTickGap}
+                        tick={{ fill: 'var(--text-muted)', fontSize: chartLayout.tickFontSize }}
+                        dy={6}
+                      />
+                      <YAxis
+                        axisLine={false}
+                        tickLine={false}
+                        tick={{ fill: 'var(--text-muted)', fontSize: chartLayout.tickFontSize }}
+                        tickFormatter={(v) => formatCompactAxis(Number(v), currency, locale)}
+                        width={chartLayout.yAxisWidth}
+                      />
+                      <Tooltip
+                        cursor={{ fill: 'var(--bg-surface-subtle)', opacity: 0.55 }}
+                        content={({ active, payload }) => {
+                          if (!active || !payload?.length) return null;
+                          const pt = payload[0].payload as TrendsMonthlyPoint & { label: string };
+                          return (
+                            <div className="rounded-xl border border-border-soft bg-surface px-3.5 py-2.5 text-xs shadow-lg">
+                              <div className="font-semibold text-ink mb-1.5">{pt.label}</div>
+                              <div className="space-y-1 tabular-nums">
+                                <div className="flex items-center justify-between gap-5">
+                                  <span className="text-ink-muted">Income</span>
+                                  <span className="font-medium text-sage">
+                                    {formatCents(pt.incomeCents, currency, locale)}
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between gap-5">
+                                  <span className="text-ink-muted">Expenses</span>
+                                  <span className="font-medium text-terracotta">
+                                    {formatCents(pt.spentCents, currency, locale)}
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between gap-5 border-t border-border-soft pt-1">
+                                  <span className="text-ink-muted">Net</span>
+                                  <span
+                                    className={`font-semibold ${
+                                      pt.netCents < 0 ? 'text-terracotta' : 'text-ink'
+                                    }`}
+                                  >
+                                    {formatCents(pt.netCents, currency, locale, { showSign: true })}
+                                  </span>
+                                </div>
+                              </div>
                             </div>
-                            <div className="flex items-center justify-between gap-5">
-                              <span className="text-ink-muted">Expenses</span>
-                              <span className="font-medium text-terracotta">
-                                {formatCents(pt.spentCents, currency, locale)}
-                              </span>
+                          );
+                        }}
+                      />
+                      <Bar
+                        dataKey="incomeCents"
+                        name="Income"
+                        fill="var(--accent-sage)"
+                        radius={[6, 6, 0, 0]}
+                        maxBarSize={chartLayout.maxBarSize}
+                      />
+                      <Bar
+                        dataKey="spentCents"
+                        name="Expenses"
+                        fill="var(--accent-terracotta)"
+                        radius={[6, 6, 0, 0]}
+                        maxBarSize={chartLayout.maxBarSize}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="netCents"
+                        name="Net"
+                        stroke="var(--text-ink)"
+                        strokeWidth={2}
+                        dot={{ r: 3, fill: 'var(--bg-surface)', stroke: 'var(--text-ink)', strokeWidth: 2 }}
+                        activeDot={{ r: 5 }}
+                      />
+                    </ComposedChart>
+                  </ResponsiveContainer>
+                </div>
+              </>
+            ) : incomeByAccount.length === 0 ? (
+              <div className="flex h-[240px] sm:h-[280px] flex-col items-center justify-center rounded-xl border border-dashed border-border-soft bg-surface-subtle/40 px-4 text-center">
+                <h3 className="text-sm font-semibold text-ink">No income recorded</h3>
+                <p className="mt-1 max-w-sm text-xs text-ink-muted">
+                  No income transactions were recorded across your Accounts in the selected{' '}
+                  {windowMonths}-month window.
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-ink-muted mb-4">
+                  {incomeByAccount.map((acc) => (
+                    <span key={acc.accountId} className="inline-flex items-center gap-1.5">
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: acc.color }}
+                      />
+                      <span>{formatAccountSeriesLabel(acc.accountName, acc.isArchived)}</span>
+                    </span>
+                  ))}
+                </div>
+
+                <div className="h-[240px] sm:h-[280px] w-full min-w-0">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart
+                      data={incomeByAccountChartData}
+                      margin={chartLayout.cartesianMargin}
+                    >
+                      <defs>
+                        {incomeByAccount.map((acc, idx) => (
+                          <linearGradient
+                            key={acc.accountId}
+                            id={`${incomeGradientPrefix}-${idx}`}
+                            x1="0"
+                            y1="0"
+                            x2="0"
+                            y2="1"
+                          >
+                            <stop offset="5%" stopColor={acc.color} stopOpacity={0.24} />
+                            <stop offset="95%" stopColor={acc.color} stopOpacity={0.02} />
+                          </linearGradient>
+                        ))}
+                      </defs>
+                      <CartesianGrid
+                        stroke="var(--border-soft)"
+                        strokeDasharray="3 3"
+                        vertical={false}
+                      />
+                      <XAxis
+                        dataKey="label"
+                        axisLine={false}
+                        tickLine={false}
+                        interval="preserveStartEnd"
+                        minTickGap={chartLayout.xAxisMinTickGap}
+                        tick={{ fill: 'var(--text-muted)', fontSize: chartLayout.tickFontSize }}
+                        dy={6}
+                      />
+                      <YAxis
+                        axisLine={false}
+                        tickLine={false}
+                        tick={{ fill: 'var(--text-muted)', fontSize: chartLayout.tickFontSize }}
+                        tickFormatter={(v) => formatCompactAxis(Number(v), currency, locale)}
+                        width={chartLayout.yAxisWidth}
+                      />
+                      <Tooltip
+                        content={({ active, payload }) => {
+                          if (!active || !payload?.length) return null;
+                          const pt = payload[0].payload as IncomeByAccountChartRow;
+                          const tooltip = buildIncomeByAccountTooltipData(
+                            incomeByAccount,
+                            pt.month,
+                          );
+                          return (
+                            <div className="rounded-xl border border-border-soft bg-surface px-3.5 py-2.5 text-xs shadow-lg">
+                              <div className="font-semibold text-ink mb-1.5">{pt.label}</div>
+                              <div className="space-y-1 tabular-nums">
+                                {tooltip.rows.map((row) => (
+                                  <div
+                                    key={row.accountId}
+                                    className="flex items-center justify-between gap-5"
+                                  >
+                                    <span className="inline-flex items-center gap-1.5 text-ink-muted">
+                                      <span
+                                        className="h-2 w-2 shrink-0 rounded-full"
+                                        style={{ backgroundColor: row.color }}
+                                      />
+                                      {row.label}
+                                    </span>
+                                    <span className="font-medium text-ink">
+                                      {formatCents(row.incomeCents, currency, locale)}
+                                    </span>
+                                  </div>
+                                ))}
+                                <div className="flex items-center justify-between gap-5 border-t border-border-soft pt-1">
+                                  <span className="text-ink-muted font-medium">Total</span>
+                                  <span className="font-semibold text-sage">
+                                    {formatCents(tooltip.totalIncomeCents, currency, locale)}
+                                  </span>
+                                </div>
+                              </div>
                             </div>
-                            <div className="flex items-center justify-between gap-5 border-t border-border-soft pt-1">
-                              <span className="text-ink-muted">Net</span>
-                              <span
-                                className={`font-semibold ${
-                                  pt.netCents < 0 ? 'text-terracotta' : 'text-ink'
-                                }`}
-                              >
-                                {formatCents(pt.netCents, currency, locale, { showSign: true })}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    }}
-                  />
-                  <Bar
-                    dataKey="incomeCents"
-                    name="Income"
-                    fill="var(--accent-sage)"
-                    radius={[6, 6, 0, 0]}
-                    maxBarSize={chartLayout.maxBarSize}
-                  />
-                  <Bar
-                    dataKey="spentCents"
-                    name="Expenses"
-                    fill="var(--accent-terracotta)"
-                    radius={[6, 6, 0, 0]}
-                    maxBarSize={chartLayout.maxBarSize}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="netCents"
-                    name="Net"
-                    stroke="var(--text-ink)"
-                    strokeWidth={2}
-                    dot={{ r: 3, fill: 'var(--bg-surface)', stroke: 'var(--text-ink)', strokeWidth: 2 }}
-                    activeDot={{ r: 5 }}
-                  />
-                </ComposedChart>
-              </ResponsiveContainer>
-            </div>
+                          );
+                        }}
+                      />
+                      {incomeByAccount.map((acc, idx) => (
+                        <Area
+                          key={acc.accountId}
+                          type="monotone"
+                          dataKey={acc.accountId}
+                          name={formatAccountSeriesLabel(acc.accountName, acc.isArchived)}
+                          stroke={acc.color}
+                          strokeWidth={2}
+                          fill={`url(#${incomeGradientPrefix}-${idx})`}
+                          dot={{
+                            r: 3,
+                            fill: 'var(--bg-surface)',
+                            stroke: acc.color,
+                            strokeWidth: 2,
+                          }}
+                          activeDot={{ r: 5 }}
+                        />
+                      ))}
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              </>
+            )}
           </Card>
 
           {/* Spending by Category: Donut + Interactive Ranked List */}

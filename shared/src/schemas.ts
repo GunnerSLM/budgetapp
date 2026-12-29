@@ -574,6 +574,22 @@ export interface TrendsCategoryBreakdownItem {
   monthlySeries: TrendsCategoryMonthPoint[];
 }
 
+interface TrendsAccountIncomeMonthPoint {
+  month: string;
+  incomeCents: number;
+}
+
+export interface TrendsIncomeByAccountItem {
+  accountId: string;
+  accountName: string;
+  accountType: AccountType;
+  isArchived: boolean;
+  color: string;
+  totalIncomeCents: number;
+  avgMonthlyIncomeCents: number;
+  monthlySeries: TrendsAccountIncomeMonthPoint[];
+}
+
 interface TrendsSummary {
   totalIncomeCents: number;
   totalSpentCents: number;
@@ -590,6 +606,7 @@ export interface TrendsResponse {
   summary: TrendsSummary;
   monthlyCashflow: TrendsMonthlyPoint[];
   categoryBreakdown: TrendsCategoryBreakdownItem[];
+  incomeByAccount: TrendsIncomeByAccountItem[];
 }
 
 // --- Auto-Categorization Rules ---

@@ -518,4 +518,251 @@ describe('Reporting & Cashflow module (MemberWorkspace seam)', () => {
     expect(trends6.categoryBreakdown[0].sharePct).toBe(100);
     expect(trends6.categoryBreakdown[0].avgMonthlySpentCents).toBe(25000);
   });
+
+  it('computes incomeByAccount with 1:1 reconciliation, splits, archived Accounts, exclusions, deterministic sorting/colors, and Member isolation', () => {
+    const checking = createAccount(wsA, 'Checking');
+    const savings = wsA.insert(accounts, {
+      id: 'acc-savings',
+      name: 'Savings',
+      type: 'savings',
+      openingBalanceCents: 0,
+      openingBalanceDate: '2026-01-01',
+      isArchived: false,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+    const betaSide = wsA.insert(accounts, {
+      id: 'acc-beta',
+      name: 'Beta Side',
+      type: 'checking',
+      openingBalanceCents: 0,
+      openingBalanceDate: '2026-01-01',
+      isArchived: false,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+    const alphaSide = wsA.insert(accounts, {
+      id: 'acc-alpha',
+      name: 'Alpha Side',
+      type: 'cash',
+      openingBalanceCents: 0,
+      openingBalanceDate: '2026-01-01',
+      isArchived: false,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+    const oldChecking = wsA.insert(accounts, {
+      id: 'acc-old-checking',
+      name: 'Old Checking',
+      type: 'checking',
+      openingBalanceCents: 0,
+      openingBalanceDate: '2026-01-01',
+      isArchived: false,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+    const creditCard = wsA.insert(accounts, {
+      id: 'acc-credit-card',
+      name: 'Credit Card',
+      type: 'credit_card',
+      openingBalanceCents: 0,
+      openingBalanceDate: '2026-01-01',
+      isArchived: false,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
+
+    const incGroup = createCategoryGroup(wsA, { name: 'Income', kind: 'income', sortOrder: 0 });
+    const expGroup = createCategoryGroup(wsA, { name: 'Living', kind: 'expense', sortOrder: 1 });
+    const salary = createCategory(wsA, {
+      groupId: incGroup.id,
+      name: 'Salary',
+      defaultMonthlyLimitCents: 0,
+      rolloverEnabled: false,
+      sortOrder: 0,
+    });
+    const freelance = createCategory(wsA, {
+      groupId: incGroup.id,
+      name: 'Freelance',
+      defaultMonthlyLimitCents: 0,
+      rolloverEnabled: false,
+      sortOrder: 1,
+    });
+    const groceries = createCategory(wsA, {
+      groupId: expGroup.id,
+      name: 'Groceries',
+      defaultMonthlyLimitCents: 40000,
+      rolloverEnabled: false,
+      sortOrder: 0,
+    });
+
+    // 1. Account Split across Checking ($3,000) and Savings ($1,000) in 2026-05
+    createTransaction(wsA, {
+      kind: 'account_split',
+      date: '2026-05-01',
+      payee: 'Employer Payroll',
+      amountCents: 400000,
+      categoryId: salary.id,
+      allocations: [
+        { accountId: checking.id, amountCents: 300000 },
+        { accountId: savings.id, amountCents: 100000 },
+      ],
+    });
+
+    // 2. Category Split on Checking in 2026-06: $200 income split + $50 expense-category reimbursement = $250 inflow
+    //    Only the $200 income-category split should count as income.
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: checking.id,
+      date: '2026-06-05',
+      payee: 'Client Payment & Reimbursement',
+      amountCents: 25000,
+      splits: [
+        { categoryId: freelance.id, amountCents: 20000 },
+        { categoryId: groceries.id, amountCents: 5000 },
+      ],
+    });
+
+    // 3. Uncategorized positive inflow on Savings in 2026-06 ($500)
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: savings.id,
+      date: '2026-06-10',
+      payee: 'Interest Rebate',
+      amountCents: 50000,
+      categoryId: null,
+    });
+
+    // 4. Tied income Accounts ($400 each in 2026-06) to verify deterministic tie-break (Alpha before Beta)
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: betaSide.id,
+      date: '2026-06-12',
+      payee: 'Beta Gig',
+      amountCents: 40000,
+      categoryId: freelance.id,
+    });
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: alphaSide.id,
+      date: '2026-06-12',
+      payee: 'Alpha Gig',
+      amountCents: 40000,
+      categoryId: freelance.id,
+    });
+
+    // 5. Historical income on Old Checking in 2026-02 ($250), then archive Old Checking
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: oldChecking.id,
+      date: '2026-02-01',
+      payee: 'Old Employer',
+      amountCents: 25000,
+      categoryId: salary.id,
+    });
+    wsA.updateById(accounts, oldChecking.id, { isArchived: true });
+
+    // 6. Excluded items:
+    // - Transfer from Checking to Savings ($900)
+    createTransaction(wsA, {
+      kind: 'transfer',
+      fromAccountId: checking.id,
+      toAccountId: savings.id,
+      date: '2026-06-15',
+      amountCents: 90000,
+    });
+    // - Expense + positive expense-category refund on Credit Card (must not appear as income)
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: creditCard.id,
+      date: '2026-06-16',
+      payee: 'Market',
+      amountCents: -10000,
+      categoryId: groceries.id,
+    });
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: creditCard.id,
+      date: '2026-06-17',
+      payee: 'Market Refund',
+      amountCents: 3000,
+      categoryId: groceries.id,
+    });
+
+    // 7. Member B income must not leak into Member A
+    const checkingB = createAccount(wsB, 'Member B Checking');
+    const incGroupB = createCategoryGroup(wsB, { name: 'Income B', kind: 'income', sortOrder: 0 });
+    const salaryB = createCategory(wsB, {
+      groupId: incGroupB.id,
+      name: 'Salary B',
+      defaultMonthlyLimitCents: 0,
+      rolloverEnabled: false,
+      sortOrder: 0,
+    });
+    createTransaction(wsB, {
+      kind: 'standard',
+      accountId: checkingB.id,
+      date: '2026-06-01',
+      payee: 'B Employer',
+      amountCents: 999900,
+      categoryId: salaryB.id,
+    });
+
+    const trends = computeTrends(wsA, 6, '2026-06');
+
+    // Credit Card ($0 income) and Member B Checking must be excluded
+    expect(trends.incomeByAccount.map((a) => a.accountName)).toEqual([
+      'Checking',
+      'Savings',
+      'Alpha Side',
+      'Beta Side',
+      'Old Checking',
+    ]);
+
+    expect(trends.incomeByAccount.map((a) => a.totalIncomeCents)).toEqual([
+      320000, // 300000 (account split) + 20000 (category split income part)
+      150000, // 100000 (account split) + 50000 (uncategorized positive inflow)
+      40000,
+      40000,
+      25000,
+    ]);
+
+    expect(trends.incomeByAccount.map((a) => a.avgMonthlyIncomeCents)).toEqual([
+      Math.round(320000 / 6),
+      Math.round(150000 / 6),
+      Math.round(40000 / 6),
+      Math.round(40000 / 6),
+      Math.round(25000 / 6),
+    ]);
+
+    // Archived flag and account types preserved
+    const archivedEntry = trends.incomeByAccount.find((a) => a.accountId === oldChecking.id)!;
+    expect(archivedEntry.isArchived).toBe(true);
+    expect(archivedEntry.accountType).toBe('checking');
+
+    const savingsEntry = trends.incomeByAccount.find((a) => a.accountId === savings.id)!;
+    expect(savingsEntry.isArchived).toBe(false);
+    expect(savingsEntry.accountType).toBe('savings');
+
+    // Deterministic distinct palette colors
+    expect(trends.incomeByAccount.map((a) => a.color)).toEqual([
+      '#3D7A5A',
+      '#C4513B',
+      '#C88A2E',
+      '#4A7C9B',
+      '#8B6D9C',
+    ]);
+
+    // 1:1 reconciliation across every month and total
+    const totalFromAccounts = trends.incomeByAccount.reduce(
+      (sum, a) => sum + a.totalIncomeCents,
+      0,
+    );
+    expect(totalFromAccounts).toBe(trends.summary.totalIncomeCents);
+    expect(totalFromAccounts).toBe(575000);
+
+    for (let i = 0; i < trends.monthlyCashflow.length; i++) {
+      const month = trends.monthlyCashflow[i].month;
+      const monthSum = trends.incomeByAccount.reduce((sum, a) => {
+        expect(a.monthlySeries[i].month).toBe(month);
+        return sum + a.monthlySeries[i].incomeCents;
+      }, 0);
+      expect(monthSum).toBe(trends.monthlyCashflow[i].incomeCents);
+    }
+  });
 });

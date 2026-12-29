@@ -401,6 +401,14 @@ describe('Financial Math & Trends Verification (Phase 4)', () => {
       expect(t12.startMonth).toBe('2026-01');
       expect(t12.monthlyCashflow).toHaveLength(12);
 
+      // incomeByAccount reconciles with monthlyCashflow over HTTP
+      expect(t6.incomeByAccount).toHaveLength(1);
+      expect(t6.incomeByAccount[0].accountId).toBe(checking.id);
+      expect(t6.incomeByAccount[0].accountName).toBe('Checking');
+      expect(t6.incomeByAccount[0].totalIncomeCents).toBe(1500000);
+      expect(t6.incomeByAccount[0].monthlySeries).toHaveLength(6);
+      expect(t12.incomeByAccount[0].monthlySeries).toHaveLength(12);
+
       // Validation errors
       const badMonths = await req('/api/reports/trends?months=9');
       expect(badMonths.status).toBe(400);
