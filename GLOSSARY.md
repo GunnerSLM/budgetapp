@@ -27,3 +27,19 @@ _Avoid_: Multi-account transfer, split deposit
 **Category Split**:
 Dividing a single transaction within one **Account** across multiple categories.
 _Avoid_: Split transaction
+
+**Category Group**:
+A **Member**-owned top-level grouping of either expense or income categories used to organize monthly budgets.
+_Avoid_: Budget section, category folder, parent category
+
+**Effective Budget**:
+The total amount available to spend in a category for a given month, equal to its monthly budget limit plus any positive rollover carryover from prior months.
+_Avoid_: Total limit, adjusted budget, rollover limit
+
+**Transfer**:
+Two linked transactions moving money between two of a **Member**'s **Accounts**; excluded from **Cashflow**, budgets, and trends.
+_Avoid_: Internal transaction, account move
+
+**Cashflow**:
+A **Member**'s non-**Transfer** income, expenses, and net savings over a time period (across all **Accounts** or a single **Account**), including archived **Accounts** and categories so historical totals reconcile.
+_Avoid_: Balance change, account activity

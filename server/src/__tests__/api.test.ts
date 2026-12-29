@@ -546,4 +546,51 @@ describe('BudgetApp Phase 1 API', () => {
     const uncatList = await req('/api/transactions?uncategorizedOnly=true');
     expect(uncatList.json.total).toBe(3);
   });
+
+  it('filters GET /api/transactions by startDate and endDate combined with categoryId or uncategorizedOnly', async () => {
+    const { json: checking } = await req('/api/accounts', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Checking',
+        type: 'checking',
+        openingBalanceCents: 100000,
+        openingBalanceDate: '2026-01-01',
+      }),
+    });
+    const { json: groups } = await req('/api/categories');
+    const groceries = groups
+      .flatMap((g: { categories: { id: string; name: string }[] }) => g.categories)
+      .find((c: { name: string }) => c.name === 'Groceries');
+
+    for (const tx of [
+      { date: '2026-02-28', payee: 'Before Range', amountCents: -1000, categoryId: groceries.id },
+      { date: '2026-03-01', payee: 'Start Boundary', amountCents: -2000, categoryId: groceries.id },
+      { date: '2026-05-31', payee: 'End Boundary', amountCents: -3000, categoryId: groceries.id },
+      { date: '2026-06-01', payee: 'After Range', amountCents: -4000, categoryId: groceries.id },
+      { date: '2026-04-15', payee: 'Uncat Inside', amountCents: -1500, categoryId: null },
+    ]) {
+      const res = await req('/api/transactions', {
+        method: 'POST',
+        body: JSON.stringify({ kind: 'standard', accountId: checking.id, ...tx }),
+      });
+      expect(res.status).toBe(201);
+    }
+
+    const byCat = await req(
+      `/api/transactions?startDate=2026-03-01&endDate=2026-05-31&categoryId=${groceries.id}`,
+    );
+    expect(byCat.status).toBe(200);
+    expect(byCat.json.total).toBe(2);
+    expect(byCat.json.transactions.map((t: { payee: string }) => t.payee)).toEqual([
+      'End Boundary',
+      'Start Boundary',
+    ]);
+
+    const byUncat = await req(
+      '/api/transactions?startDate=2026-03-01&endDate=2026-05-31&uncategorizedOnly=true',
+    );
+    expect(byUncat.status).toBe(200);
+    expect(byUncat.json.total).toBe(1);
+    expect(byUncat.json.transactions[0].payee).toBe('Uncat Inside');
+  });
 });

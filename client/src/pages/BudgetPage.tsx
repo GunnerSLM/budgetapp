@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Check, FolderPlus, Pencil, Plus, RefreshCw, RotateCcw, X } from 'lucide-react';
 import {
@@ -20,11 +20,13 @@ import {
 } from '../hooks/useApi';
 import { MonthSwitcher } from '../components/MonthSwitcher';
 import { BudgetProgressBar } from '../components/BudgetProgressBar';
+import { DonutBreakdownCard } from '../components/DonutBreakdownCard';
 import { CategoryModal } from '../components/CategoryModal';
 import { CategoryGroupModal } from '../components/CategoryGroupModal';
 import { Badge, Button, Card, DEFAULT_CATEGORY_COLOR, QueryErrorState } from '../components/ui';
 import { PageSkeleton } from '../components/Skeletons';
 import { useToast } from '../components/ToastProvider';
+import { buildBudgetAllocationItems } from '../lib/donutChart';
 
 export function BudgetPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -130,6 +132,10 @@ export function BudgetPage() {
 
   const expenseGroups = budget?.groups.filter((g) => g.kind === 'expense') ?? [];
   const incomeGroups = budget?.groups.filter((g) => g.kind === 'income') ?? [];
+  const allocationItems = useMemo(
+    () => (budget ? buildBudgetAllocationItems(budget.groups, month) : []),
+    [budget, month],
+  );
 
   return (
     <div className="space-y-6">
@@ -213,6 +219,21 @@ export function BudgetPage() {
             in uncategorized expenses this month (included in Total Spent).
           </span>
         </div>
+      )}
+
+      {budget && (
+        <DonutBreakdownCard
+          title="Budget Allocation"
+          subtitle="Effective Budget by category (base limits + rollover)"
+          centerLabel="Effective Budget"
+          totalCents={budget.summary.totalEffectiveBudgetCents}
+          items={allocationItems}
+          currency={currency}
+          locale={locale}
+          layout="split"
+          emptyMessage="No budget limits set for this month."
+          emptySubtext="Set monthly limits on any expense category below to see your allocation."
+        />
       )}
 
       {/* Expense Category Groups */}
