@@ -18,8 +18,7 @@ import {
 import { categories, categoryGroups, monthlyBudgets } from '../db/schema.js';
 import { DomainError } from '../lib/domainError.js';
 import { hasPatchValues } from '../lib/http.js';
-import type { MemberWorkspace } from './memberWorkspace.js';
-import { loadMonthlyCashflow } from './monthlyCashflow.js';
+import type { MemberWorkspace, MonthlyCashflow } from './memberWorkspace.js';
 
 export type CategoryGroupRecord = typeof categoryGroups.$inferSelect;
 export type CategoryRecord = typeof categories.$inferSelect;
@@ -275,10 +274,11 @@ export function clearMonthlyBudgetOverride(
   return computeMonthlyBudget(workspace, month);
 }
 
-export function computeMonthlyBudgetWithCashflow(
+export function computeMonthlyBudget(
   workspace: MemberWorkspace,
   month: string,
-) {
+  options?: { cashflow?: MonthlyCashflow },
+): MonthlyBudgetResponse {
   assertValidMonth(month);
 
   const groups = workspace.findAll(categoryGroups, {
@@ -314,10 +314,14 @@ export function computeMonthlyBudgetWithCashflow(
 
   // Load normalized monthly cashflow across [earliestMonth, month] (handles sign
   // conversion, archived categories, and uncategorized totals identically to Reporting).
-  const cashflow = loadMonthlyCashflow(workspace, earliestMonth, month, {
-    groups,
-    categories: allCategories,
-  });
+  const preloaded = options?.cashflow;
+  const cashflow =
+    preloaded && preloaded.startMonth <= earliestMonth && preloaded.endMonth >= month
+      ? preloaded
+      : workspace.loadMonthlyCashflow(earliestMonth, month, {
+          groups,
+          categories: allCategories,
+        });
   const monthTotals = cashflow.getMonthTotals(month);
 
   const groupKindById = new Map(groups.map((g) => [g.id, g.kind]));
@@ -432,7 +436,7 @@ export function computeMonthlyBudgetWithCashflow(
     };
   });
 
-  const budget: MonthlyBudgetResponse = {
+  return {
     month,
     summary: {
       totalIncomeCents: monthTotals.incomeCents,
@@ -446,13 +450,4 @@ export function computeMonthlyBudgetWithCashflow(
     },
     groups: budgetGroups,
   };
-
-  return { budget, cashflow, groups, categories: allCategories };
-}
-
-export function computeMonthlyBudget(
-  workspace: MemberWorkspace,
-  month: string,
-): MonthlyBudgetResponse {
-  return computeMonthlyBudgetWithCashflow(workspace, month).budget;
 }

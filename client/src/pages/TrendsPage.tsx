@@ -19,10 +19,10 @@ import { PageSkeleton } from '../components/Skeletons';
 import { TrendsCashflowCard } from '../components/TrendsCashflowCard';
 import {
   UNCATEGORIZED_SLICE_KEY,
-  buildTransactionsDrilldownHref,
   formatNetRefundFootnote,
   type DonutBreakdownItem,
 } from '../lib/donutChart';
+import { buildTransactionsHref } from '../lib/transactionFilters';
 import {
   formatCompactAxis,
   formatShortMonth,
@@ -89,7 +89,7 @@ export function TrendsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {
       color: item.color,
       amountCents: item.totalSpentCents,
       sharePct: item.sharePct,
-      drilldownHref: buildTransactionsDrilldownHref({
+      drilldownHref: buildTransactionsHref({
         categoryId: item.categoryId,
         startMonth: trends.startMonth,
         endMonth: trends.endMonth,

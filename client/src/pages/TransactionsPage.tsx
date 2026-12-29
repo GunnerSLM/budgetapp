@@ -11,7 +11,6 @@ import {
   X,
 } from 'lucide-react';
 import {
-  centsToInputString,
   formatCents,
   formatDisplayDate,
   type TransactionDetail,
@@ -23,10 +22,12 @@ import {
   useSettings,
 } from '../hooks/useApi';
 import {
-  applyTransactionMonthParam,
-  clearTransactionDateRange,
+  clearTransactionFilters,
   formatDateRangeChipLabel,
-  parseTransactionDateRange,
+  groupTransactionsByDate,
+  parseTransactionFilters,
+  serializeTransactionsCsv,
+  updateTransactionFilterParams,
 } from '../lib/transactionFilters';
 import { TransactionDrawer } from '../components/TransactionDrawer';
 import { ImportModal } from '../components/ImportModal';
@@ -34,39 +35,8 @@ import { CategorySelect } from '../components/CategorySelect';
 import { PageSkeleton } from '../components/Skeletons';
 import { Badge, Button, Card, Input, QueryErrorState, Select } from '../components/ui';
 
-function escapeCsvCell(val: string): string {
-  if (/[",\r\n]/.test(val)) {
-    return `"${val.replace(/"/g, '""')}"`;
-  }
-  return val;
-}
-
-function exportTransactionsToCsv(rows: TransactionDetail[], filename: string) {
-  const header = ['Date', 'Account', 'Payee', 'Category', 'Amount', 'Type', 'Notes'];
-  const lines = [
-    header.join(','),
-    ...rows.map((tx) => {
-      const category = tx.isTransfer
-        ? `Transfer${tx.transferPeerAccountName ? ` (${tx.transferPeerAccountName})` : ''}`
-        : tx.splits.length >= 2
-          ? tx.splits.map((s) => `${s.categoryName ?? 'Split'}: ${centsToInputString(s.amountCents)}`).join('; ')
-          : tx.categoryName ?? 'Uncategorized';
-      const type = tx.isTransfer ? 'Transfer' : tx.amountCents > 0 ? 'Income' : 'Expense';
-      return [
-        tx.date,
-        tx.accountName ?? '',
-        tx.payee,
-        category,
-        centsToInputString(tx.amountCents),
-        type,
-        tx.notes ?? '',
-      ]
-        .map(escapeCsvCell)
-        .join(',');
-    }),
-  ];
-
-  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+function downloadCsvFile(csv: string, filename: string) {
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -79,29 +49,25 @@ function exportTransactionsToCsv(rows: TransactionDetail[], filename: string) {
 
 export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const month = searchParams.get('month') ?? '';
-  const { startDate, endDate } = parseTransactionDateRange(searchParams);
-  const accountId = searchParams.get('accountId') ?? '';
-  const categoryId = searchParams.get('categoryId') ?? '';
-  const uncategorizedOnly = searchParams.get('uncategorized') === '1';
-  const transfersOnly = searchParams.get('transfers') === '1';
-  const urlSearch = searchParams.get('search') ?? '';
+  const filters = useMemo(() => parseTransactionFilters(searchParams), [searchParams]);
+  const {
+    month,
+    startDate,
+    endDate,
+    accountId,
+    categoryId,
+    uncategorizedOnly,
+    transfersOnly,
+    search: urlSearch,
+  } = filters;
 
   const [searchInput, setSearchInput] = useState(urlSearch);
   const [debouncedSearch, setDebouncedSearch] = useState(urlSearch);
   const [selectedTx, setSelectedTx] = useState<TransactionDetail | null>(null);
   const [importOpen, setImportOpen] = useState(false);
 
-  const updateParam = (key: string, value: string | null) => {
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        if (!value) next.delete(key);
-        else next.set(key, value);
-        return next;
-      },
-      { replace: true },
-    );
+  const patchFilters = (patch: Parameters<typeof updateTransactionFilterParams>[1]) => {
+    setSearchParams((prev) => updateTransactionFilterParams(prev, patch), { replace: true });
   };
 
   // Sync local search input when URL changes externally (e.g. Clear filters or back/forward)
@@ -116,7 +82,7 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
     const timer = window.setTimeout(() => {
       setDebouncedSearch(trimmed);
       if (trimmed !== urlSearch) {
-        updateParam('search', trimmed || null);
+        patchFilters({ search: trimmed || null });
       }
     }, 250);
     return () => window.clearTimeout(timer);
@@ -137,8 +103,8 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
     fetchNextPage,
   } = useInfiniteTransactions({
     month: month || undefined,
-    startDate: !month && startDate ? startDate : undefined,
-    endDate: !month && endDate ? endDate : undefined,
+    startDate: startDate || undefined,
+    endDate: endDate || undefined,
     accountId: accountId || undefined,
     categoryId: categoryId || undefined,
     search: debouncedSearch || undefined,
@@ -154,33 +120,16 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
   );
   const totalCount = data?.pages[0]?.total ?? 0;
 
-  const groupedByDate = useMemo(() => {
-    const map = new Map<string, TransactionDetail[]>();
-    for (const tx of transactions) {
-      const list = map.get(tx.date);
-      if (list) list.push(tx);
-      else map.set(tx.date, [tx]);
-    }
-    return Array.from(map.entries()).map(([date, items]) => ({ date, items }));
-  }, [transactions]);
+  const groupedByDate = useMemo(() => groupTransactionsByDate(transactions), [transactions]);
 
-  const dateRangeChipLabel = !month ? formatDateRangeChipLabel(startDate, endDate, locale) : '';
+  const dateRangeChipLabel = formatDateRangeChipLabel(startDate, endDate, locale);
 
-  const hasFilters = Boolean(
-    month ||
-      startDate ||
-      endDate ||
-      accountId ||
-      categoryId ||
-      searchInput.trim() ||
-      uncategorizedOnly ||
-      transfersOnly,
-  );
+  const hasFilters = filters.hasActiveFilters || Boolean(searchInput.trim());
 
   const clearFilters = () => {
     setSearchInput('');
     setDebouncedSearch('');
-    setSearchParams({}, { replace: true });
+    setSearchParams((prev) => clearTransactionFilters(prev), { replace: true });
   };
 
   return (
@@ -200,8 +149,8 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
               variant="secondary"
               className="min-h-[44px] flex-1 whitespace-nowrap sm:min-h-0 sm:flex-initial"
               onClick={() =>
-                exportTransactionsToCsv(
-                  transactions,
+                downloadCsvFile(
+                  serializeTransactionsCsv(transactions),
                   `budgetapp-transactions${month ? `-${month}` : ''}.csv`,
                 )
               }
@@ -244,7 +193,7 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
 
           <Select
             value={accountId}
-            onChange={(e) => updateParam('accountId', e.target.value || null)}
+            onChange={(e) => patchFilters({ accountId: e.target.value || null })}
             className="min-h-[44px] min-w-0 sm:min-h-0"
             aria-label="Filter by account"
           >
@@ -260,7 +209,7 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
             groups={categoryGroups}
             emptyLabel="All categories"
             value={categoryId}
-            onChange={(e) => updateParam('categoryId', e.target.value || null)}
+            onChange={(e) => patchFilters({ categoryId: e.target.value || null })}
             className="min-h-[44px] min-w-0 sm:min-h-0"
             aria-label="Filter by category"
           />
@@ -268,12 +217,7 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
           <Input
             type="month"
             value={month}
-            onChange={(e) =>
-              setSearchParams(
-                (prev) => applyTransactionMonthParam(prev, e.target.value || null),
-                { replace: true },
-              )
-            }
+            onChange={(e) => patchFilters({ month: e.target.value || null })}
             className="min-h-[44px] min-w-0 sm:min-h-0"
             aria-label="Filter by month"
           />
@@ -283,21 +227,7 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
           <button
             type="button"
             aria-pressed={uncategorizedOnly}
-            onClick={() => {
-              setSearchParams(
-                (prev) => {
-                  const next = new URLSearchParams(prev);
-                  if (uncategorizedOnly) {
-                    next.delete('uncategorized');
-                  } else {
-                    next.set('uncategorized', '1');
-                    next.delete('transfers');
-                  }
-                  return next;
-                },
-                { replace: true },
-              );
-            }}
+            onClick={() => patchFilters({ uncategorizedOnly: !uncategorizedOnly })}
             className={`inline-flex min-h-[44px] items-center rounded-full px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer sm:min-h-0 sm:px-3 sm:py-1 ${
               uncategorizedOnly
                 ? 'bg-amber-soft text-amber'
@@ -309,21 +239,7 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
           <button
             type="button"
             aria-pressed={transfersOnly}
-            onClick={() => {
-              setSearchParams(
-                (prev) => {
-                  const next = new URLSearchParams(prev);
-                  if (transfersOnly) {
-                    next.delete('transfers');
-                  } else {
-                    next.set('transfers', '1');
-                    next.delete('uncategorized');
-                  }
-                  return next;
-                },
-                { replace: true },
-              );
-            }}
+            onClick={() => patchFilters({ transfersOnly: !transfersOnly })}
             className={`inline-flex min-h-[44px] items-center rounded-full px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer sm:min-h-0 sm:px-3 sm:py-1 ${
               transfersOnly
                 ? 'bg-sage-soft text-sage'
@@ -336,9 +252,7 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
           {dateRangeChipLabel && (
             <button
               type="button"
-              onClick={() =>
-                setSearchParams((prev) => clearTransactionDateRange(prev), { replace: true })
-              }
+              onClick={() => patchFilters({ startDate: null, endDate: null })}
               className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-sage-soft px-3.5 py-2 text-xs font-medium text-sage transition-colors hover:opacity-85 cursor-pointer sm:min-h-0 sm:px-3 sm:py-1"
               aria-label={`Clear date range filter ${dateRangeChipLabel}`}
             >

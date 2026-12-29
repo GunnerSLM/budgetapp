@@ -221,15 +221,30 @@ describe('MemberWorkspace seam', () => {
     wsB.replaceSplitsForTransaction(txA1.id, []);
     expect(wsA.listSplitsForTransactions([txA1.id])).toHaveLength(2);
 
-    // Monthly financial aggregates isolated
-    const netA = wsA.loadCategoryMonthNetAmounts('2026-03', '2026-03');
-    expect(netA.get(`${catA1.id}|2026-03`)).toBe(-6000);
-    expect(netA.get(`${catA2.id}|2026-03`)).toBe(-4000);
-    expect(netA.has(`${catB1.id}|2026-03`)).toBe(false);
+    // Monthly Cashflow aggregates isolated
+    const cashflowA = wsA.loadMonthlyCashflow('2026-03', '2026-03');
+    expect(cashflowA.getCategorySpentCents(catA1.id, '2026-03')).toBe(6000);
+    expect(cashflowA.getCategorySpentCents(catA2.id, '2026-03')).toBe(4000);
+    expect(cashflowA.getCategorySpentCents(catB1.id, '2026-03')).toBe(0);
+    expect(cashflowA.getMonthTotals('2026-03')).toEqual({
+      month: '2026-03',
+      incomeCents: 0,
+      spentCents: 12500,
+      netCents: -12500,
+      uncategorizedIncomeCents: 0,
+      uncategorizedExpenseCents: 2500,
+    });
 
-    const uncatA = wsA.loadUncategorizedTotalsByMonth('2026-03', '2026-03');
-    expect(uncatA).toEqual([{ month: '2026-03', expenseCents: 2500, incomeCents: 0 }]);
-    expect(wsB.loadUncategorizedTotalsByMonth('2026-03', '2026-03')).toEqual([]);
+    const cashflowB = wsB.loadMonthlyCashflow('2026-03', '2026-03');
+    expect(cashflowB.getCategorySpentCents(catB1.id, '2026-03')).toBe(30000);
+    expect(cashflowB.getMonthTotals('2026-03')).toEqual({
+      month: '2026-03',
+      incomeCents: 0,
+      spentCents: 30000,
+      netCents: -30000,
+      uncategorizedIncomeCents: 0,
+      uncategorizedExpenseCents: 0,
+    });
   });
 
   it('keeps transactions atomic and scoped to the Member', () => {
@@ -517,9 +532,534 @@ describe('MemberWorkspace seam', () => {
     ]);
     expect(wsB.listUncategorizedTransactions().map((t) => t.id)).toEqual(['u-tx-b']);
 
-    expect(wsA.loadUncategorizedTotalsByMonth('2026-04', '2026-05')).toEqual([
-      { month: '2026-04', expenseCents: 2500, incomeCents: 1200 },
-      { month: '2026-05', expenseCents: 900, incomeCents: 0 },
+    const cashflowA = wsA.loadMonthlyCashflow('2026-04', '2026-05');
+    expect(cashflowA.getMonthTotals('2026-04')).toMatchObject({
+      uncategorizedExpenseCents: 2500,
+      uncategorizedIncomeCents: 1200,
+    });
+    expect(cashflowA.getMonthTotals('2026-05')).toMatchObject({
+      uncategorizedExpenseCents: 900,
+      uncategorizedIncomeCents: 0,
+    });
+  });
+
+  it('loads normalized monthly Cashflow across income, expenses, refunds, splits, transfers, uncategorized, and archived entities with Member isolation', () => {
+    const wsA = createMemberWorkspace(db, 'member-a');
+    const wsB = createMemberWorkspace(db, 'member-b');
+    const now = '2026-06-01T00:00:00.000Z';
+
+    const activeAcc = wsA.insert(accounts, {
+      id: 'cf-acc-active',
+      name: 'Checking',
+      type: 'checking',
+      openingBalanceCents: 0,
+      openingBalanceDate: '2026-01-01',
+      isArchived: false,
+      createdAt: now,
+    });
+    const archivedAcc = wsA.insert(accounts, {
+      id: 'cf-acc-archived',
+      name: 'Old Card',
+      type: 'credit_card',
+      openingBalanceCents: 0,
+      openingBalanceDate: '2026-01-01',
+      isArchived: true,
+      createdAt: now,
+    });
+    const accB = wsB.insert(accounts, {
+      id: 'cf-acc-b',
+      name: 'B Checking',
+      type: 'checking',
+      openingBalanceCents: 0,
+      openingBalanceDate: '2026-01-01',
+      isArchived: false,
+      createdAt: now,
+    });
+
+    const incGrp = wsA.insert(categoryGroups, {
+      id: 'cf-grp-inc',
+      name: 'Income',
+      kind: 'income',
+      sortOrder: 0,
+    });
+    const expGrp = wsA.insert(categoryGroups, {
+      id: 'cf-grp-exp',
+      name: 'Living',
+      kind: 'expense',
+      sortOrder: 1,
+    });
+    const salaryCat = wsA.insert(categories, {
+      id: 'cf-cat-salary',
+      groupId: incGrp.id,
+      name: 'Salary',
+      defaultMonthlyLimitCents: 0,
+      rolloverEnabled: false,
+      isArchived: false,
+      sortOrder: 0,
+    });
+    const groceriesCat = wsA.insert(categories, {
+      id: 'cf-cat-groceries',
+      groupId: expGrp.id,
+      name: 'Groceries',
+      defaultMonthlyLimitCents: 0,
+      rolloverEnabled: false,
+      isArchived: false,
+      sortOrder: 0,
+    });
+    const archivedCat = wsA.insert(categories, {
+      id: 'cf-cat-archived',
+      groupId: expGrp.id,
+      name: 'Legacy Travel',
+      defaultMonthlyLimitCents: 0,
+      rolloverEnabled: false,
+      isArchived: true,
+      sortOrder: 1,
+    });
+    const refundCat = wsA.insert(categories, {
+      id: 'cf-cat-refund',
+      groupId: expGrp.id,
+      name: 'Returns',
+      defaultMonthlyLimitCents: 0,
+      rolloverEnabled: false,
+      isArchived: false,
+      sortOrder: 2,
+    });
+
+    // 2026-05: Salary +500000, Groceries -40000 + refund +5000 (net spent 35000),
+    // Archived category on archived account -15000,
+    // Category Split -20000 (-12000 Groceries, -8000 Returns),
+    // Refund in Returns +10000 (net spent in Returns = 8000 - 10000 = -2000),
+    // Uncategorized expense -3000 & uncategorized income +4000,
+    // Transfer pair -50000 / +50000 (excluded),
+    // Member B transaction -99900 (isolated).
+    wsA.insert(transactions, {
+      id: 'cf-tx-sal',
+      accountId: activeAcc.id,
+      date: '2026-05-01',
+      payee: 'Employer',
+      notes: null,
+      amountCents: 500000,
+      categoryId: salaryCat.id,
+      isTransfer: false,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    wsA.insert(transactions, {
+      id: 'cf-tx-groc',
+      accountId: activeAcc.id,
+      date: '2026-05-05',
+      payee: 'Market',
+      notes: null,
+      amountCents: -40000,
+      categoryId: groceriesCat.id,
+      isTransfer: false,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    wsA.insert(transactions, {
+      id: 'cf-tx-groc-ref',
+      accountId: activeAcc.id,
+      date: '2026-05-06',
+      payee: 'Market Refund',
+      notes: null,
+      amountCents: 5000,
+      categoryId: groceriesCat.id,
+      isTransfer: false,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    wsA.insert(transactions, {
+      id: 'cf-tx-arch',
+      accountId: archivedAcc.id,
+      date: '2026-05-08',
+      payee: 'Old Airline',
+      notes: null,
+      amountCents: -15000,
+      categoryId: archivedCat.id,
+      isTransfer: false,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    const splitTx = wsA.insert(transactions, {
+      id: 'cf-tx-split',
+      accountId: activeAcc.id,
+      date: '2026-05-10',
+      payee: 'Superstore',
+      notes: null,
+      amountCents: -20000,
+      categoryId: null,
+      isTransfer: false,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    wsA.replaceSplitsForTransaction(splitTx.id, [
+      { categoryId: groceriesCat.id, amountCents: -12000, memo: null },
+      { categoryId: refundCat.id, amountCents: -8000, memo: null },
     ]);
+    wsA.insert(transactions, {
+      id: 'cf-tx-net-ref',
+      accountId: activeAcc.id,
+      date: '2026-05-12',
+      payee: 'Store Credit',
+      notes: null,
+      amountCents: 10000,
+      categoryId: refundCat.id,
+      isTransfer: false,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    wsA.insert(transactions, {
+      id: 'cf-tx-uncat-exp',
+      accountId: activeAcc.id,
+      date: '2026-05-14',
+      payee: 'Mystery Shop',
+      notes: null,
+      amountCents: -3000,
+      categoryId: null,
+      isTransfer: false,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    wsA.insert(transactions, {
+      id: 'cf-tx-uncat-inc',
+      accountId: activeAcc.id,
+      date: '2026-05-15',
+      payee: 'Rebate',
+      notes: null,
+      amountCents: 4000,
+      categoryId: null,
+      isTransfer: false,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    wsA.insert(transactions, {
+      id: 'cf-tx-xfer-out',
+      accountId: activeAcc.id,
+      date: '2026-05-16',
+      payee: 'Transfer',
+      notes: null,
+      amountCents: -50000,
+      categoryId: null,
+      isTransfer: true,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    wsA.insert(transactions, {
+      id: 'cf-tx-xfer-in',
+      accountId: archivedAcc.id,
+      date: '2026-05-16',
+      payee: 'Transfer',
+      notes: null,
+      amountCents: 50000,
+      categoryId: null,
+      isTransfer: true,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    wsB.insert(transactions, {
+      id: 'cf-tx-b',
+      accountId: accB.id,
+      date: '2026-05-05',
+      payee: 'B Expense',
+      notes: null,
+      amountCents: -99900,
+      categoryId: null,
+      isTransfer: false,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const cashflow = wsA.loadMonthlyCashflow('2026-05', '2026-06');
+
+    expect(cashflow.startMonth).toBe('2026-05');
+    expect(cashflow.endMonth).toBe('2026-06');
+
+    // Groceries: 40000 - 5000 + 12000 = 47000
+    expect(cashflow.getCategorySpentCents(groceriesCat.id, '2026-05')).toBe(47000);
+    // Archived category: 15000
+    expect(cashflow.getCategorySpentCents(archivedCat.id, '2026-05')).toBe(15000);
+    // Net-negative refund category: 8000 - 10000 = -2000
+    expect(cashflow.getCategorySpentCents(refundCat.id, '2026-05')).toBe(-2000);
+    // Salary income: 500000
+    expect(cashflow.getCategoryIncomeCents(salaryCat.id, '2026-05')).toBe(500000);
+
+    // Total income: 500000 + 4000 = 504000
+    // Total spent: 47000 + 15000 - 2000 + 3000 = 63000
+    expect(cashflow.getMonthTotals('2026-05')).toEqual({
+      month: '2026-05',
+      incomeCents: 504000,
+      spentCents: 63000,
+      netCents: 441000,
+      uncategorizedIncomeCents: 4000,
+      uncategorizedExpenseCents: 3000,
+    });
+
+    // Empty month returns zeroed totals
+    expect(cashflow.getMonthTotals('2026-06')).toEqual({
+      month: '2026-06',
+      incomeCents: 0,
+      spentCents: 0,
+      netCents: 0,
+      uncategorizedIncomeCents: 0,
+      uncategorizedExpenseCents: 0,
+    });
+
+    // Member B sees only its own uncategorized expense
+    expect(wsB.loadMonthlyCashflow('2026-05', '2026-05').getMonthTotals('2026-05')).toEqual({
+      month: '2026-05',
+      incomeCents: 0,
+      spentCents: 99900,
+      netCents: -99900,
+      uncategorizedIncomeCents: 0,
+      uncategorizedExpenseCents: 99900,
+    });
+  });
+
+  it('lists positive category expense series and per-Account Cashflow series reconciling with monthly totals', () => {
+    const wsA = createMemberWorkspace(db, 'member-a');
+    const now = '2026-06-01T00:00:00.000Z';
+
+    const checking = wsA.insert(accounts, {
+      id: 'ser-acc-checking',
+      name: 'Checking',
+      type: 'checking',
+      openingBalanceCents: 0,
+      openingBalanceDate: '2026-01-01',
+      isArchived: false,
+      createdAt: now,
+    });
+    const archivedCard = wsA.insert(accounts, {
+      id: 'ser-acc-card',
+      name: 'Archived Card',
+      type: 'credit_card',
+      openingBalanceCents: 0,
+      openingBalanceDate: '2026-01-01',
+      isArchived: true,
+      createdAt: now,
+    });
+    const idleAcc = wsA.insert(accounts, {
+      id: 'ser-acc-idle',
+      name: 'Idle Savings',
+      type: 'savings',
+      openingBalanceCents: 100000,
+      openingBalanceDate: '2026-01-01',
+      isArchived: false,
+      createdAt: now,
+    });
+
+    const incGrp = wsA.insert(categoryGroups, {
+      id: 'ser-grp-inc',
+      name: 'Income',
+      kind: 'income',
+      sortOrder: 0,
+    });
+    const expGrp = wsA.insert(categoryGroups, {
+      id: 'ser-grp-exp',
+      name: 'Living',
+      kind: 'expense',
+      sortOrder: 1,
+    });
+    const salaryCat = wsA.insert(categories, {
+      id: 'ser-cat-salary',
+      groupId: incGrp.id,
+      name: 'Salary',
+      defaultMonthlyLimitCents: 0,
+      rolloverEnabled: false,
+      isArchived: false,
+      sortOrder: 0,
+    });
+    const foodCat = wsA.insert(categories, {
+      id: 'ser-cat-food',
+      groupId: expGrp.id,
+      name: 'Food',
+      defaultMonthlyLimitCents: 0,
+      rolloverEnabled: false,
+      isArchived: false,
+      sortOrder: 0,
+    });
+    const archivedCat = wsA.insert(categories, {
+      id: 'ser-cat-arch',
+      groupId: expGrp.id,
+      name: 'Old Gym',
+      defaultMonthlyLimitCents: 0,
+      rolloverEnabled: false,
+      isArchived: true,
+      sortOrder: 1,
+    });
+    const refundCat = wsA.insert(categories, {
+      id: 'ser-cat-refund',
+      groupId: expGrp.id,
+      name: 'Net Refund',
+      defaultMonthlyLimitCents: 0,
+      rolloverEnabled: false,
+      isArchived: false,
+      sortOrder: 2,
+    });
+
+    // 2026-04: Checking Salary +300000, Food -12000, Net Refund +5000 (net spent -5000);
+    // Archived Card: Old Gym -6000; Idle Savings: Transfer +20000 (excluded)
+    wsA.insert(transactions, {
+      id: 'ser-tx-1',
+      accountId: checking.id,
+      date: '2026-04-01',
+      payee: 'Employer',
+      notes: null,
+      amountCents: 300000,
+      categoryId: salaryCat.id,
+      isTransfer: false,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    wsA.insert(transactions, {
+      id: 'ser-tx-2',
+      accountId: checking.id,
+      date: '2026-04-10',
+      payee: 'Bistro',
+      notes: null,
+      amountCents: -12000,
+      categoryId: foodCat.id,
+      isTransfer: false,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    wsA.insert(transactions, {
+      id: 'ser-tx-3',
+      accountId: checking.id,
+      date: '2026-04-12',
+      payee: 'Refund',
+      notes: null,
+      amountCents: 5000,
+      categoryId: refundCat.id,
+      isTransfer: false,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    wsA.insert(transactions, {
+      id: 'ser-tx-4',
+      accountId: archivedCard.id,
+      date: '2026-04-15',
+      payee: 'Old Gym',
+      notes: null,
+      amountCents: -6000,
+      categoryId: archivedCat.id,
+      isTransfer: false,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    wsA.insert(transactions, {
+      id: 'ser-tx-5',
+      accountId: idleAcc.id,
+      date: '2026-04-20',
+      payee: 'Transfer',
+      notes: null,
+      amountCents: 20000,
+      categoryId: null,
+      isTransfer: true,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    // 2026-05: Checking Food -8000, Uncategorized income +1500;
+    // Archived Card: Uncategorized expense -2500
+    wsA.insert(transactions, {
+      id: 'ser-tx-6',
+      accountId: checking.id,
+      date: '2026-05-03',
+      payee: 'Cafe',
+      notes: null,
+      amountCents: -8000,
+      categoryId: foodCat.id,
+      isTransfer: false,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    wsA.insert(transactions, {
+      id: 'ser-tx-7',
+      accountId: checking.id,
+      date: '2026-05-04',
+      payee: 'Cashback',
+      notes: null,
+      amountCents: 1500,
+      categoryId: null,
+      isTransfer: false,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    wsA.insert(transactions, {
+      id: 'ser-tx-8',
+      accountId: archivedCard.id,
+      date: '2026-05-06',
+      payee: 'Misc',
+      notes: null,
+      amountCents: -2500,
+      categoryId: null,
+      isTransfer: false,
+      transferPeerId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const months = ['2026-04', '2026-05'] as const;
+    const cashflow = wsA.loadMonthlyCashflow('2026-04', '2026-05');
+
+    // Positive category expenses include Food and archived Old Gym, exclude Net Refund (total -5000 <= 0)
+    const positiveCategories = cashflow.listPositiveCategoryExpenses(months);
+    expect(positiveCategories.map((c) => c.categoryId).sort()).toEqual([
+      archivedCat.id,
+      foodCat.id,
+    ]);
+    expect(positiveCategories.find((c) => c.categoryId === foodCat.id)).toEqual({
+      categoryId: foodCat.id,
+      totalSpentCents: 20000,
+      monthlySeries: [
+        { month: '2026-04', spentCents: 12000 },
+        { month: '2026-05', spentCents: 8000 },
+      ],
+    });
+    expect(positiveCategories.find((c) => c.categoryId === archivedCat.id)).toEqual({
+      categoryId: archivedCat.id,
+      totalSpentCents: 6000,
+      monthlySeries: [
+        { month: '2026-04', spentCents: 6000 },
+        { month: '2026-05', spentCents: 0 },
+      ],
+    });
+
+    // Per-Account series include Checking and Archived Card, exclude Idle Savings (transfer-only)
+    const accountSeries = cashflow.listAccountCashflowSeries(months);
+    expect(accountSeries.map((a) => a.accountId).sort()).toEqual([
+      archivedCard.id,
+      checking.id,
+    ]);
+
+    // Per-Account series reconcile identically with overall getMonthTotals(m)
+    for (let i = 0; i < months.length; i++) {
+      const m = months[i];
+      const expected = cashflow.getMonthTotals(m);
+      const sumIncome = accountSeries.reduce((acc, a) => acc + a.monthlySeries[i].incomeCents, 0);
+      const sumSpent = accountSeries.reduce((acc, a) => acc + a.monthlySeries[i].spentCents, 0);
+      const sumNet = accountSeries.reduce((acc, a) => acc + a.monthlySeries[i].netCents, 0);
+      expect(sumIncome).toBe(expected.incomeCents);
+      expect(sumSpent).toBe(expected.spentCents);
+      expect(sumNet).toBe(expected.netCents);
+    }
   });
 });

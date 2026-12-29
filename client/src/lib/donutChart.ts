@@ -1,4 +1,5 @@
 import { formatCents, type MonthlyBudgetGroup } from '@budgetapp/shared';
+import { buildTransactionsHref } from './transactionFilters';
 
 export const OTHER_SLICE_KEY = '__other__';
 export const UNCATEGORIZED_SLICE_KEY = '__uncategorized__';
@@ -85,36 +86,6 @@ export function buildDonutRingSlices(
   return slices;
 }
 
-function monthEndIsoDate(yearMonth: string): string {
-  const [y, m] = yearMonth.split('-').map(Number);
-  if (!y || !m) return `${yearMonth}-28`;
-  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
-}
-
-export function buildTransactionsDrilldownHref(options: {
-  categoryId: string | null;
-  month?: string;
-  startMonth?: string;
-  endMonth?: string;
-}): string {
-  const params = new URLSearchParams();
-  if (options.month) {
-    params.set('month', options.month);
-  } else if (options.startMonth && options.endMonth) {
-    params.set('startDate', `${options.startMonth}-01`);
-    params.set('endDate', monthEndIsoDate(options.endMonth));
-  }
-
-  if (options.categoryId === null) {
-    params.set('uncategorized', '1');
-  } else {
-    params.set('categoryId', options.categoryId);
-  }
-
-  return `/transactions?${params.toString()}`;
-}
-
 export function buildBudgetAllocationItems(
   groups: readonly MonthlyBudgetGroup[],
   month: string,
@@ -130,7 +101,7 @@ export function buildBudgetAllocationItems(
           sublabel: group.name,
           color: cat.color ?? DEFAULT_CATEGORY_COLOR,
           amountCents: cat.effectiveLimitCents,
-          drilldownHref: buildTransactionsDrilldownHref({ categoryId: cat.id, month }),
+          drilldownHref: buildTransactionsHref({ categoryId: cat.id, month }),
         })),
     )
     .sort((a, b) => {

@@ -27,10 +27,10 @@ import { Badge, Button, Card, DEFAULT_CATEGORY_COLOR, QueryErrorState } from '..
 import { PageSkeleton } from '../components/Skeletons';
 import {
   UNCATEGORIZED_SLICE_KEY,
-  buildTransactionsDrilldownHref,
   formatNetRefundFootnote,
   type DonutBreakdownItem,
 } from '../lib/donutChart';
+import { buildTransactionsHref } from '../lib/transactionFilters';
 
 export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -62,7 +62,7 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
       color: item.color,
       amountCents: item.spentCents,
       sharePct: item.sharePct,
-      drilldownHref: buildTransactionsDrilldownHref({ categoryId: item.categoryId, month }),
+      drilldownHref: buildTransactionsHref({ categoryId: item.categoryId, month }),
     }));
   }, [overview, month]);
 
@@ -186,7 +186,7 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
                 </span>
               </div>
               <Link
-                to={`/transactions?month=${month}&uncategorized=1`}
+                to={buildTransactionsHref({ month, uncategorizedOnly: true })}
                 className="inline-flex min-h-[44px] items-center font-semibold hover:underline sm:min-h-0"
               >
                 Review in Transactions →
@@ -356,7 +356,7 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
                   <p className="text-xs text-ink-muted mt-0.5">Latest entries this month</p>
                 </div>
                 <Link
-                  to={`/transactions?month=${month}`}
+                  to={buildTransactionsHref({ month })}
                   className="inline-flex min-h-[44px] items-center gap-1 text-xs font-medium text-sage hover:underline sm:min-h-0"
                 >
                   All transactions <ArrowRight className="h-3.5 w-3.5" />
