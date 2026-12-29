@@ -1,54 +1,169 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type {
-  CreateAccountInput,
-  CreateCategoryGroupInput,
-  CreateCategoryInput,
-  CreateImportProfileInput,
-  CreateRecurringInput,
-  CreateRuleInput,
-  CreateTransactionInput,
-  DatabaseInspectorTableName,
-  DatabaseInspectorTableQuery,
-  ImportCommitRequest,
-  ImportPreviewRequest,
-  LogRecurringInput,
-  SetMonthlyBudgetInput,
-  UpdateAccountInput,
-  UpdateCategoryGroupInput,
-  UpdateCategoryInput,
-  UpdateMemberInput,
-  UpdateRecurringInput,
-  UpdateRuleInput,
-  UpdateSettingsInput,
-  UpdateTransactionInput,
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query';
+import {
+  todayIsoDate,
+  type AccountWithBalance,
+  type CategorizationRuleDetail,
+  type Category,
+  type CategoryGroupWithCategories,
+  type CreateAccountInput,
+  type CreateCategoryGroupInput,
+  type CreateCategoryInput,
+  type CreateImportProfileInput,
+  type CreateRecurringInput,
+  type CreateRuleInput,
+  type CreateTransactionInput,
+  type DatabaseInspectorOverview,
+  type DatabaseInspectorTableName,
+  type DatabaseInspectorTableQuery,
+  type DatabaseInspectorTableResponse,
+  type ImportCommitRequest,
+  type ImportPreviewRequest,
+  type ImportPreviewResponse,
+  type ImportProfileDetail,
+  type LogRecurringInput,
+  type Member,
+  type MonthlyBudgetResponse,
+  type OverviewResponse,
+  type RecurringItemDetail,
+  type SetMonthlyBudgetInput,
+  type Settings,
+  type TransactionDetail,
+  type TrendsResponse,
+  type UpdateAccountInput,
+  type UpdateCategoryGroupInput,
+  type UpdateCategoryInput,
+  type UpdateMemberInput,
+  type UpdateRecurringInput,
+  type UpdateRuleInput,
+  type UpdateSettingsInput,
+  type UpdateTransactionInput,
 } from '@budgetapp/shared';
-import { api, type TransactionFilters } from '../lib/api';
+import { downloadFile, request } from '../lib/api';
 
-function invalidateFinancialViews(qc: ReturnType<typeof useQueryClient>) {
-  qc.invalidateQueries({ queryKey: ['transactions'] });
-  qc.invalidateQueries({ queryKey: ['accounts'] });
-  qc.invalidateQueries({ queryKey: ['budget'] });
-  qc.invalidateQueries({ queryKey: ['overview'] });
-  qc.invalidateQueries({ queryKey: ['trends'] });
-  qc.invalidateQueries({ queryKey: ['recurring'] });
+interface TransactionFilters {
+  month?: string;
+  startDate?: string;
+  endDate?: string;
+  accountId?: string;
+  categoryId?: string;
+  search?: string;
+  uncategorizedOnly?: boolean;
+  transfersOnly?: boolean;
+  limit?: number;
+  offset?: number;
 }
 
+export const queryKeys = {
+  me: ['me'] as const,
+  settings: ['settings'] as const,
+  accounts: {
+    all: ['accounts'] as const,
+    list: (includeArchived: boolean) => ['accounts', { includeArchived }] as const,
+  },
+  categories: {
+    all: ['categories'] as const,
+    list: (includeArchived: boolean) => ['categories', { includeArchived }] as const,
+  },
+  budgets: {
+    all: ['budget'] as const,
+    month: (month: string) => ['budget', month] as const,
+  },
+  overview: {
+    all: ['overview'] as const,
+    month: (month: string) => ['overview', month] as const,
+  },
+  trends: {
+    all: ['trends'] as const,
+    range: (months: 6 | 12, endMonth?: string) =>
+      ['trends', months, endMonth ?? 'current'] as const,
+  },
+  transactions: {
+    all: ['transactions'] as const,
+    infinite: (filters: Omit<TransactionFilters, 'limit' | 'offset'>, pageSize: number) =>
+      ['transactions', 'infinite', filters, pageSize] as const,
+  },
+  rules: ['rules'] as const,
+  recurring: ['recurring'] as const,
+  importProfiles: ['import-profiles'] as const,
+  owner: {
+    members: ['owner-members'] as const,
+    databaseOverview: ['owner-database-overview'] as const,
+    databaseTable: (table: DatabaseInspectorTableName, params: DatabaseInspectorTableQuery) =>
+      ['owner-database-table', table, params] as const,
+  },
+};
+
+export function invalidateFinancialViews(qc: QueryClient) {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: queryKeys.transactions.all }),
+    qc.invalidateQueries({ queryKey: queryKeys.accounts.all }),
+    qc.invalidateQueries({ queryKey: queryKeys.budgets.all }),
+    qc.invalidateQueries({ queryKey: queryKeys.overview.all }),
+    qc.invalidateQueries({ queryKey: queryKeys.trends.all }),
+    qc.invalidateQueries({ queryKey: queryKeys.recurring }),
+  ]);
+}
+
+export function invalidateCategoryViews(qc: QueryClient) {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: queryKeys.categories.all }),
+    invalidateFinancialViews(qc),
+  ]);
+}
+
+export function invalidateBudgetViews(qc: QueryClient) {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: queryKeys.budgets.all }),
+    qc.invalidateQueries({ queryKey: queryKeys.categories.all }),
+    qc.invalidateQueries({ queryKey: queryKeys.overview.all }),
+    qc.invalidateQueries({ queryKey: queryKeys.trends.all }),
+  ]);
+}
+
+export function invalidateRecurringViews(qc: QueryClient) {
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: queryKeys.recurring }),
+    qc.invalidateQueries({ queryKey: queryKeys.overview.all }),
+  ]);
+}
+
+function buildQueryString(entries: Array<[string, string | number | boolean | undefined]>): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of entries) {
+    if (value !== undefined && value !== false && value !== '') {
+      params.set(key, String(value));
+    }
+  }
+  return params.toString();
+}
+
+// --- Session & Household Owner ---
+
 export function useMe() {
-  return useQuery({ queryKey: ['me'], queryFn: api.getMe });
+  return useQuery({
+    queryKey: queryKeys.me,
+    queryFn: () => request<Member>('/api/me'),
+  });
 }
 
 export function useOwnerMembers(enabled = true) {
   return useQuery({
-    queryKey: ['owner-members'],
-    queryFn: api.getOwnerMembers,
+    queryKey: queryKeys.owner.members,
+    queryFn: () => request<Member[]>('/api/owner/members'),
     enabled,
   });
 }
 
 export function useOwnerDatabaseOverview(enabled = true) {
   return useQuery({
-    queryKey: ['owner-database-overview'],
-    queryFn: api.getOwnerDatabaseOverview,
+    queryKey: queryKeys.owner.databaseOverview,
+    queryFn: () => request<DatabaseInspectorOverview>('/api/owner/data/overview'),
     enabled,
   });
 }
@@ -59,8 +174,20 @@ export function useOwnerDatabaseTable(
   enabled = true,
 ) {
   return useQuery({
-    queryKey: ['owner-database-table', table, params],
-    queryFn: () => api.getOwnerDatabaseTable(table, params),
+    queryKey: queryKeys.owner.databaseTable(table, params),
+    queryFn: () => {
+      const qs = buildQueryString([
+        ['limit', params.limit],
+        ['offset', params.offset],
+        ['sortBy', params.sortBy],
+        ['sortDir', params.sortDir],
+        ['memberId', params.memberId],
+        ['search', params.search],
+      ]);
+      return request<DatabaseInspectorTableResponse>(
+        `/api/owner/data/tables/${encodeURIComponent(table)}${qs ? `?${qs}` : ''}`,
+      );
+    },
     enabled,
   });
 }
@@ -69,10 +196,13 @@ export function useUpdateOwnerMember() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: UpdateMemberInput }) =>
-      api.updateOwnerMember(id, input),
+      request<Member>(`/api/owner/members/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['owner-members'] });
-      qc.invalidateQueries({ queryKey: ['me'] });
+      void qc.invalidateQueries({ queryKey: queryKeys.owner.members });
+      void qc.invalidateQueries({ queryKey: queryKeys.me });
     },
   });
 }
@@ -80,39 +210,64 @@ export function useUpdateOwnerMember() {
 export function useDeleteOwnerMember() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api.deleteOwnerMember(id),
+    mutationFn: (id: string) =>
+      request<{ deleted: boolean; id: string }>(`/api/owner/members/${id}`, {
+        method: 'DELETE',
+      }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['owner-members'] });
+      void qc.invalidateQueries({ queryKey: queryKeys.owner.members });
     },
   });
 }
 
+export function useDownloadOwnerBackup() {
+  return useMutation({
+    mutationFn: () => downloadFile('/api/owner/backup', `budget-${todayIsoDate()}.db`),
+  });
+}
+
+// --- Settings ---
+
 export function useSettings() {
-  return useQuery({ queryKey: ['settings'], queryFn: api.getSettings });
+  return useQuery({
+    queryKey: queryKeys.settings,
+    queryFn: () => request<Settings>('/api/settings'),
+  });
 }
 
 export function useUpdateSettings() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: UpdateSettingsInput) => api.updateSettings(input),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['settings'] }),
+    mutationFn: (input: UpdateSettingsInput) =>
+      request<Settings>('/api/settings', {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.settings });
+    },
   });
 }
 
+// --- Accounts ---
+
 export function useAccounts(includeArchived = false) {
   return useQuery({
-    queryKey: ['accounts', { includeArchived }],
-    queryFn: () => api.getAccounts(includeArchived),
+    queryKey: queryKeys.accounts.list(includeArchived),
+    queryFn: () => request<AccountWithBalance[]>(`/api/accounts?includeArchived=${includeArchived}`),
   });
 }
 
 export function useCreateAccount() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: CreateAccountInput) => api.createAccount(input),
+    mutationFn: (input: CreateAccountInput) =>
+      request<AccountWithBalance>('/api/accounts', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['accounts'] });
-      qc.invalidateQueries({ queryKey: ['overview'] });
+      void invalidateFinancialViews(qc);
     },
   });
 }
@@ -121,34 +276,49 @@ export function useUpdateAccount() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: UpdateAccountInput }) =>
-      api.updateAccount(id, input),
-    onSuccess: () => invalidateFinancialViews(qc),
+      request<AccountWithBalance>(`/api/accounts/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      }),
+    onSuccess: () => {
+      void invalidateFinancialViews(qc);
+    },
   });
 }
 
 export function useDeleteAccount() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api.deleteAccount(id),
-    onSuccess: () => invalidateFinancialViews(qc),
+    mutationFn: (id: string) =>
+      request<{ deleted: boolean; id: string }>(`/api/accounts/${id}`, {
+        method: 'DELETE',
+      }),
+    onSuccess: () => {
+      void invalidateFinancialViews(qc);
+    },
   });
 }
 
+// --- Categories & Category Groups ---
+
 export function useCategories(includeArchived = false) {
   return useQuery({
-    queryKey: ['categories', { includeArchived }],
-    queryFn: () => api.getCategories(includeArchived),
+    queryKey: queryKeys.categories.list(includeArchived),
+    queryFn: () =>
+      request<CategoryGroupWithCategories[]>(`/api/categories?includeArchived=${includeArchived}`),
   });
 }
 
 export function useCreateCategoryGroup() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: CreateCategoryGroupInput) => api.createCategoryGroup(input),
+    mutationFn: (input: CreateCategoryGroupInput) =>
+      request<CategoryGroupWithCategories>('/api/category-groups', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['categories'] });
-      qc.invalidateQueries({ queryKey: ['budget'] });
-      qc.invalidateQueries({ queryKey: ['overview'] });
+      void invalidateCategoryViews(qc);
     },
   });
 }
@@ -157,11 +327,12 @@ export function useUpdateCategoryGroup() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: UpdateCategoryGroupInput }) =>
-      api.updateCategoryGroup(id, input),
+      request<CategoryGroupWithCategories>(`/api/category-groups/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['categories'] });
-      qc.invalidateQueries({ queryKey: ['budget'] });
-      qc.invalidateQueries({ queryKey: ['overview'] });
+      void invalidateCategoryViews(qc);
     },
   });
 }
@@ -169,10 +340,12 @@ export function useUpdateCategoryGroup() {
 export function useDeleteCategoryGroup() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api.deleteCategoryGroup(id),
+    mutationFn: (id: string) =>
+      request<{ deleted: boolean; id: string }>(`/api/category-groups/${id}`, {
+        method: 'DELETE',
+      }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['categories'] });
-      invalidateFinancialViews(qc);
+      void invalidateCategoryViews(qc);
     },
   });
 }
@@ -180,11 +353,13 @@ export function useDeleteCategoryGroup() {
 export function useCreateCategory() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: CreateCategoryInput) => api.createCategory(input),
+    mutationFn: (input: CreateCategoryInput) =>
+      request<Category>('/api/categories', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['categories'] });
-      qc.invalidateQueries({ queryKey: ['budget'] });
-      qc.invalidateQueries({ queryKey: ['overview'] });
+      void invalidateCategoryViews(qc);
     },
   });
 }
@@ -193,10 +368,12 @@ export function useUpdateCategory() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: UpdateCategoryInput }) =>
-      api.updateCategory(id, input),
+      request<Category>(`/api/categories/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['categories'] });
-      invalidateFinancialViews(qc);
+      void invalidateCategoryViews(qc);
     },
   });
 }
@@ -204,18 +381,22 @@ export function useUpdateCategory() {
 export function useDeleteCategory() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api.deleteCategory(id),
+    mutationFn: (id: string) =>
+      request<{ deleted: boolean; id: string }>(`/api/categories/${id}`, {
+        method: 'DELETE',
+      }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['categories'] });
-      invalidateFinancialViews(qc);
+      void invalidateCategoryViews(qc);
     },
   });
 }
 
+// --- Budgets & Reports ---
+
 export function useMonthlyBudget(month: string) {
   return useQuery({
-    queryKey: ['budget', month],
-    queryFn: () => api.getMonthlyBudget(month),
+    queryKey: queryKeys.budgets.month(month),
+    queryFn: () => request<MonthlyBudgetResponse>(`/api/budgets/${month}`),
   });
 }
 
@@ -230,11 +411,13 @@ export function useSetMonthlyBudget() {
       month: string;
       categoryId: string;
       input: SetMonthlyBudgetInput;
-    }) => api.setMonthlyBudget(month, categoryId, input),
+    }) =>
+      request<MonthlyBudgetResponse>(`/api/budgets/${month}/categories/${categoryId}`, {
+        method: 'PUT',
+        body: JSON.stringify(input),
+      }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['budget'] });
-      qc.invalidateQueries({ queryKey: ['categories'] });
-      qc.invalidateQueries({ queryKey: ['overview'] });
+      void invalidateBudgetViews(qc);
     },
   });
 }
@@ -243,37 +426,61 @@ export function useClearMonthlyBudgetOverride() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ month, categoryId }: { month: string; categoryId: string }) =>
-      api.clearMonthlyBudgetOverride(month, categoryId),
+      request<MonthlyBudgetResponse>(`/api/budgets/${month}/categories/${categoryId}`, {
+        method: 'DELETE',
+      }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['budget'] });
-      qc.invalidateQueries({ queryKey: ['overview'] });
+      void invalidateBudgetViews(qc);
     },
   });
 }
 
 export function useOverview(month: string) {
   return useQuery({
-    queryKey: ['overview', month],
-    queryFn: () => api.getOverview(month),
+    queryKey: queryKeys.overview.month(month),
+    queryFn: () => request<OverviewResponse>(`/api/reports/overview?month=${encodeURIComponent(month)}`),
   });
 }
 
 export function useTrends(months: 6 | 12, endMonth?: string) {
   return useQuery({
-    queryKey: ['trends', months, endMonth ?? 'current'],
-    queryFn: () => api.getTrends(months, endMonth),
+    queryKey: queryKeys.trends.range(months, endMonth),
+    queryFn: () => {
+      const qs = buildQueryString([
+        ['months', months],
+        ['endMonth', endMonth],
+      ]);
+      return request<TrendsResponse>(`/api/reports/trends?${qs}`);
+    },
   });
 }
+
+// --- Transactions ---
 
 export function useInfiniteTransactions(
   filters: Omit<TransactionFilters, 'limit' | 'offset'> = {},
   pageSize = 50,
 ) {
   return useInfiniteQuery({
-    queryKey: ['transactions', 'infinite', filters, pageSize],
+    queryKey: queryKeys.transactions.infinite(filters, pageSize),
     initialPageParam: 0,
-    queryFn: ({ pageParam }) =>
-      api.getTransactions({ ...filters, limit: pageSize, offset: pageParam }),
+    queryFn: ({ pageParam }) => {
+      const qs = buildQueryString([
+        ['month', filters.month],
+        ['startDate', filters.startDate],
+        ['endDate', filters.endDate],
+        ['accountId', filters.accountId],
+        ['categoryId', filters.categoryId],
+        ['search', filters.search],
+        ['uncategorizedOnly', filters.uncategorizedOnly],
+        ['transfersOnly', filters.transfersOnly],
+        ['limit', pageSize],
+        ['offset', pageParam],
+      ]);
+      return request<{ transactions: TransactionDetail[]; total: number }>(
+        `/api/transactions${qs ? `?${qs}` : ''}`,
+      );
+    },
     getNextPageParam: (lastPage, allPages) => {
       const loaded = allPages.reduce((sum, p) => sum + p.transactions.length, 0);
       return loaded < lastPage.total ? loaded : undefined;
@@ -284,8 +491,18 @@ export function useInfiniteTransactions(
 export function useCreateTransaction() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: CreateTransactionInput) => api.createTransaction(input),
-    onSuccess: () => invalidateFinancialViews(qc),
+    mutationFn: (input: CreateTransactionInput) =>
+      request<
+        | TransactionDetail
+        | { transaction: TransactionDetail; peerTransaction: TransactionDetail }
+        | { transactions: TransactionDetail[] }
+      >('/api/transactions', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+    onSuccess: () => {
+      void invalidateFinancialViews(qc);
+    },
   });
 }
 
@@ -293,29 +510,50 @@ export function useUpdateTransaction() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: UpdateTransactionInput }) =>
-      api.updateTransaction(id, input),
-    onSuccess: () => invalidateFinancialViews(qc),
+      request<TransactionDetail>(`/api/transactions/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      }),
+    onSuccess: () => {
+      void invalidateFinancialViews(qc);
+    },
   });
 }
 
 export function useDeleteTransaction() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api.deleteTransaction(id),
-    onSuccess: () => invalidateFinancialViews(qc),
+    mutationFn: (id: string) =>
+      request<{ deleted: boolean; id: string; deletedPeerId: string | null }>(
+        `/api/transactions/${id}`,
+        { method: 'DELETE' },
+      ),
+    onSuccess: () => {
+      void invalidateFinancialViews(qc);
+    },
   });
 }
 
 // --- Rules ---
+
 export function useRules() {
-  return useQuery({ queryKey: ['rules'], queryFn: api.getRules });
+  return useQuery({
+    queryKey: queryKeys.rules,
+    queryFn: () => request<CategorizationRuleDetail[]>('/api/rules'),
+  });
 }
 
 export function useCreateRule() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: CreateRuleInput) => api.createRule(input),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['rules'] }),
+    mutationFn: (input: CreateRuleInput) =>
+      request<CategorizationRuleDetail>('/api/rules', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.rules });
+    },
   });
 }
 
@@ -323,39 +561,58 @@ export function useUpdateRule() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: UpdateRuleInput }) =>
-      api.updateRule(id, input),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['rules'] }),
+      request<CategorizationRuleDetail>(`/api/rules/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.rules });
+    },
   });
 }
 
 export function useDeleteRule() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api.deleteRule(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['rules'] }),
+    mutationFn: (id: string) =>
+      request<{ deleted: boolean; id: string }>(`/api/rules/${id}`, {
+        method: 'DELETE',
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.rules });
+    },
   });
 }
 
 export function useApplyRules() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => api.applyRules(),
-    onSuccess: () => invalidateFinancialViews(qc),
+    mutationFn: () => request<{ updatedCount: number }>('/api/rules/apply', { method: 'POST' }),
+    onSuccess: () => {
+      void invalidateFinancialViews(qc);
+    },
   });
 }
 
 // --- Recurring ---
+
 export function useRecurring() {
-  return useQuery({ queryKey: ['recurring'], queryFn: api.getRecurring });
+  return useQuery({
+    queryKey: queryKeys.recurring,
+    queryFn: () => request<RecurringItemDetail[]>('/api/recurring'),
+  });
 }
 
 export function useCreateRecurring() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: CreateRecurringInput) => api.createRecurring(input),
+    mutationFn: (input: CreateRecurringInput) =>
+      request<RecurringItemDetail>('/api/recurring', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['recurring'] });
-      qc.invalidateQueries({ queryKey: ['overview'] });
+      void invalidateRecurringViews(qc);
     },
   });
 }
@@ -364,10 +621,12 @@ export function useUpdateRecurring() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: UpdateRecurringInput }) =>
-      api.updateRecurring(id, input),
+      request<RecurringItemDetail>(`/api/recurring/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['recurring'] });
-      qc.invalidateQueries({ queryKey: ['overview'] });
+      void invalidateRecurringViews(qc);
     },
   });
 }
@@ -375,10 +634,12 @@ export function useUpdateRecurring() {
 export function useDeleteRecurring() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api.deleteRecurring(id),
+    mutationFn: (id: string) =>
+      request<{ deleted: boolean; id: string }>(`/api/recurring/${id}`, {
+        method: 'DELETE',
+      }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['recurring'] });
-      qc.invalidateQueries({ queryKey: ['overview'] });
+      void invalidateRecurringViews(qc);
     },
   });
 }
@@ -386,43 +647,73 @@ export function useDeleteRecurring() {
 export function useLogRecurring() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, input }: { id: string; input?: LogRecurringInput }) =>
-      api.logRecurring(id, input),
-    onSuccess: () => invalidateFinancialViews(qc),
+    mutationFn: ({ id, input = {} }: { id: string; input?: LogRecurringInput }) =>
+      request<{ transaction: TransactionDetail; recurringItem: RecurringItemDetail }>(
+        `/api/recurring/${id}/log`,
+        { method: 'POST', body: JSON.stringify(input) },
+      ),
+    onSuccess: () => {
+      void invalidateFinancialViews(qc);
+    },
   });
 }
 
 // --- Imports ---
+
 export function useImportProfiles() {
-  return useQuery({ queryKey: ['import-profiles'], queryFn: api.getImportProfiles });
+  return useQuery({
+    queryKey: queryKeys.importProfiles,
+    queryFn: () => request<ImportProfileDetail[]>('/api/import-profiles'),
+  });
 }
 
 export function useCreateImportProfile() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: CreateImportProfileInput) => api.createImportProfile(input),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['import-profiles'] }),
+    mutationFn: (input: CreateImportProfileInput) =>
+      request<ImportProfileDetail>('/api/import-profiles', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.importProfiles });
+    },
   });
 }
 
 export function useDeleteImportProfile() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api.deleteImportProfile(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['import-profiles'] }),
+    mutationFn: (id: string) =>
+      request<{ deleted: boolean; id: string }>(`/api/import-profiles/${id}`, {
+        method: 'DELETE',
+      }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.importProfiles });
+    },
   });
 }
 
 export function usePreviewImport() {
   return useMutation({
-    mutationFn: (input: ImportPreviewRequest) => api.previewImport(input),
+    mutationFn: (input: ImportPreviewRequest) =>
+      request<ImportPreviewResponse>('/api/imports/preview', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
   });
 }
 
 export function useCommitImport() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: ImportCommitRequest) => api.commitImport(input),
-    onSuccess: () => invalidateFinancialViews(qc),
+    mutationFn: (input: ImportCommitRequest) =>
+      request<{ importedCount: number }>('/api/imports/commit', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+    onSuccess: () => {
+      void invalidateFinancialViews(qc);
+    },
   });
 }

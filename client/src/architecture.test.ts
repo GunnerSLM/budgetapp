@@ -84,4 +84,40 @@ describe('client architecture guardrails', () => {
       'Use Owner (not Admin) for Household Owner routes, query keys, hooks, and identifiers per GLOSSARY.md',
     ).toEqual([]);
   });
+
+  it('keeps HTTP transport and /api endpoint definitions inside lib/api.ts and hooks/useApi.ts', () => {
+    const violations: string[] = [];
+    const transportImportPattern =
+      /import\s*\{[^}]*\b(?:request|downloadFile|api)\b[^}]*\}\s*from\s*['"][^'"]*lib\/api['"]/;
+
+    for (const file of sourceFiles) {
+      const rel = path.relative(SRC_DIR, file).split(path.sep).join('/');
+      const content = fs.readFileSync(file, 'utf8');
+      const hits: string[] = [];
+
+      if (rel !== 'lib/api.ts' && /\bfetch\s*\(/.test(content)) {
+        hits.push('direct fetch()');
+      }
+      if (rel !== 'hooks/useApi.ts' && /['"`]\/api\//.test(content)) {
+        hits.push('raw /api/ endpoint');
+      }
+      if (rel !== 'hooks/useApi.ts' && transportImportPattern.test(content)) {
+        hits.push('transport import from lib/api');
+      }
+
+      if (hits.length > 0) {
+        violations.push(`${rel}: ${hits.join(', ')}`);
+      }
+    }
+
+    expect(
+      violations,
+      'Pages and components must cross hooks/useApi.ts rather than calling HTTP transport or /api/ endpoints directly',
+    ).toEqual([]);
+  });
+
+  it('keeps lib/api.ts free of a pass-through api endpoint object', () => {
+    const apiSource = fs.readFileSync(path.join(SRC_DIR, 'lib/api.ts'), 'utf8');
+    expect(apiSource).not.toMatch(/export\s+const\s+api\b/);
+  });
 });

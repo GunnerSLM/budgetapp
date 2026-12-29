@@ -27,14 +27,11 @@ export function uncategorizedTransactionCondition(): SQL {
   )!;
 }
 
-interface UncategorizedMonthTotals {
+interface UncategorizedAccountMonthTotals {
+  accountId: string;
   month: string;
   expenseCents: number;
   incomeCents: number;
-}
-
-interface UncategorizedAccountMonthTotals extends UncategorizedMonthTotals {
-  accountId: string;
 }
 
 interface AccountCategoryMonthNet {
@@ -42,6 +39,65 @@ interface AccountCategoryMonthNet {
   categoryId: string;
   month: string;
   netCents: number;
+}
+
+interface MonthlyCashflowTotals {
+  month: string;
+  incomeCents: number;
+  spentCents: number;
+  netCents: number;
+  uncategorizedIncomeCents: number;
+  uncategorizedExpenseCents: number;
+}
+
+interface AccountMonthCashflow {
+  incomeCents: number;
+  spentCents: number;
+}
+
+interface CategoryExpenseSeries {
+  categoryId: string;
+  totalSpentCents: number;
+  monthlySeries: { month: string; spentCents: number }[];
+}
+
+interface AccountCashflowSeries {
+  accountId: string;
+  totalIncomeCents: number;
+  totalSpentCents: number;
+  netSavingsCents: number;
+  monthlySeries: {
+    month: string;
+    incomeCents: number;
+    spentCents: number;
+    netCents: number;
+  }[];
+}
+
+interface LoadMonthlyCashflowOptions {
+  groups?: readonly Pick<typeof categoryGroups.$inferSelect, 'id' | 'kind'>[];
+  categories?: readonly Pick<typeof categories.$inferSelect, 'id' | 'groupId'>[];
+}
+
+export interface MonthlyCashflow {
+  readonly startMonth: string;
+  readonly endMonth: string;
+  getMonthTotals(month: string): MonthlyCashflowTotals;
+  getCategorySpentCents(categoryId: string, month: string): number;
+  getCategoryIncomeCents(categoryId: string, month: string): number;
+  listPositiveCategoryExpenses(months: readonly string[]): CategoryExpenseSeries[];
+  listAccountCashflowSeries(months: readonly string[]): AccountCashflowSeries[];
+}
+
+function emptyMonthTotals(month: string): MonthlyCashflowTotals {
+  return {
+    month,
+    incomeCents: 0,
+    spentCents: 0,
+    netCents: 0,
+    uncategorizedIncomeCents: 0,
+    uncategorizedExpenseCents: 0,
+  };
 }
 
 type MemberScopedTable =
@@ -126,17 +182,12 @@ export interface MemberWorkspace {
   replaceSplitsForTransaction(txId: string, splits: SplitInsertInput[]): void;
   hasSplitReferencingCategories(categoryIds: string[]): boolean;
 
-  // Monthly financial aggregates & uncategorized queries
-  loadCategoryMonthNetAmounts(startMonth: string, endMonth: string): Map<string, number>;
-  loadAccountCategoryMonthNetAmounts(
+  // Monthly cashflow & uncategorized queries
+  loadMonthlyCashflow(
     startMonth: string,
     endMonth: string,
-  ): AccountCategoryMonthNet[];
-  loadUncategorizedTotalsByMonth(startMonth: string, endMonth: string): UncategorizedMonthTotals[];
-  loadUncategorizedTotalsByAccountMonth(
-    startMonth: string,
-    endMonth: string,
-  ): UncategorizedAccountMonthTotals[];
+    options?: LoadMonthlyCashflowOptions,
+  ): MonthlyCashflow;
   countUncategorizedTransactionsForMonth(month: string): number;
   listUncategorizedTransactions(): (typeof transactions.$inferSelect)[];
 }
@@ -205,6 +256,120 @@ export function createMemberWorkspace(db: DbHandle, memberId: string): MemberWor
       balanceCents: r.openingBalanceCents + Number(r.txSum ?? 0),
       lastTransactionDate: r.lastTransactionDate ?? null,
       transactionCount: Number(r.transactionCount ?? 0),
+    }));
+  }
+
+  function queryAccountCategoryMonthNetAmounts(
+    startMonth: string,
+    endMonth: string,
+  ): AccountCategoryMonthNet[] {
+    const startDate = `${startMonth}-01`;
+    const endDate = `${endMonth}-31`;
+    const byKey = new Map<string, AccountCategoryMonthNet>();
+
+    const addRow = (accountId: string, categoryId: string, month: string, netCents: number) => {
+      const key = `${accountId}|${categoryId}|${month}`;
+      const existing = byKey.get(key);
+      if (existing) {
+        existing.netCents += netCents;
+      } else {
+        byKey.set(key, { accountId, categoryId, month, netCents });
+      }
+    };
+
+    // 1. Direct (non-split) categorized non-transfer transactions
+    const directRows = db
+      .select({
+        accountId: transactions.accountId,
+        categoryId: transactions.categoryId,
+        month: sql<string>`substr(${transactions.date}, 1, 7)`,
+        netCents: sql<number>`COALESCE(SUM(${transactions.amountCents}), 0)`,
+      })
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.memberId, memberId),
+          eq(transactions.isTransfer, false),
+          isNotNull(transactions.categoryId),
+          gte(transactions.date, startDate),
+          lte(transactions.date, endDate),
+        ),
+      )
+      .groupBy(
+        transactions.accountId,
+        transactions.categoryId,
+        sql`substr(${transactions.date}, 1, 7)`,
+      )
+      .all();
+
+    for (const r of directRows) {
+      if (!r.categoryId) continue;
+      addRow(r.accountId, r.categoryId, r.month, Number(r.netCents ?? 0));
+    }
+
+    // 2. Category Split transactions (non-transfer, attributed to parent transaction's Account)
+    const splitRows = db
+      .select({
+        accountId: transactions.accountId,
+        categoryId: transactionSplits.categoryId,
+        month: sql<string>`substr(${transactions.date}, 1, 7)`,
+        netCents: sql<number>`COALESCE(SUM(${transactionSplits.amountCents}), 0)`,
+      })
+      .from(transactionSplits)
+      .innerJoin(transactions, eq(transactionSplits.transactionId, transactions.id))
+      .where(
+        and(
+          eq(transactions.memberId, memberId),
+          eq(transactions.isTransfer, false),
+          gte(transactions.date, startDate),
+          lte(transactions.date, endDate),
+        ),
+      )
+      .groupBy(
+        transactions.accountId,
+        transactionSplits.categoryId,
+        sql`substr(${transactions.date}, 1, 7)`,
+      )
+      .all();
+
+    for (const r of splitRows) {
+      addRow(r.accountId, r.categoryId, r.month, Number(r.netCents ?? 0));
+    }
+
+    return Array.from(byKey.values());
+  }
+
+  function queryUncategorizedTotalsByAccountMonth(
+    startMonth: string,
+    endMonth: string,
+  ): UncategorizedAccountMonthTotals[] {
+    const startDate = `${startMonth}-01`;
+    const endDate = `${endMonth}-31`;
+
+    const rows = db
+      .select({
+        accountId: transactions.accountId,
+        month: sql<string>`substr(${transactions.date}, 1, 7)`,
+        expenseCents: sql<number>`COALESCE(SUM(CASE WHEN ${transactions.amountCents} < 0 THEN -${transactions.amountCents} ELSE 0 END), 0)`,
+        incomeCents: sql<number>`COALESCE(SUM(CASE WHEN ${transactions.amountCents} > 0 THEN ${transactions.amountCents} ELSE 0 END), 0)`,
+      })
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.memberId, memberId),
+          uncategorizedTransactionCondition(),
+          gte(transactions.date, startDate),
+          lte(transactions.date, endDate),
+        ),
+      )
+      .groupBy(transactions.accountId, sql`substr(${transactions.date}, 1, 7)`)
+      .all();
+
+    return rows.map((r) => ({
+      accountId: r.accountId,
+      month: r.month,
+      expenseCents: Number(r.expenseCents ?? 0),
+      incomeCents: Number(r.incomeCents ?? 0),
     }));
   }
 
@@ -430,148 +595,158 @@ export function createMemberWorkspace(db: DbHandle, memberId: string): MemberWor
       return Boolean(row);
     },
 
-    loadCategoryMonthNetAmounts(startMonth: string, endMonth: string): Map<string, number> {
-      const result = new Map<string, number>();
-      for (const r of workspace.loadAccountCategoryMonthNetAmounts(startMonth, endMonth)) {
-        const key = `${r.categoryId}|${r.month}`;
-        result.set(key, (result.get(key) ?? 0) + r.netCents);
-      }
-      return result;
-    },
-
-    loadAccountCategoryMonthNetAmounts(
+    loadMonthlyCashflow(
       startMonth: string,
       endMonth: string,
-    ): AccountCategoryMonthNet[] {
-      const startDate = `${startMonth}-01`;
-      const endDate = `${endMonth}-31`;
-      const byKey = new Map<string, AccountCategoryMonthNet>();
+      options?: LoadMonthlyCashflowOptions,
+    ): MonthlyCashflow {
+      const groups = options?.groups ?? workspace.findAll(categoryGroups);
+      const allCategories = options?.categories ?? workspace.findAll(categories);
 
-      const addRow = (accountId: string, categoryId: string, month: string, netCents: number) => {
-        const key = `${accountId}|${categoryId}|${month}`;
-        const existing = byKey.get(key);
-        if (existing) {
-          existing.netCents += netCents;
-        } else {
-          byKey.set(key, { accountId, categoryId, month, netCents });
+      const groupKindById = new Map(groups.map((g) => [g.id, g.kind]));
+      const categoryGroupById = new Map(allCategories.map((c) => [c.id, c.groupId]));
+
+      const accountCatNets = queryAccountCategoryMonthNetAmounts(startMonth, endMonth);
+      const uncatByAccountMonth = queryUncategorizedTotalsByAccountMonth(startMonth, endMonth);
+
+      const byMonth = new Map<string, MonthlyCashflowTotals>();
+      const expenseByCategoryMonth = new Map<string, Map<string, number>>();
+      const incomeByCategoryMonth = new Map<string, Map<string, number>>();
+      const cashflowByAccountMonth = new Map<string, Map<string, AccountMonthCashflow>>();
+
+      function getOrCreateMonth(month: string): MonthlyCashflowTotals {
+        let totals = byMonth.get(month);
+        if (!totals) {
+          totals = emptyMonthTotals(month);
+          byMonth.set(month, totals);
         }
+        return totals;
+      }
+
+      function addNestedMonthAmount(
+        map: Map<string, Map<string, number>>,
+        key: string,
+        month: string,
+        amountCents: number,
+      ): void {
+        let monthMap = map.get(key);
+        if (!monthMap) {
+          monthMap = new Map();
+          map.set(key, monthMap);
+        }
+        monthMap.set(month, (monthMap.get(month) ?? 0) + amountCents);
+      }
+
+      function addAccountMonthCashflow(
+        accountId: string,
+        month: string,
+        incomeDeltaCents: number,
+        spentDeltaCents: number,
+      ): void {
+        let monthMap = cashflowByAccountMonth.get(accountId);
+        if (!monthMap) {
+          monthMap = new Map();
+          cashflowByAccountMonth.set(accountId, monthMap);
+        }
+        const existing = monthMap.get(month);
+        if (existing) {
+          existing.incomeCents += incomeDeltaCents;
+          existing.spentCents += spentDeltaCents;
+        } else {
+          monthMap.set(month, { incomeCents: incomeDeltaCents, spentCents: spentDeltaCents });
+        }
+      }
+
+      for (const u of uncatByAccountMonth) {
+        const totals = getOrCreateMonth(u.month);
+        if (u.incomeCents > 0) {
+          totals.uncategorizedIncomeCents += u.incomeCents;
+          totals.incomeCents += u.incomeCents;
+          addAccountMonthCashflow(u.accountId, u.month, u.incomeCents, 0);
+        }
+        if (u.expenseCents > 0) {
+          totals.uncategorizedExpenseCents += u.expenseCents;
+          totals.spentCents += u.expenseCents;
+          addAccountMonthCashflow(u.accountId, u.month, 0, u.expenseCents);
+        }
+      }
+
+      for (const row of accountCatNets) {
+        const groupId = categoryGroupById.get(row.categoryId);
+        const kind = (groupId ? groupKindById.get(groupId) : undefined) ?? 'expense';
+        const totals = getOrCreateMonth(row.month);
+
+        if (kind === 'income') {
+          const receivedCents = row.netCents;
+          totals.incomeCents += receivedCents;
+          addNestedMonthAmount(incomeByCategoryMonth, row.categoryId, row.month, receivedCents);
+          addAccountMonthCashflow(row.accountId, row.month, receivedCents, 0);
+        } else {
+          const spentCents = -row.netCents;
+          totals.spentCents += spentCents;
+          addNestedMonthAmount(expenseByCategoryMonth, row.categoryId, row.month, spentCents);
+          addAccountMonthCashflow(row.accountId, row.month, 0, spentCents);
+        }
+      }
+
+      for (const totals of byMonth.values()) {
+        totals.netCents = totals.incomeCents - totals.spentCents;
+      }
+
+      return {
+        startMonth,
+        endMonth,
+        getMonthTotals(month: string): MonthlyCashflowTotals {
+          return byMonth.get(month) ?? emptyMonthTotals(month);
+        },
+        getCategorySpentCents(categoryId: string, month: string): number {
+          return expenseByCategoryMonth.get(categoryId)?.get(month) ?? 0;
+        },
+        getCategoryIncomeCents(categoryId: string, month: string): number {
+          return incomeByCategoryMonth.get(categoryId)?.get(month) ?? 0;
+        },
+        listPositiveCategoryExpenses(months: readonly string[]): CategoryExpenseSeries[] {
+          const results: CategoryExpenseSeries[] = [];
+          for (const [categoryId, monthMap] of expenseByCategoryMonth.entries()) {
+            const monthlySeries = months.map((m) => ({
+              month: m,
+              spentCents: monthMap.get(m) ?? 0,
+            }));
+            const totalSpentCents = monthlySeries.reduce((acc, p) => acc + p.spentCents, 0);
+            if (totalSpentCents <= 0) continue;
+            results.push({ categoryId, totalSpentCents, monthlySeries });
+          }
+          return results;
+        },
+        listAccountCashflowSeries(months: readonly string[]): AccountCashflowSeries[] {
+          const results: AccountCashflowSeries[] = [];
+          for (const [accountId, monthMap] of cashflowByAccountMonth.entries()) {
+            const monthlySeries = months.map((m) => {
+              const pt = monthMap.get(m);
+              const incomeCents = pt?.incomeCents ?? 0;
+              const spentCents = pt?.spentCents ?? 0;
+              return {
+                month: m,
+                incomeCents,
+                spentCents,
+                netCents: incomeCents - spentCents,
+              };
+            });
+            if (!monthlySeries.some((p) => p.incomeCents !== 0 || p.spentCents !== 0)) continue;
+
+            const totalIncomeCents = monthlySeries.reduce((acc, p) => acc + p.incomeCents, 0);
+            const totalSpentCents = monthlySeries.reduce((acc, p) => acc + p.spentCents, 0);
+            results.push({
+              accountId,
+              totalIncomeCents,
+              totalSpentCents,
+              netSavingsCents: totalIncomeCents - totalSpentCents,
+              monthlySeries,
+            });
+          }
+          return results;
+        },
       };
-
-      // 1. Direct (non-split) categorized non-transfer transactions
-      const directRows = db
-        .select({
-          accountId: transactions.accountId,
-          categoryId: transactions.categoryId,
-          month: sql<string>`substr(${transactions.date}, 1, 7)`,
-          netCents: sql<number>`COALESCE(SUM(${transactions.amountCents}), 0)`,
-        })
-        .from(transactions)
-        .where(
-          and(
-            eq(transactions.memberId, memberId),
-            eq(transactions.isTransfer, false),
-            isNotNull(transactions.categoryId),
-            gte(transactions.date, startDate),
-            lte(transactions.date, endDate),
-          ),
-        )
-        .groupBy(
-          transactions.accountId,
-          transactions.categoryId,
-          sql`substr(${transactions.date}, 1, 7)`,
-        )
-        .all();
-
-      for (const r of directRows) {
-        if (!r.categoryId) continue;
-        addRow(r.accountId, r.categoryId, r.month, Number(r.netCents ?? 0));
-      }
-
-      // 2. Category Split transactions (non-transfer, attributed to parent transaction's Account)
-      const splitRows = db
-        .select({
-          accountId: transactions.accountId,
-          categoryId: transactionSplits.categoryId,
-          month: sql<string>`substr(${transactions.date}, 1, 7)`,
-          netCents: sql<number>`COALESCE(SUM(${transactionSplits.amountCents}), 0)`,
-        })
-        .from(transactionSplits)
-        .innerJoin(transactions, eq(transactionSplits.transactionId, transactions.id))
-        .where(
-          and(
-            eq(transactions.memberId, memberId),
-            eq(transactions.isTransfer, false),
-            gte(transactions.date, startDate),
-            lte(transactions.date, endDate),
-          ),
-        )
-        .groupBy(
-          transactions.accountId,
-          transactionSplits.categoryId,
-          sql`substr(${transactions.date}, 1, 7)`,
-        )
-        .all();
-
-      for (const r of splitRows) {
-        addRow(r.accountId, r.categoryId, r.month, Number(r.netCents ?? 0));
-      }
-
-      return Array.from(byKey.values());
-    },
-
-    loadUncategorizedTotalsByMonth(
-      startMonth: string,
-      endMonth: string,
-    ): UncategorizedMonthTotals[] {
-      const byMonth = new Map<string, UncategorizedMonthTotals>();
-      for (const r of workspace.loadUncategorizedTotalsByAccountMonth(startMonth, endMonth)) {
-        const existing = byMonth.get(r.month);
-        if (existing) {
-          existing.expenseCents += r.expenseCents;
-          existing.incomeCents += r.incomeCents;
-        } else {
-          byMonth.set(r.month, {
-            month: r.month,
-            expenseCents: r.expenseCents,
-            incomeCents: r.incomeCents,
-          });
-        }
-      }
-      return Array.from(byMonth.values()).sort((a, b) => a.month.localeCompare(b.month));
-    },
-
-    loadUncategorizedTotalsByAccountMonth(
-      startMonth: string,
-      endMonth: string,
-    ): UncategorizedAccountMonthTotals[] {
-      const startDate = `${startMonth}-01`;
-      const endDate = `${endMonth}-31`;
-
-      const rows = db
-        .select({
-          accountId: transactions.accountId,
-          month: sql<string>`substr(${transactions.date}, 1, 7)`,
-          expenseCents: sql<number>`COALESCE(SUM(CASE WHEN ${transactions.amountCents} < 0 THEN -${transactions.amountCents} ELSE 0 END), 0)`,
-          incomeCents: sql<number>`COALESCE(SUM(CASE WHEN ${transactions.amountCents} > 0 THEN ${transactions.amountCents} ELSE 0 END), 0)`,
-        })
-        .from(transactions)
-        .where(
-          and(
-            eq(transactions.memberId, memberId),
-            uncategorizedTransactionCondition(),
-            gte(transactions.date, startDate),
-            lte(transactions.date, endDate),
-          ),
-        )
-        .groupBy(transactions.accountId, sql`substr(${transactions.date}, 1, 7)`)
-        .all();
-
-      return rows.map((r) => ({
-        accountId: r.accountId,
-        month: r.month,
-        expenseCents: Number(r.expenseCents ?? 0),
-        incomeCents: Number(r.incomeCents ?? 0),
-      }));
     },
 
     countUncategorizedTransactionsForMonth(month: string): number {
