@@ -21,7 +21,7 @@ Judgement-call standards for BudgetApp code and reviews. Mechanical rules (ESM `
 - **Data fetching & cache invalidation**: route all API requests through `client/src/lib/api.ts` and TanStack Query hooks in `client/src/hooks/useApi.ts`. Any mutation affecting balances, budgets, or transactions must call `invalidateFinancialViews(qc)`. Surface query errors with the shared error/retry UI in `client/src/components/ui.tsx` and mutation feedback via `useToast()`.
 - **Accessible overlays**: reuse `<Modal>`, `<Drawer>`, and `<ConfirmDialog>` from `client/src/components/ui.tsx` instead of `window.confirm` or custom backdrops (they manage focus trap, scroll lock, stacked `Escape`, and `data-overlay-open`).
 - **Form reset rule**: initialize modal/drawer form state only when `open` transitions `false -> true`—never reset on React Query array reference changes (`accounts`, `groups`, etc.), or background refetches will wipe user input.
-- **Reusable domain UI & URL state**: use `<CategorySelect>`, `<SplitEditor>`, and `<AccountSplitEditor>` for category pickers and splits; sync page filters, active month, and Settings tabs with `useSearchParams`; keep heavy pages (especially `TrendsPage`) lazy-loaded in `client/src/App.tsx`.
+- **Reusable domain UI & URL state**: use `<CategorySelect>`, `<SplitEditor>`, and `<AccountSplitEditor>` for category pickers and splits; sync page filters, active month, and Settings tabs with `useSearchParams`; keep heavy pages (especially `TrendsPage`) lazy-loaded in `client/src/App.tsx`; have shared responsive components detect viewport breakpoints internally (with an optional override prop) rather than requiring every caller to pass `isCompact`.
 
 ## Testing
 

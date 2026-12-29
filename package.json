@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "concurrently -n server,client -c green,cyan \"npm run dev -w @budgetapp/server\" \"npm run dev -w @budgetapp/client\"",
     "build": "npm run build -w @budgetapp/shared && npm run build -w @budgetapp/server && npm run build -w @budgetapp/client",
+    "typecheck": "npm run build -w @budgetapp/shared && npm run typecheck -w @budgetapp/server && npm run typecheck -w @budgetapp/client",
     "start": "npm run start -w @budgetapp/server",
     "test": "npm run build -w @budgetapp/shared && npm run test -w @budgetapp/server && npm run test -w @budgetapp/client",
     "lint:unused": "knip",

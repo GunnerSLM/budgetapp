@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "tsx watch --conditions=development src/index.ts",
     "build": "tsc --noEmit && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
     "start": "node dist/index.js",
     "db:generate": "drizzle-kit generate",
     "db:seed": "tsx --conditions=development src/db/seed.ts",
