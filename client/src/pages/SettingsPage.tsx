@@ -33,6 +33,7 @@ import {
   useCategories,
   useDeleteImportProfile,
   useDeleteOwnerMember,
+  useDownloadOwnerBackup,
   useImportProfiles,
   useLogRecurring,
   useMe,
@@ -58,7 +59,6 @@ import {
 } from '../components/ui';
 import { PageSkeleton } from '../components/Skeletons';
 import { useToast } from '../components/ToastProvider';
-import { api } from '../lib/api';
 
 type Tab = 'categories' | 'rules' | 'recurring' | 'preferences' | 'household';
 const VALID_TABS: Tab[] = ['categories', 'rules', 'recurring', 'preferences', 'household'];
@@ -81,13 +81,13 @@ export function SettingsPage() {
   );
   const [pendingDeleteMember, setPendingDeleteMember] = useState<Member | null>(null);
   const [togglingMemberId, setTogglingMemberId] = useState<string | null>(null);
-  const [downloadingBackup, setDownloadingBackup] = useState(false);
 
   const { data: me, isLoading: meLoading } = useMe();
   const isOwner = me?.role === 'owner';
   const { data: membersList = [], isLoading: membersLoading } = useOwnerMembers(isOwner);
   const updateOwnerMember = useUpdateOwnerMember();
   const deleteOwnerMember = useDeleteOwnerMember();
+  const downloadOwnerBackup = useDownloadOwnerBackup();
 
   const { data: settings } = useSettings();
   const updateSettings = useUpdateSettings();
@@ -175,9 +175,8 @@ export function SettingsPage() {
   };
 
   const handleDownloadBackup = async () => {
-    setDownloadingBackup(true);
     try {
-      const { blob, filename } = await api.downloadOwnerBackup();
+      const { blob, filename } = await downloadOwnerBackup.mutateAsync();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -189,8 +188,6 @@ export function SettingsPage() {
       showToast(`Downloaded ${filename}`, 'success');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to download database backup');
-    } finally {
-      setDownloadingBackup(false);
     }
   };
 
@@ -805,11 +802,11 @@ export function SettingsPage() {
                     variant="secondary"
                     size="sm"
                     className="w-full min-h-[44px] sm:w-auto sm:min-h-0"
-                    disabled={downloadingBackup}
+                    disabled={downloadOwnerBackup.isPending}
                     onClick={handleDownloadBackup}
                   >
                     <Download className="h-3.5 w-3.5" />
-                    {downloadingBackup ? 'Preparing backup...' : 'Download database backup'}
+                    {downloadOwnerBackup.isPending ? 'Preparing backup...' : 'Download database backup'}
                   </Button>
                 </div>
               </Card>
