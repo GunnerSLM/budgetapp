@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type Database from 'better-sqlite3';
 import { DATABASE_INSPECTOR_TABLES } from '@budgetapp/shared';
 import { createDatabase, type AppDatabase } from '../db/index.js';
-import { DomainError } from '../lib/domainError.js';
+import { expectDomainError } from './helpers/expectDomainError.js';
 import { resolveOrProvisionMember } from '../services/memberService.js';
 import { createMemberWorkspace } from '../services/memberWorkspace.js';
 import { createAccount, createTransaction } from '../services/ledgerService.js';
@@ -66,21 +66,15 @@ describe('databaseInspectorService', () => {
   });
 
   it('rejects non-allowlisted tables and invalid sort columns with VALIDATION error', () => {
-    const expectValidationError = (fn: () => unknown) => {
-      try {
-        fn();
-        expect.unreachable('Expected DomainError(VALIDATION)');
-      } catch (err) {
-        expect(err).toBeInstanceOf(DomainError);
-        expect((err as DomainError).code).toBe('VALIDATION');
-      }
-    };
-
-    expectValidationError(() => queryInspectorTable(db, 'sqlite_master', {}));
-    expectValidationError(() => queryInspectorTable(db, '__drizzle_migrations', {}));
-    expectValidationError(() => queryInspectorTable(db, 'transactions; DROP TABLE members;', {}));
-    expectValidationError(() =>
-      queryInspectorTable(db, 'transactions', { sortBy: 'nonexistent_column' }),
+    expectDomainError(() => queryInspectorTable(db, 'sqlite_master', {}), 'VALIDATION');
+    expectDomainError(() => queryInspectorTable(db, '__drizzle_migrations', {}), 'VALIDATION');
+    expectDomainError(
+      () => queryInspectorTable(db, 'transactions; DROP TABLE members;', {}),
+      'VALIDATION',
+    );
+    expectDomainError(
+      () => queryInspectorTable(db, 'transactions', { sortBy: 'nonexistent_column' }),
+      'VALIDATION',
     );
   });
 

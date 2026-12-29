@@ -3,7 +3,7 @@ import type Database from 'better-sqlite3';
 import { currentYearMonth } from '@budgetapp/shared';
 import { createDatabase, type AppDatabase } from '../db/index.js';
 import { accounts, members } from '../db/schema.js';
-import { DomainError, type DomainErrorCode } from '../lib/domainError.js';
+import { expectDomainError } from './helpers/expectDomainError.js';
 import {
   clearMonthlyBudgetOverride,
   computeMonthlyBudget,
@@ -31,17 +31,6 @@ function insertMember(db: AppDatabase, id: string, role: 'owner' | 'member') {
       createdAt: '2026-01-01T00:00:00.000Z',
     })
     .run();
-}
-
-function expectBudgetError(fn: () => unknown, code: DomainErrorCode): DomainError {
-  try {
-    fn();
-  } catch (err) {
-    expect(err).toBeInstanceOf(DomainError);
-    expect((err as DomainError).code).toBe(code);
-    return err as DomainError;
-  }
-  throw new Error(`Expected DomainError(${code}), but no error was thrown`);
 }
 
 describe('Budget & Categories module (MemberWorkspace seam)', () => {
@@ -88,10 +77,10 @@ describe('Budget & Categories module (MemberWorkspace seam)', () => {
     expect(updated.sortOrder).toBe(0);
 
     // Missing or cross-member group -> NOT_FOUND
-    expectBudgetError(() => updateCategoryGroup(wsA, 'non-existent', { name: 'X' }), 'NOT_FOUND');
-    expectBudgetError(() => updateCategoryGroup(wsB, gAlpha.id, { name: 'Hijack' }), 'NOT_FOUND');
-    expectBudgetError(() => deleteCategoryGroup(wsA, 'non-existent'), 'NOT_FOUND');
-    expectBudgetError(() => deleteCategoryGroup(wsB, gAlpha.id), 'NOT_FOUND');
+    expectDomainError(() => updateCategoryGroup(wsA, 'non-existent', { name: 'X' }), 'NOT_FOUND');
+    expectDomainError(() => updateCategoryGroup(wsB, gAlpha.id, { name: 'Hijack' }), 'NOT_FOUND');
+    expectDomainError(() => deleteCategoryGroup(wsA, 'non-existent'), 'NOT_FOUND');
+    expectDomainError(() => deleteCategoryGroup(wsB, gAlpha.id), 'NOT_FOUND');
 
     // Delete group
     const deleted = deleteCategoryGroup(wsA, gAlpha.id);
@@ -105,7 +94,7 @@ describe('Budget & Categories module (MemberWorkspace seam)', () => {
     const grpB = createCategoryGroup(wsB, { name: 'B Living', kind: 'expense', sortOrder: 0 });
 
     // Creating in missing or cross-member group -> NOT_FOUND
-    expectBudgetError(
+    expectDomainError(
       () =>
         createCategory(wsA, {
           groupId: 'missing-group',
@@ -115,7 +104,7 @@ describe('Budget & Categories module (MemberWorkspace seam)', () => {
         }),
       'NOT_FOUND',
     );
-    expectBudgetError(
+    expectDomainError(
       () =>
         createCategory(wsA, {
           groupId: grpB.id,
@@ -176,10 +165,10 @@ describe('Budget & Categories module (MemberWorkspace seam)', () => {
     const moved = updateCategory(wsA, autoRollover.id, { groupId: grpA2.id });
     expect(moved.groupId).toBe(grpA2.id);
 
-    expectBudgetError(() => updateCategory(wsA, standard.id, { groupId: grpB.id }), 'NOT_FOUND');
-    expectBudgetError(() => updateCategory(wsA, standard.id, { groupId: 'no-such' }), 'NOT_FOUND');
-    expectBudgetError(() => updateCategory(wsB, standard.id, { name: 'Hijack' }), 'NOT_FOUND');
-    expectBudgetError(() => updateCategory(wsA, 'no-such', { name: 'Missing' }), 'NOT_FOUND');
+    expectDomainError(() => updateCategory(wsA, standard.id, { groupId: grpB.id }), 'NOT_FOUND');
+    expectDomainError(() => updateCategory(wsA, standard.id, { groupId: 'no-such' }), 'NOT_FOUND');
+    expectDomainError(() => updateCategory(wsB, standard.id, { name: 'Hijack' }), 'NOT_FOUND');
+    expectDomainError(() => updateCategory(wsA, 'no-such', { name: 'Missing' }), 'NOT_FOUND');
 
     // Archiving hides from default listCategoryGroups, shown with includeArchived: true
     updateCategory(wsA, explicitRollover.id, { isArchived: true });
@@ -231,15 +220,15 @@ describe('Budget & Categories module (MemberWorkspace seam)', () => {
     const splitId = 'id' in splitTx ? splitTx.id : '';
 
     // Deleting referenced category or its group -> CONFLICT suggesting archiving
-    const catErr = expectBudgetError(() => deleteCategory(wsA, groceries.id), 'CONFLICT');
+    const catErr = expectDomainError(() => deleteCategory(wsA, groceries.id), 'CONFLICT');
     expect(catErr.message).toMatch(/Archive/i);
 
-    const grpErr = expectBudgetError(() => deleteCategoryGroup(wsA, grp.id), 'CONFLICT');
+    const grpErr = expectDomainError(() => deleteCategoryGroup(wsA, grp.id), 'CONFLICT');
     expect(grpErr.message).toMatch(/Archive/i);
 
     // Cross-member / missing category delete -> NOT_FOUND
-    expectBudgetError(() => deleteCategory(wsB, groceries.id), 'NOT_FOUND');
-    expectBudgetError(() => deleteCategory(wsA, 'missing-cat'), 'NOT_FOUND');
+    expectDomainError(() => deleteCategory(wsB, groceries.id), 'NOT_FOUND');
+    expectDomainError(() => deleteCategory(wsA, 'missing-cat'), 'NOT_FOUND');
 
     // Once split transaction is removed, deletion succeeds
     deleteTransaction(wsA, splitId);
@@ -258,8 +247,8 @@ describe('Budget & Categories module (MemberWorkspace seam)', () => {
     });
 
     // Invalid month format -> VALIDATION
-    expectBudgetError(() => computeMonthlyBudget(wsA, '2026-13'), 'VALIDATION');
-    expectBudgetError(
+    expectDomainError(() => computeMonthlyBudget(wsA, '2026-13'), 'VALIDATION');
+    expectDomainError(
       () =>
         setMonthlyBudgetOverride(wsA, 'bad-month', groceries.id, {
           limitCents: 60000,
@@ -267,10 +256,10 @@ describe('Budget & Categories module (MemberWorkspace seam)', () => {
         }),
       'VALIDATION',
     );
-    expectBudgetError(() => clearMonthlyBudgetOverride(wsA, '2026-00', groceries.id), 'VALIDATION');
+    expectDomainError(() => clearMonthlyBudgetOverride(wsA, '2026-00', groceries.id), 'VALIDATION');
 
     // Missing or cross-member category -> NOT_FOUND
-    expectBudgetError(
+    expectDomainError(
       () =>
         setMonthlyBudgetOverride(wsB, '2026-03', groceries.id, {
           limitCents: 60000,
@@ -278,11 +267,11 @@ describe('Budget & Categories module (MemberWorkspace seam)', () => {
         }),
       'NOT_FOUND',
     );
-    expectBudgetError(
+    expectDomainError(
       () => clearMonthlyBudgetOverride(wsB, '2026-03', groceries.id),
       'NOT_FOUND',
     );
-    expectBudgetError(
+    expectDomainError(
       () =>
         setMonthlyBudgetOverride(wsA, '2026-03', 'missing-cat', {
           limitCents: 60000,

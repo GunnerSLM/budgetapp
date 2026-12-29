@@ -10,7 +10,7 @@ import {
 } from '../services/budgetService.js';
 import { createTransaction } from '../services/ledgerService.js';
 import { createMemberWorkspace, type MemberWorkspace } from '../services/memberWorkspace.js';
-import { DomainError, type DomainErrorCode } from '../lib/domainError.js';
+import { expectDomainError } from './helpers/expectDomainError.js';
 import {
   computeOverview,
   computeTrends,
@@ -42,17 +42,6 @@ function createAccount(ws: MemberWorkspace, name: string, openingBalanceCents = 
   });
 }
 
-function expectReportingError(fn: () => unknown, code: DomainErrorCode): DomainError {
-  try {
-    fn();
-  } catch (err) {
-    expect(err).toBeInstanceOf(DomainError);
-    expect((err as DomainError).code).toBe(code);
-    return err as DomainError;
-  }
-  throw new Error(`Expected DomainError(${code}), but no error was thrown`);
-}
-
 describe('Reporting & Cashflow module (MemberWorkspace seam)', () => {
   let sqlite: Database.Database;
   let db: AppDatabase;
@@ -76,13 +65,13 @@ describe('Reporting & Cashflow module (MemberWorkspace seam)', () => {
   });
 
   it('validates month parameters with DomainError', () => {
-    expectReportingError(() => computeOverview(wsA, '2026-13'), 'VALIDATION');
-    expectReportingError(() => computeOverview(wsA, 'not-a-month'), 'VALIDATION');
-    expectReportingError(() => computeOverview(wsA, ''), 'VALIDATION');
-    expectReportingError(() => computeTrends(wsA, 6, '2026-00'), 'VALIDATION');
-    expectReportingError(() => computeTrends(wsA, 3, '2026-06'), 'VALIDATION');
-    expectReportingError(() => computeTrends(wsA, '9', '2026-06'), 'VALIDATION');
-    expectReportingError(() => computeTrends(wsA, '', '2026-06'), 'VALIDATION');
+    expectDomainError(() => computeOverview(wsA, '2026-13'), 'VALIDATION');
+    expectDomainError(() => computeOverview(wsA, 'not-a-month'), 'VALIDATION');
+    expectDomainError(() => computeOverview(wsA, ''), 'VALIDATION');
+    expectDomainError(() => computeTrends(wsA, 6, '2026-00'), 'VALIDATION');
+    expectDomainError(() => computeTrends(wsA, 3, '2026-06'), 'VALIDATION');
+    expectDomainError(() => computeTrends(wsA, '9', '2026-06'), 'VALIDATION');
+    expectDomainError(() => computeTrends(wsA, '', '2026-06'), 'VALIDATION');
 
     expect(computeTrends(wsA, '6', '2026-06').months).toBe(6);
     expect(computeTrends(wsA, '12', '2026-06').months).toBe(12);

@@ -10,7 +10,7 @@ import {
   transactions,
 } from '../db/schema.js';
 import { createMemberWorkspace, type MemberWorkspace } from '../services/memberWorkspace.js';
-import { DomainError, type DomainErrorCode } from '../lib/domainError.js';
+import { expectDomainError } from './helpers/expectDomainError.js';
 import { createRule } from '../services/ruleEngine.js';
 import {
   commitImport,
@@ -86,17 +86,6 @@ function seedMemberFixtures(ws: MemberWorkspace, prefix: string) {
   });
 
   return { checking, savings, dining, utilities };
-}
-
-function expectImportError(fn: () => unknown, code: DomainErrorCode): DomainError {
-  try {
-    fn();
-    expect.unreachable(`Expected DomainError(${code})`);
-  } catch (err) {
-    expect(err).toBeInstanceOf(DomainError);
-    expect((err as DomainError).code).toBe(code);
-    return err as DomainError;
-  }
 }
 
 describe('Statement Import module (importService)', () => {
@@ -194,17 +183,17 @@ describe('Statement Import module (importService)', () => {
       expect(detached.accountId).toBeNull();
 
       // Cross-Member update and delete fail with NOT_FOUND
-      expectImportError(() => updateImportProfile(wsB, chase.id, { name: 'Hijack' }), 'NOT_FOUND');
-      expectImportError(() => deleteImportProfile(wsB, chase.id), 'NOT_FOUND');
+      expectDomainError(() => updateImportProfile(wsB, chase.id, { name: 'Hijack' }), 'NOT_FOUND');
+      expectDomainError(() => deleteImportProfile(wsB, chase.id), 'NOT_FOUND');
 
       // Owner Member can delete
       expect(deleteImportProfile(wsA, chase.id)).toEqual({ deleted: true, id: chase.id });
       expect(listImportProfiles(wsA).map((p) => p.id)).toEqual([amex.id]);
-      expectImportError(() => deleteImportProfile(wsA, chase.id), 'NOT_FOUND');
+      expectDomainError(() => deleteImportProfile(wsA, chase.id), 'NOT_FOUND');
     });
 
     it('rejects unknown or cross-Member accountId on profile create and update', () => {
-      expectImportError(
+      expectDomainError(
         () =>
           createImportProfile(wsA, {
             name: 'Invalid Account',
@@ -219,7 +208,7 @@ describe('Statement Import module (importService)', () => {
         'NOT_FOUND',
       );
 
-      expectImportError(
+      expectDomainError(
         () =>
           createImportProfile(wsA, {
             name: 'Cross-Member Account',
@@ -245,11 +234,11 @@ describe('Statement Import module (importService)', () => {
         skipRows: 0,
       });
 
-      expectImportError(
+      expectDomainError(
         () => updateImportProfile(wsA, profile.id, { accountId: fixturesB.checking.id }),
         'NOT_FOUND',
       );
-      expectImportError(
+      expectDomainError(
         () => updateImportProfile(wsA, 'missing-profile', { name: 'Nope' }),
         'NOT_FOUND',
       );
@@ -260,7 +249,7 @@ describe('Statement Import module (importService)', () => {
     it('rejects unknown or cross-Member accountId on previewImport', () => {
       const csv = 'Date,Payee,Amount\n2026-03-01,Coffee,-5.00';
 
-      expectImportError(
+      expectDomainError(
         () =>
           previewImport(wsA, {
             accountId: 'nonexistent-account',
@@ -270,7 +259,7 @@ describe('Statement Import module (importService)', () => {
         'NOT_FOUND',
       );
 
-      expectImportError(
+      expectDomainError(
         () =>
           previewImport(wsA, {
             accountId: fixturesB.checking.id,
@@ -294,7 +283,7 @@ describe('Statement Import module (importService)', () => {
         isActive: true,
       });
 
-      expectImportError(
+      expectDomainError(
         () =>
           commitImport(wsA, {
             accountId: fixturesB.checking.id,
@@ -303,7 +292,7 @@ describe('Statement Import module (importService)', () => {
         'NOT_FOUND',
       );
 
-      expectImportError(
+      expectDomainError(
         () =>
           commitImport(wsA, {
             accountId: fixturesA.checking.id,
@@ -315,7 +304,7 @@ describe('Statement Import module (importService)', () => {
         'VALIDATION',
       );
 
-      expectImportError(
+      expectDomainError(
         () =>
           commitImport(wsA, {
             accountId: fixturesA.checking.id,
@@ -326,7 +315,7 @@ describe('Statement Import module (importService)', () => {
         'VALIDATION',
       );
 
-      expectImportError(
+      expectDomainError(
         () =>
           commitImport(wsA, {
             accountId: fixturesA.checking.id,

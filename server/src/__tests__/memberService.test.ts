@@ -6,7 +6,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createDatabase } from '../db/index.js';
 import { accounts, categories, settings, transactions, transactionSplits } from '../db/schema.js';
-import { DomainError } from '../lib/domainError.js';
+import { expectDomainError } from './helpers/expectDomainError.js';
 import {
   createHouseholdBackupSnapshot,
   findMemberById,
@@ -98,34 +98,21 @@ describe('Household memberService', () => {
     });
 
     // Empty patch -> VALIDATION
-    expect(() => updateMember(db, owner.id, member.id, {})).toThrow(DomainError);
-    try {
-      updateMember(db, owner.id, member.id, {});
-    } catch (err) {
-      expect(err).toBeInstanceOf(DomainError);
-      expect((err as DomainError).code).toBe('VALIDATION');
-    }
+    expectDomainError(() => updateMember(db, owner.id, member.id, {}), 'VALIDATION');
 
     // Missing Member -> NOT_FOUND
-    try {
-      updateMember(db, owner.id, 'missing-member-id', { isActive: false });
-      expect.unreachable('Expected DomainError');
-    } catch (err) {
-      expect(err).toBeInstanceOf(DomainError);
-      expect((err as DomainError).code).toBe('NOT_FOUND');
-    }
+    expectDomainError(
+      () => updateMember(db, owner.id, 'missing-member-id', { isActive: false }),
+      'NOT_FOUND',
+    );
 
     // Owner self-deactivation -> VALIDATION with Glossary terminology
-    try {
-      updateMember(db, owner.id, owner.id, { isActive: false });
-      expect.unreachable('Expected DomainError');
-    } catch (err) {
-      expect(err).toBeInstanceOf(DomainError);
-      const domainErr = err as DomainError;
-      expect(domainErr.code).toBe('VALIDATION');
-      expect(domainErr.message).toContain('Member');
-      expect(domainErr.message.toLowerCase()).not.toContain('account');
-    }
+    const selfDeactivateErr = expectDomainError(
+      () => updateMember(db, owner.id, owner.id, { isActive: false }),
+      'VALIDATION',
+    );
+    expect(selfDeactivateErr.message).toContain('Member');
+    expect(selfDeactivateErr.message.toLowerCase()).not.toContain('account');
 
     // Owner can still rename themselves
     const renamedOwner = updateMember(db, owner.id, owner.id, { displayName: 'Household Owner' });
@@ -158,25 +145,15 @@ describe('Household memberService', () => {
     });
 
     // Missing Member -> NOT_FOUND
-    try {
-      removeMember(db, owner.id, 'missing-member-id');
-      expect.unreachable('Expected DomainError');
-    } catch (err) {
-      expect(err).toBeInstanceOf(DomainError);
-      expect((err as DomainError).code).toBe('NOT_FOUND');
-    }
+    expectDomainError(() => removeMember(db, owner.id, 'missing-member-id'), 'NOT_FOUND');
 
     // Owner self-removal -> VALIDATION with Glossary terminology
-    try {
-      removeMember(db, owner.id, owner.id);
-      expect.unreachable('Expected DomainError');
-    } catch (err) {
-      expect(err).toBeInstanceOf(DomainError);
-      const domainErr = err as DomainError;
-      expect(domainErr.code).toBe('VALIDATION');
-      expect(domainErr.message).toContain('Member');
-      expect(domainErr.message.toLowerCase()).not.toContain('account');
-    }
+    const selfRemoveErr = expectDomainError(
+      () => removeMember(db, owner.id, owner.id),
+      'VALIDATION',
+    );
+    expect(selfRemoveErr.message).toContain('Member');
+    expect(selfRemoveErr.message.toLowerCase()).not.toContain('account');
 
     // Seed an Account for Owner so we verify Owner's workspace survives
     db.insert(accounts)

@@ -10,7 +10,7 @@ import {
   transactionSplits,
 } from '../db/schema.js';
 import { createMemberWorkspace, type MemberWorkspace } from '../services/memberWorkspace.js';
-import { DomainError, type DomainErrorCode } from '../lib/domainError.js';
+import { expectDomainError } from './helpers/expectDomainError.js';
 import {
   applyRulesToUncategorizedTransactions,
   createRule,
@@ -76,17 +76,6 @@ function seedMemberFixtures(ws: MemberWorkspace, prefix: string) {
   });
 
   return { checking, dining, shopping };
-}
-
-function expectRuleError(fn: () => unknown, code: DomainErrorCode): DomainError {
-  try {
-    fn();
-    expect.unreachable(`Expected DomainError(${code})`);
-  } catch (err) {
-    expect(err).toBeInstanceOf(DomainError);
-    expect((err as DomainError).code).toBe(code);
-    return err as DomainError;
-  }
 }
 
 describe('Categorization Rules module (ruleEngine)', () => {
@@ -184,7 +173,7 @@ describe('Categorization Rules module (ruleEngine)', () => {
 
     it('enforces category ownership on create and update, and rejects missing/foreign rules', () => {
       // Non-existent category on create
-      expectRuleError(
+      expectDomainError(
         () =>
           createRule(wsA, {
             matchField: 'payee',
@@ -199,7 +188,7 @@ describe('Categorization Rules module (ruleEngine)', () => {
       );
 
       // Foreign member category on create
-      expectRuleError(
+      expectDomainError(
         () =>
           createRule(wsA, {
             matchField: 'payee',
@@ -224,17 +213,17 @@ describe('Categorization Rules module (ruleEngine)', () => {
       });
 
       // Foreign member cannot update or delete
-      expectRuleError(() => updateRule(wsB, rule.id, { priority: 5 }), 'NOT_FOUND');
-      expectRuleError(() => deleteRule(wsB, rule.id), 'NOT_FOUND');
-      expectRuleError(() => updateRule(wsA, 'missing-id', { priority: 5 }), 'NOT_FOUND');
-      expectRuleError(() => deleteRule(wsA, 'missing-id'), 'NOT_FOUND');
+      expectDomainError(() => updateRule(wsB, rule.id, { priority: 5 }), 'NOT_FOUND');
+      expectDomainError(() => deleteRule(wsB, rule.id), 'NOT_FOUND');
+      expectDomainError(() => updateRule(wsA, 'missing-id', { priority: 5 }), 'NOT_FOUND');
+      expectDomainError(() => deleteRule(wsA, 'missing-id'), 'NOT_FOUND');
 
       // Foreign or missing category on update
-      expectRuleError(
+      expectDomainError(
         () => updateRule(wsA, rule.id, { assignCategoryId: fixturesB.dining.id }),
         'NOT_FOUND',
       );
-      expectRuleError(
+      expectDomainError(
         () => updateRule(wsA, rule.id, { assignCategoryId: 'no-such-cat' }),
         'NOT_FOUND',
       );
@@ -252,7 +241,7 @@ describe('Categorization Rules module (ruleEngine)', () => {
 
     it('enforces safe-regex validation on create and partial update (effective matchType and pattern)', () => {
       // Unsafe ReDoS regex on create
-      expectRuleError(
+      expectDomainError(
         () =>
           createRule(wsA, {
             matchField: 'payee',
@@ -267,7 +256,7 @@ describe('Categorization Rules module (ruleEngine)', () => {
       );
 
       // Malformed regex on create
-      expectRuleError(
+      expectDomainError(
         () =>
           createRule(wsA, {
             matchField: 'payee',
@@ -291,7 +280,7 @@ describe('Categorization Rules module (ruleEngine)', () => {
         priority: 0,
         isActive: true,
       });
-      expectRuleError(
+      expectDomainError(
         () => updateRule(wsA, containsRule.id, { matchType: 'regex' }),
         'VALIDATION',
       );
@@ -306,11 +295,11 @@ describe('Categorization Rules module (ruleEngine)', () => {
         priority: 0,
         isActive: true,
       });
-      expectRuleError(
+      expectDomainError(
         () => updateRule(wsA, regexRule.id, { pattern: '(a+)+$' }),
         'VALIDATION',
       );
-      expectRuleError(
+      expectDomainError(
         () => updateRule(wsA, regexRule.id, { pattern: '[unclosed' }),
         'VALIDATION',
       );

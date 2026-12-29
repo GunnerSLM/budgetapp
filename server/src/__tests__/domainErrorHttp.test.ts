@@ -16,6 +16,16 @@ const memberHeaders = {
   'Remote-Name': 'Bob Member',
 };
 
+function createTestApp(db: AppDatabase) {
+  return createApp(db, {
+    clientDistDir: null,
+    authConfig: {
+      trustProxy: true,
+      nodeEnv: 'production',
+    },
+  });
+}
+
 describe('Central HTTP DomainError translation seam (app.onError)', () => {
   let sqlite: Database.Database;
   let db: AppDatabase;
@@ -23,13 +33,7 @@ describe('Central HTTP DomainError translation seam (app.onError)', () => {
 
   beforeEach(async () => {
     ({ sqlite, db } = createDatabase(':memory:'));
-    app = createApp(db, {
-      clientDistDir: null,
-      authConfig: {
-        trustProxy: true,
-        nodeEnv: 'production',
-      },
-    });
+    app = createTestApp(db);
 
     await app.request('/api/me', { headers: ownerHeaders });
     await app.request('/api/me', { headers: memberHeaders });
@@ -141,10 +145,7 @@ describe('Central HTTP DomainError translation seam (app.onError)', () => {
 
   it('translates unguarded DomainError thrown from a route handler directly via app.onError', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const freshApp = createApp(db, {
-      clientDistDir: null,
-      authConfig: { trustProxy: true, nodeEnv: 'production' },
-    });
+    const freshApp = createTestApp(db);
 
     freshApp.get('/api/_test/domain-validation', () => {
       throw new DomainError('VALIDATION', 'Invalid domain input');
@@ -173,10 +174,7 @@ describe('Central HTTP DomainError translation seam (app.onError)', () => {
 
   it('returns sanitized 500 and logs unexpected non-DomainError failures', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const freshApp = createApp(db, {
-      clientDistDir: null,
-      authConfig: { trustProxy: true, nodeEnv: 'production' },
-    });
+    const freshApp = createTestApp(db);
 
     freshApp.get('/api/_test/unexpected-boom', () => {
       throw new Error('SQLITE_CORRUPT: secret internal detail');
