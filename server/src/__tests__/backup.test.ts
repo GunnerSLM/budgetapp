@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import Database from 'better-sqlite3';
 import { createDatabase } from '../db/index.js';
 import { createApp } from '../app.js';
@@ -10,6 +10,7 @@ describe('Owner-only SQLite backup endpoint (GET /api/owner/backup)', () => {
   const tempDirs: string[] = [];
 
   afterEach(() => {
+    vi.restoreAllMocks();
     for (const dir of tempDirs.splice(0)) {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -83,10 +84,10 @@ describe('Owner-only SQLite backup endpoint (GET /api/owner/backup)', () => {
       expect(forbiddenRes.status).toBe(403);
       expect(await forbiddenRes.json()).toEqual({ error: 'Owner access required' });
 
-      // Track temp backup dirs before request
-      const beforeTempDirs = new Set(
-        fs.readdirSync(os.tmpdir()).filter((entry) => entry.startsWith('budgetapp-backup-')),
-      );
+      // Isolate os.tmpdir() to a test-owned directory so parallel tests cannot race on cleanup checks
+      const backupTmpRoot = path.join(workDir, 'tmp');
+      fs.mkdirSync(backupTmpRoot);
+      vi.spyOn(os, 'tmpdir').mockReturnValue(backupTmpRoot);
 
       // Owner downloads backup -> 200 with valid SQLite file
       const backupRes = await app.request('/api/owner/backup', {
@@ -107,10 +108,7 @@ describe('Owner-only SQLite backup endpoint (GET /api/owner/backup)', () => {
       expect(bytes.subarray(0, 16).toString('utf8')).toBe('SQLite format 3\0');
 
       // Verify temp directory created during backup was cleaned up
-      const afterTempDirs = fs
-        .readdirSync(os.tmpdir())
-        .filter((entry) => entry.startsWith('budgetapp-backup-') && !beforeTempDirs.has(entry));
-      expect(afterTempDirs).toEqual([]);
+      expect(fs.readdirSync(backupTmpRoot)).toEqual([]);
 
       // Write downloaded bytes to a file and open with better-sqlite3 to verify integrity and contents
       const restoredPath = path.join(workDir, 'restored.db');

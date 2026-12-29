@@ -64,7 +64,7 @@ BudgetApp is a **personal, local-first budgeting web application** designed for 
 | **Backend API** | Hono (Node.js + TypeScript) | Lightweight, typed REST API |
 | **Database** | SQLite (`better-sqlite3`) + Drizzle ORM | Single local file (`data/budget.db`), WAL mode, migrations |
 | **Validation** | Zod | Shared request/response validation schemas |
-| **Import Parsing** | PapaParse (CSV) + lightweight OFX/QFX parser | Client-side preview or server-side parsing with dry-run |
+| **Import Parsing** | Custom zero-dependency CSV + OFX/QFX parser (`server/src/services/importService.ts`) | Server-side parsing with dry-run preview and atomic commit |
 
 ### Repository Layout
 ```text

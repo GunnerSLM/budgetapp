@@ -35,6 +35,10 @@ const DISALLOWED_ROUTE_ERROR_PATTERNS: readonly RegExp[] = [
   /\binstanceof\s+[A-Z]\w*Error\b/,
 ];
 const DISALLOWED_SERVICE_ERROR_MAPPER_PATTERN = /\b[a-z]\w*ErrorStatus\b/;
+const SERVICE_ERROR_CLASS_PATTERN = /\bclass\s+([A-Z]\w*Error)\s+extends\s+Error\b/g;
+const ALLOWED_SERVICE_ERROR_CLASSES = new Map<string, ReadonlySet<string>>([
+  ['memberWorkspace.ts', new Set(['WorkspaceOwnershipError'])],
+]);
 
 function findDisallowedRouteErrorHandling(relPath: string, source: string): string[] {
   const hits: string[] = [];
@@ -50,9 +54,20 @@ function findDisallowedRouteErrorHandling(relPath: string, source: string): stri
   return hits;
 }
 
-function findDisallowedServiceErrorMappers(source: string): string[] {
-  const match = source.match(DISALLOWED_SERVICE_ERROR_MAPPER_PATTERN);
-  return match ? [match[0]] : [];
+function findDisallowedServiceErrorDefinitions(relPath: string, source: string): string[] {
+  const hits: string[] = [];
+  const mapperMatch = source.match(DISALLOWED_SERVICE_ERROR_MAPPER_PATTERN);
+  if (mapperMatch) {
+    hits.push(mapperMatch[0]);
+  }
+  const allowedClasses = ALLOWED_SERVICE_ERROR_CLASSES.get(relPath);
+  for (const match of source.matchAll(SERVICE_ERROR_CLASS_PATTERN)) {
+    const className = match[1];
+    if (!allowedClasses?.has(className)) {
+      hits.push(`class ${className}`);
+    }
+  }
+  return hits;
 }
 
 function findDisallowedAdminVocabulary(relPath: string, source: string): string[] {
@@ -257,10 +272,22 @@ describe('architecture check helpers', () => {
       ),
     ).toEqual([]);
     expect(
-      findDisallowedServiceErrorMappers('export function ledgerErrorStatus(err) { return 400; }'),
-    ).toEqual(['ledgerErrorStatus']);
+      findDisallowedServiceErrorDefinitions(
+        'ledgerService.ts',
+        'export class LedgerError extends Error {}\nexport function ledgerErrorStatus(err) { return 400; }',
+      ),
+    ).toEqual(['ledgerErrorStatus', 'class LedgerError']);
     expect(
-      findDisallowedServiceErrorMappers("throw new DomainError('NOT_FOUND', 'Account not found');"),
+      findDisallowedServiceErrorDefinitions(
+        'memberWorkspace.ts',
+        'export class WorkspaceOwnershipError extends Error {}',
+      ),
+    ).toEqual([]);
+    expect(
+      findDisallowedServiceErrorDefinitions(
+        'ledgerService.ts',
+        "throw new DomainError('NOT_FOUND', 'Account not found');",
+      ),
     ).toEqual([]);
   });
 });
@@ -393,7 +420,7 @@ describe('server architecture guardrails', () => {
     for (const filePath of walkTsFiles(SERVICES_DIR)) {
       const relPath = path.relative(SERVICES_DIR, filePath).replaceAll(path.sep, '/');
       const source = fs.readFileSync(filePath, 'utf8');
-      const hits = findDisallowedServiceErrorMappers(source);
+      const hits = findDisallowedServiceErrorDefinitions(relPath, source);
       if (hits.length > 0) {
         serviceViolations.push(`${relPath}: ${hits.join(', ')}`);
       }
@@ -401,7 +428,7 @@ describe('server architecture guardrails', () => {
 
     expect(
       serviceViolations,
-      'Domain services must throw DomainError instead of defining per-domain *ErrorStatus mappers',
+      'Domain services must throw shared DomainError instead of defining per-domain error classes or *ErrorStatus mappers',
     ).toEqual([]);
   });
 });
