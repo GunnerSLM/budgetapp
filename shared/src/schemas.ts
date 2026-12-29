@@ -595,6 +595,7 @@ export interface TrendsAccountCashflowItem {
   accountName: string;
   accountType: AccountType;
   isArchived: boolean;
+  color: string;
   totalIncomeCents: number;
   totalSpentCents: number;
   netSavingsCents: number;

@@ -205,7 +205,7 @@ export function computeTrends(
 
   // Build per-Account monthly cashflow & income series from the same normalized cashflow pass
   const allAccounts = workspace.findAll(accounts);
-  const cashflowByAccount: TrendsAccountCashflowItem[] = [];
+  const rawCashflowByAccount: Omit<TrendsAccountCashflowItem, 'color'>[] = [];
   const rawIncomeByAccount: Omit<TrendsIncomeByAccountItem, 'color'>[] = [];
 
   for (const acc of allAccounts) {
@@ -227,7 +227,7 @@ export function computeTrends(
 
     const accIncomeCents = monthlySeries.reduce((accSum, p) => accSum + p.incomeCents, 0);
     const accSpentCents = monthlySeries.reduce((accSum, p) => accSum + p.spentCents, 0);
-    cashflowByAccount.push({
+    rawCashflowByAccount.push({
       accountId: acc.id,
       accountName: acc.name,
       accountType: acc.type,
@@ -254,7 +254,7 @@ export function computeTrends(
     }
   }
 
-  cashflowByAccount.sort((a, b) => {
+  rawCashflowByAccount.sort((a, b) => {
     const activityDiff =
       Math.abs(b.totalIncomeCents) +
       Math.abs(b.totalSpentCents) -
@@ -264,6 +264,11 @@ export function computeTrends(
     if (nameDiff !== 0) return nameDiff;
     return a.accountId.localeCompare(b.accountId);
   });
+
+  const cashflowByAccount: TrendsAccountCashflowItem[] = rawCashflowByAccount.map((item, idx) => ({
+    ...item,
+    color: FALLBACK_COLORS[idx % FALLBACK_COLORS.length],
+  }));
 
   rawIncomeByAccount.sort((a, b) => {
     const diff = b.totalIncomeCents - a.totalIncomeCents;

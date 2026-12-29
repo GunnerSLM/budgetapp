@@ -23,7 +23,7 @@ import {
 } from '@budgetapp/shared';
 import { useSettings, useTrends } from '../hooks/useApi';
 import { Badge, Button, Card, QueryErrorState } from '../components/ui';
-import { IncomeByAccountChart } from '../components/IncomeByAccountChart';
+import { AccountOverlayChart } from '../components/AccountOverlayChart';
 import { PageSkeleton } from '../components/Skeletons';
 import {
   applyTrendsAccountParam,
@@ -32,12 +32,16 @@ import {
   formatAccountSeriesLabel,
   formatCompactAxis,
   formatShortMonth,
+  getAccountsForOverlayMetric,
+  getOverlayMetricFromView,
   getTrendsChartLayout,
+  overlayMetricToView,
   parseTrendsAccountParam,
   parseTrendsViewParam,
   pruneHiddenAccountIds,
   resolveSelectedCashflowAccount,
   toggleHiddenAccountId,
+  type AccountOverlayMetric,
   type TrendsCardView,
 } from '../lib/trendsChart';
 
@@ -130,14 +134,16 @@ export function TrendsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {
     return buildCashflowChartData(series, locale, spansMultipleYears);
   }, [trends, selectedCashflowAccount, locale, spansMultipleYears]);
 
-  const incomeByAccount = useMemo(
-    () => trends?.incomeByAccount ?? [],
-    [trends?.incomeByAccount],
+  const overlayMetric = getOverlayMetricFromView(cardView);
+
+  const overlayAccounts = useMemo(
+    () => (overlayMetric ? getAccountsForOverlayMetric(cashflowByAccount, overlayMetric) : []),
+    [cashflowByAccount, overlayMetric],
   );
 
   const effectiveHiddenAccountIds = useMemo(
-    () => pruneHiddenAccountIds(hiddenAccountIds, incomeByAccount),
-    [hiddenAccountIds, incomeByAccount],
+    () => pruneHiddenAccountIds(hiddenAccountIds, cashflowByAccount),
+    [hiddenAccountIds, cashflowByAccount],
   );
 
   useEffect(() => {
@@ -152,6 +158,10 @@ export function TrendsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {
 
   const handleShowAllAccounts = () => {
     setHiddenAccountIds(new Set());
+  };
+
+  const handleChangeOverlayMetric = (metric: AccountOverlayMetric) => {
+    setCardView(overlayMetricToView(metric));
   };
 
   const categoryTrendData = useMemo(() => {
@@ -297,17 +307,21 @@ export function TrendsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {
             </Card>
           </div>
 
-          {/* Monthly Cashflow / Income by Account Chart */}
+          {/* Monthly Cashflow / By Account Overlay Chart */}
           <Card className="p-4 sm:p-6 overflow-hidden">
             <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
               <div>
                 <h2 className="text-sm font-semibold text-ink">Monthly Cashflow</h2>
                 <p className="text-xs text-ink-muted mt-0.5">
-                  {cardView === 'income-by-account'
+                  {overlayMetric === 'income'
                     ? 'Monthly income overlaid by Account (transfers excluded)'
-                    : selectedCashflowAccount
-                      ? `${formatAccountSeriesLabel(selectedCashflowAccount.accountName, selectedCashflowAccount.isArchived)} · Income vs. expenses with net monthly savings (transfers excluded)`
-                      : 'Income vs. expenses with net monthly savings'}
+                    : overlayMetric === 'expenses'
+                      ? 'Monthly expenses overlaid by Account (transfers excluded)'
+                      : overlayMetric === 'net'
+                        ? 'Monthly net cashflow overlaid by Account (transfers excluded)'
+                        : selectedCashflowAccount
+                          ? `${formatAccountSeriesLabel(selectedCashflowAccount.accountName, selectedCashflowAccount.isArchived)} · Income vs. expenses with net monthly savings (transfers excluded)`
+                          : 'Income vs. expenses with net monthly savings'}
                 </p>
               </div>
               <div
@@ -317,17 +331,27 @@ export function TrendsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {
               >
                 {(
                   [
-                    { id: 'cashflow', label: 'Cashflow' },
-                    { id: 'income-by-account', label: 'Income by Account' },
+                    {
+                      id: 'cashflow',
+                      label: 'Cashflow',
+                      isActive: overlayMetric === null,
+                      onSelect: () => setCardView('cashflow'),
+                    },
+                    {
+                      id: 'by-account',
+                      label: 'By Account',
+                      isActive: overlayMetric !== null,
+                      onSelect: () => setCardView(overlayMetric ? cardView : 'income-by-account'),
+                    },
                   ] as const
                 ).map((tab) => (
                   <button
                     key={tab.id}
                     type="button"
-                    aria-pressed={cardView === tab.id}
-                    onClick={() => setCardView(tab.id)}
+                    aria-pressed={tab.isActive}
+                    onClick={tab.onSelect}
                     className={`flex-1 sm:flex-initial min-h-[44px] sm:min-h-0 rounded-lg px-3 py-2 sm:py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                      cardView === tab.id
+                      tab.isActive
                         ? 'bg-sage text-white'
                         : 'text-ink-muted hover:text-ink hover:bg-surface-subtle'
                     }`}
@@ -338,7 +362,7 @@ export function TrendsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {
               </div>
             </div>
 
-            {cardView === 'cashflow' ? (
+            {overlayMetric === null ? (
               <>
                 {cashflowByAccount.length > 0 && (
                   <div
@@ -519,9 +543,11 @@ export function TrendsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {
                 </div>
               </>
             ) : (
-              <IncomeByAccountChart
-                accounts={incomeByAccount}
+              <AccountOverlayChart
+                accounts={overlayAccounts}
                 months={trends.monthlyCashflow}
+                metric={overlayMetric}
+                onChangeMetric={handleChangeOverlayMetric}
                 hiddenAccountIds={effectiveHiddenAccountIds}
                 onToggleAccount={handleToggleAccount}
                 onShowAll={handleShowAllAccounts}

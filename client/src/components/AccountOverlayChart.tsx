@@ -3,6 +3,7 @@ import {
   Area,
   AreaChart,
   CartesianGrid,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -10,23 +11,26 @@ import {
 } from 'recharts';
 import {
   formatCents,
-  type TrendsIncomeByAccountItem,
+  type TrendsAccountCashflowItem,
   type TrendsMonthlyPoint,
 } from '@budgetapp/shared';
 import { Button } from './ui';
 import {
-  buildIncomeByAccountChartData,
-  buildIncomeByAccountTooltipData,
+  buildAccountOverlayChartData,
+  buildAccountOverlayTooltipData,
   formatAccountSeriesLabel,
   formatCompactAxis,
-  getVisibleIncomeAccounts,
-  type IncomeByAccountChartRow,
+  getVisibleOverlayAccounts,
+  type AccountOverlayChartRow,
+  type AccountOverlayMetric,
   type TrendsChartLayout,
 } from '../lib/trendsChart';
 
-interface IncomeByAccountChartProps {
-  accounts: readonly TrendsIncomeByAccountItem[];
+interface AccountOverlayChartProps {
+  accounts: readonly TrendsAccountCashflowItem[];
   months: ReadonlyArray<Pick<TrendsMonthlyPoint, 'month'>>;
+  metric: AccountOverlayMetric;
+  onChangeMetric: (metric: AccountOverlayMetric) => void;
   hiddenAccountIds: ReadonlySet<string>;
   onToggleAccount: (accountId: string) => void;
   onShowAll: () => void;
@@ -37,9 +41,40 @@ interface IncomeByAccountChartProps {
   chartLayout: TrendsChartLayout;
 }
 
-export function IncomeByAccountChart({
+const METRIC_OPTIONS: ReadonlyArray<{
+  id: AccountOverlayMetric;
+  label: string;
+  emptyTitle: string;
+  emptyDescription: (months: 6 | 12) => string;
+}> = [
+  {
+    id: 'income',
+    label: 'Income',
+    emptyTitle: 'No income recorded',
+    emptyDescription: (m) =>
+      `No income transactions were recorded across your Accounts in the selected ${m}-month window.`,
+  },
+  {
+    id: 'expenses',
+    label: 'Expenses',
+    emptyTitle: 'No expenses recorded',
+    emptyDescription: (m) =>
+      `No expense transactions were recorded across your Accounts in the selected ${m}-month window.`,
+  },
+  {
+    id: 'net',
+    label: 'Net',
+    emptyTitle: 'No cashflow recorded',
+    emptyDescription: (m) =>
+      `No net cashflow activity was recorded across your Accounts in the selected ${m}-month window.`,
+  },
+];
+
+export function AccountOverlayChart({
   accounts,
   months,
+  metric,
+  onChangeMetric,
   hiddenAccountIds,
   onToggleAccount,
   onShowAll,
@@ -48,85 +83,109 @@ export function IncomeByAccountChart({
   windowMonths,
   spansMultipleYears,
   chartLayout,
-}: IncomeByAccountChartProps) {
-  const incomeGradientPrefix = useId();
+}: AccountOverlayChartProps) {
+  const gradientPrefix = useId();
+  const metricMeta = METRIC_OPTIONS.find((m) => m.id === metric) ?? METRIC_OPTIONS[0];
+  const showSign = metric === 'net';
 
   const visibleAccounts = useMemo(
-    () => getVisibleIncomeAccounts(accounts, hiddenAccountIds),
+    () => getVisibleOverlayAccounts(accounts, hiddenAccountIds),
     [accounts, hiddenAccountIds],
   );
 
   const gradientIdByAccountId = useMemo(
-    () => new Map(accounts.map((acc, idx) => [acc.accountId, `${incomeGradientPrefix}-${idx}`])),
-    [accounts, incomeGradientPrefix],
+    () => new Map(accounts.map((acc, idx) => [acc.accountId, `${gradientPrefix}-${idx}`])),
+    [accounts, gradientPrefix],
   );
 
   const chartData = useMemo(
-    () => buildIncomeByAccountChartData(months, visibleAccounts, locale, spansMultipleYears),
-    [months, visibleAccounts, locale, spansMultipleYears],
+    () => buildAccountOverlayChartData(months, visibleAccounts, metric, locale, spansMultipleYears),
+    [months, visibleAccounts, metric, locale, spansMultipleYears],
   );
-
-  if (accounts.length === 0) {
-    return (
-      <div className="flex h-[240px] sm:h-[280px] flex-col items-center justify-center rounded-xl border border-dashed border-border-soft bg-surface-subtle/40 px-4 text-center">
-        <h3 className="text-sm font-semibold text-ink">No income recorded</h3>
-        <p className="mt-1 max-w-sm text-xs text-ink-muted">
-          No income transactions were recorded across your Accounts in the selected{' '}
-          {windowMonths}-month window.
-        </p>
-      </div>
-    );
-  }
 
   const hasHiddenAccounts = visibleAccounts.length < accounts.length;
 
   return (
     <>
-      <div
-        className="flex flex-wrap items-center gap-2 mb-4"
-        role="group"
-        aria-label="Toggle Account series"
-      >
-        {accounts.map((acc) => {
-          const isHidden = hiddenAccountIds.has(acc.accountId);
-          const label = formatAccountSeriesLabel(acc.accountName, acc.isArchived);
-          return (
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div
+          className="inline-flex rounded-xl border border-border-soft bg-surface-subtle/60 p-1"
+          role="group"
+          aria-label="Overlay metric"
+        >
+          {METRIC_OPTIONS.map((opt) => (
             <button
-              key={acc.accountId}
+              key={opt.id}
               type="button"
-              aria-pressed={!isHidden}
-              onClick={() => onToggleAccount(acc.accountId)}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-2 sm:py-1 min-h-[44px] sm:min-h-0 text-xs font-medium transition-colors cursor-pointer ${
-                isHidden
-                  ? 'border-border-soft/60 bg-surface-subtle/50 text-ink-muted opacity-55 line-through hover:opacity-80'
-                  : 'border-border-soft bg-surface text-ink hover:bg-surface-subtle'
+              aria-pressed={metric === opt.id}
+              onClick={() => onChangeMetric(opt.id)}
+              className={`min-h-[44px] sm:min-h-0 rounded-lg px-3 py-2 sm:py-1 text-xs font-medium transition-colors cursor-pointer ${
+                metric === opt.id
+                  ? 'bg-surface text-ink shadow-xs'
+                  : 'text-ink-muted hover:text-ink'
               }`}
             >
-              <span
-                className="h-2.5 w-2.5 shrink-0 rounded-full"
-                style={{ backgroundColor: acc.color }}
-              />
-              <span>{label}</span>
+              {opt.label}
             </button>
-          );
-        })}
+          ))}
+        </div>
 
-        {hasHiddenAccounts && (
-          <button
-            type="button"
-            onClick={onShowAll}
-            className="inline-flex items-center rounded-full px-3 py-2 sm:py-1 min-h-[44px] sm:min-h-0 text-xs font-medium text-sage hover:bg-sage-soft transition-colors cursor-pointer"
+        {accounts.length > 0 && (
+          <div
+            className="flex flex-wrap items-center gap-2"
+            role="group"
+            aria-label="Toggle Account series"
           >
-            Show all
-          </button>
+            {accounts.map((acc) => {
+              const isHidden = hiddenAccountIds.has(acc.accountId);
+              const label = formatAccountSeriesLabel(acc.accountName, acc.isArchived);
+              return (
+                <button
+                  key={acc.accountId}
+                  type="button"
+                  aria-pressed={!isHidden}
+                  onClick={() => onToggleAccount(acc.accountId)}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-2 sm:py-1 min-h-[44px] sm:min-h-0 text-xs font-medium transition-colors cursor-pointer ${
+                    isHidden
+                      ? 'border-border-soft/60 bg-surface-subtle/50 text-ink-muted opacity-55 line-through hover:opacity-80'
+                      : 'border-border-soft bg-surface text-ink hover:bg-surface-subtle'
+                  }`}
+                >
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: acc.color }}
+                  />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+
+            {hasHiddenAccounts && (
+              <button
+                type="button"
+                onClick={onShowAll}
+                className="inline-flex items-center rounded-full px-3 py-2 sm:py-1 min-h-[44px] sm:min-h-0 text-xs font-medium text-sage hover:bg-sage-soft transition-colors cursor-pointer"
+              >
+                Show all
+              </button>
+            )}
+          </div>
         )}
       </div>
 
-      {visibleAccounts.length === 0 ? (
+      {accounts.length === 0 ? (
+        <div className="flex h-[240px] sm:h-[280px] flex-col items-center justify-center rounded-xl border border-dashed border-border-soft bg-surface-subtle/40 px-4 text-center">
+          <h3 className="text-sm font-semibold text-ink">{metricMeta.emptyTitle}</h3>
+          <p className="mt-1 max-w-sm text-xs text-ink-muted">
+            {metricMeta.emptyDescription(windowMonths)}
+          </p>
+        </div>
+      ) : visibleAccounts.length === 0 ? (
         <div className="flex h-[240px] sm:h-[280px] flex-col items-center justify-center rounded-xl border border-dashed border-border-soft bg-surface-subtle/40 px-4 text-center">
           <h3 className="text-sm font-semibold text-ink">All Accounts hidden</h3>
           <p className="mt-1 max-w-sm text-xs text-ink-muted">
-            Select one or more Accounts in the legend above to compare monthly income.
+            Select one or more Accounts in the legend above to compare monthly{' '}
+            {metricMeta.label.toLowerCase()}.
           </p>
           <div className="mt-4">
             <Button variant="secondary" onClick={onShowAll}>
@@ -162,6 +221,9 @@ export function IncomeByAccountChart({
                 strokeDasharray="3 3"
                 vertical={false}
               />
+              {metric === 'net' && (
+                <ReferenceLine y={0} stroke="var(--border-soft)" strokeWidth={1.5} />
+              )}
               <XAxis
                 dataKey="label"
                 axisLine={false}
@@ -181,8 +243,8 @@ export function IncomeByAccountChart({
               <Tooltip
                 content={({ active, payload }) => {
                   if (!active || !payload?.length) return null;
-                  const pt = payload[0].payload as IncomeByAccountChartRow;
-                  const tooltip = buildIncomeByAccountTooltipData(visibleAccounts, pt.month);
+                  const pt = payload[0].payload as AccountOverlayChartRow;
+                  const tooltip = buildAccountOverlayTooltipData(visibleAccounts, pt.month, metric);
                   return (
                     <div className="rounded-xl border border-border-soft bg-surface px-3.5 py-2.5 text-xs shadow-lg">
                       <div className="font-semibold text-ink mb-1.5">{pt.label}</div>
@@ -200,14 +262,20 @@ export function IncomeByAccountChart({
                               {row.label}
                             </span>
                             <span className="font-medium text-ink">
-                              {formatCents(row.incomeCents, currency, locale)}
+                              {formatCents(row.amountCents, currency, locale, { showSign })}
                             </span>
                           </div>
                         ))}
                         <div className="flex items-center justify-between gap-5 border-t border-border-soft pt-1">
                           <span className="text-ink-muted font-medium">Total</span>
-                          <span className="font-semibold text-sage">
-                            {formatCents(tooltip.totalIncomeCents, currency, locale)}
+                          <span
+                            className={`font-semibold ${
+                              metric === 'expenses' || (metric === 'net' && tooltip.totalCents < 0)
+                                ? 'text-terracotta'
+                                : 'text-sage'
+                            }`}
+                          >
+                            {formatCents(tooltip.totalCents, currency, locale, { showSign })}
                           </span>
                         </div>
                       </div>

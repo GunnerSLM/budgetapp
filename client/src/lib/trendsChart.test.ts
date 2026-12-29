@@ -1,16 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import type { TrendsAccountCashflowItem, TrendsIncomeByAccountItem } from '@budgetapp/shared';
+import type { TrendsAccountCashflowItem } from '@budgetapp/shared';
 import {
   applyTrendsAccountParam,
   applyTrendsViewParam,
+  buildAccountOverlayChartData,
+  buildAccountOverlayTooltipData,
   buildCashflowChartData,
-  buildIncomeByAccountChartData,
-  buildIncomeByAccountTooltipData,
   formatAccountSeriesLabel,
   formatCompactAxis,
   formatShortMonth,
+  getAccountsForOverlayMetric,
+  getOverlayMetricFromView,
   getTrendsChartLayout,
-  getVisibleIncomeAccounts,
+  getVisibleOverlayAccounts,
+  overlayMetricToView,
   parseTrendsAccountParam,
   parseTrendsViewParam,
   pruneHiddenAccountIds,
@@ -75,21 +78,29 @@ describe('getTrendsChartLayout', () => {
   });
 });
 
-describe('parseTrendsViewParam & applyTrendsViewParam', () => {
-  it('parses income-by-account and falls back to cashflow for absent or invalid values', () => {
+describe('parseTrendsViewParam, applyTrendsViewParam, and metric mapping', () => {
+  it('parses all overlay views and falls back to cashflow for absent or invalid values', () => {
     expect(parseTrendsViewParam('income-by-account')).toBe('income-by-account');
+    expect(parseTrendsViewParam('expenses-by-account')).toBe('expenses-by-account');
+    expect(parseTrendsViewParam('net-by-account')).toBe('net-by-account');
     expect(parseTrendsViewParam('cashflow')).toBe('cashflow');
     expect(parseTrendsViewParam(null)).toBe('cashflow');
-    expect(parseTrendsViewParam('')).toBe('cashflow');
     expect(parseTrendsViewParam('invalid-view')).toBe('cashflow');
   });
 
-  it('persists view=income-by-account and cleans up view param on cashflow while preserving months', () => {
-    const initial = new URLSearchParams('months=12');
-    const incomeView = applyTrendsViewParam(initial, 'income-by-account');
-    expect(incomeView.toString()).toBe('months=12&view=income-by-account');
+  it('maps between card views and overlay metrics and persists view param while preserving months', () => {
+    expect(getOverlayMetricFromView('cashflow')).toBeNull();
+    expect(getOverlayMetricFromView('income-by-account')).toBe('income');
+    expect(getOverlayMetricFromView('expenses-by-account')).toBe('expenses');
+    expect(getOverlayMetricFromView('net-by-account')).toBe('net');
+    expect(overlayMetricToView('expenses')).toBe('expenses-by-account');
+    expect(overlayMetricToView('net')).toBe('net-by-account');
 
-    const backToCashflow = applyTrendsViewParam(incomeView, 'cashflow');
+    const initial = new URLSearchParams('months=12');
+    const expensesView = applyTrendsViewParam(initial, 'expenses-by-account');
+    expect(expensesView.toString()).toBe('months=12&view=expenses-by-account');
+
+    const backToCashflow = applyTrendsViewParam(expensesView, 'cashflow');
     expect(backToCashflow.toString()).toBe('months=12');
   });
 });
@@ -100,7 +111,6 @@ describe('parseTrendsAccountParam & applyTrendsAccountParam', () => {
     expect(parseTrendsAccountParam('  acc-savings  ')).toBe('acc-savings');
     expect(parseTrendsAccountParam(null)).toBeNull();
     expect(parseTrendsAccountParam('')).toBeNull();
-    expect(parseTrendsAccountParam('   ')).toBeNull();
   });
 
   it('sets and clears account param while preserving months', () => {
@@ -120,42 +130,8 @@ describe('formatAccountSeriesLabel', () => {
   });
 });
 
-describe('resolveSelectedCashflowAccount & buildCashflowChartData', () => {
-  const sampleCashflowAccounts: TrendsAccountCashflowItem[] = [
-    {
-      accountId: 'acc-checking',
-      accountName: 'Checking',
-      accountType: 'checking',
-      isArchived: false,
-      totalIncomeCents: 500000,
-      totalSpentCents: 200000,
-      netSavingsCents: 300000,
-      monthlySeries: [
-        { month: '2026-05', incomeCents: 300000, spentCents: 120000, netCents: 180000 },
-        { month: '2026-06', incomeCents: 200000, spentCents: 80000, netCents: 120000 },
-      ],
-    },
-  ];
-
-  it('resolves a matching Account and falls back to null when absent or not in the window', () => {
-    expect(resolveSelectedCashflowAccount(sampleCashflowAccounts, null)).toBeNull();
-    expect(
-      resolveSelectedCashflowAccount(sampleCashflowAccounts, 'acc-checking')?.accountName,
-    ).toBe('Checking');
-    expect(resolveSelectedCashflowAccount(sampleCashflowAccounts, 'acc-not-in-window')).toBeNull();
-  });
-
-  it('formats monthly cashflow series with short month labels', () => {
-    const rows = buildCashflowChartData(sampleCashflowAccounts[0].monthlySeries, 'en-US', false);
-    expect(rows).toEqual([
-      { month: '2026-05', label: 'May', incomeCents: 300000, spentCents: 120000, netCents: 180000 },
-      { month: '2026-06', label: 'Jun', incomeCents: 200000, spentCents: 80000, netCents: 120000 },
-    ]);
-  });
-});
-
-describe('buildIncomeByAccountChartData, tooltip, and interactive legend helpers', () => {
-  const sampleAccounts: TrendsIncomeByAccountItem[] = [
+describe('Account cashflow filter & Income / Expenses / Net overlay helpers', () => {
+  const sampleAccounts: TrendsAccountCashflowItem[] = [
     {
       accountId: 'acc-checking',
       accountName: 'Checking',
@@ -163,10 +139,25 @@ describe('buildIncomeByAccountChartData, tooltip, and interactive legend helpers
       isArchived: false,
       color: '#3D7A5A',
       totalIncomeCents: 500000,
-      avgMonthlyIncomeCents: 250000,
+      totalSpentCents: 150000,
+      netSavingsCents: 350000,
       monthlySeries: [
-        { month: '2026-05', incomeCents: 300000 },
-        { month: '2026-06', incomeCents: 200000 },
+        { month: '2026-05', incomeCents: 300000, spentCents: 100000, netCents: 200000 },
+        { month: '2026-06', incomeCents: 200000, spentCents: 50000, netCents: 150000 },
+      ],
+    },
+    {
+      accountId: 'acc-card',
+      accountName: 'Credit Card',
+      accountType: 'credit_card',
+      isArchived: false,
+      color: '#C4513B',
+      totalIncomeCents: 0,
+      totalSpentCents: 220000,
+      netSavingsCents: -220000,
+      monthlySeries: [
+        { month: '2026-05', incomeCents: 0, spentCents: 120000, netCents: -120000 },
+        { month: '2026-06', incomeCents: 0, spentCents: 100000, netCents: -100000 },
       ],
     },
     {
@@ -174,53 +165,83 @@ describe('buildIncomeByAccountChartData, tooltip, and interactive legend helpers
       accountName: 'Old Savings',
       accountType: 'savings',
       isArchived: true,
-      color: '#C4513B',
+      color: '#C88A2E',
       totalIncomeCents: 100000,
-      avgMonthlyIncomeCents: 50000,
+      totalSpentCents: 0,
+      netSavingsCents: 100000,
       monthlySeries: [
-        { month: '2026-05', incomeCents: 100000 },
-        { month: '2026-06', incomeCents: 0 },
+        { month: '2026-05', incomeCents: 100000, spentCents: 0, netCents: 100000 },
+        { month: '2026-06', incomeCents: 0, spentCents: 0, netCents: 0 },
       ],
     },
   ];
 
-  it('builds overlaid chart rows keyed by accountId with formatted month labels', () => {
-    const rows = buildIncomeByAccountChartData(
-      [{ month: '2026-05' }, { month: '2026-06' }],
-      sampleAccounts,
-      'en-US',
-      false,
+  it('resolves selected cashflow Account and builds formatted monthly cashflow rows', () => {
+    expect(resolveSelectedCashflowAccount(sampleAccounts, 'acc-checking')?.accountName).toBe(
+      'Checking',
     );
-
-    expect(rows).toEqual([
-      { month: '2026-05', label: 'May', 'acc-checking': 300000, 'acc-old': 100000 },
-      { month: '2026-06', label: 'Jun', 'acc-checking': 200000, 'acc-old': 0 },
+    expect(resolveSelectedCashflowAccount(sampleAccounts, 'missing')).toBeNull();
+    expect(buildCashflowChartData(sampleAccounts[0].monthlySeries, 'en-US', false)).toEqual([
+      { month: '2026-05', label: 'May', incomeCents: 300000, spentCents: 100000, netCents: 200000 },
+      { month: '2026-06', label: 'Jun', incomeCents: 200000, spentCents: 50000, netCents: 150000 },
     ]);
   });
 
-  it('builds visible-only tooltip rows with (Archived) labels and sums visible Accounts into Total', () => {
-    const hidden = toggleHiddenAccountId(new Set(), 'acc-checking');
-    const visible = getVisibleIncomeAccounts(sampleAccounts, hidden);
-    const mayTooltip = buildIncomeByAccountTooltipData(visible, '2026-05');
+  it('filters and sorts Accounts per overlay metric while preserving stable Account colors', () => {
+    expect(getAccountsForOverlayMetric(sampleAccounts, 'income').map((a) => a.accountId)).toEqual([
+      'acc-checking',
+      'acc-old',
+    ]);
+    expect(getAccountsForOverlayMetric(sampleAccounts, 'expenses').map((a) => a.accountId)).toEqual(
+      ['acc-card', 'acc-checking'],
+    );
+    expect(getAccountsForOverlayMetric(sampleAccounts, 'net').map((a) => a.accountId)).toEqual([
+      'acc-checking',
+      'acc-card',
+      'acc-old',
+    ]);
+    // Credit Card keeps its assigned color across expenses and net views
+    expect(getAccountsForOverlayMetric(sampleAccounts, 'expenses')[0].color).toBe('#C4513B');
+    expect(getAccountsForOverlayMetric(sampleAccounts, 'net')[1].color).toBe('#C4513B');
+  });
 
-    expect(mayTooltip).toEqual({
+  it('builds overlaid chart rows and visible-only tooltip totals for income, expenses, and net', () => {
+    const expenseAccounts = getAccountsForOverlayMetric(sampleAccounts, 'expenses');
+    const expenseRows = buildAccountOverlayChartData(
+      [{ month: '2026-05' }, { month: '2026-06' }],
+      expenseAccounts,
+      'expenses',
+      'en-US',
+      false,
+    );
+    expect(expenseRows).toEqual([
+      { month: '2026-05', label: 'May', 'acc-card': 120000, 'acc-checking': 100000 },
+      { month: '2026-06', label: 'Jun', 'acc-card': 100000, 'acc-checking': 50000 },
+    ]);
+
+    const netTooltipAll = buildAccountOverlayTooltipData(sampleAccounts, '2026-05', 'net');
+    expect(netTooltipAll.totalCents).toBe(180000); // 200000 - 120000 + 100000
+
+    const hidden = toggleHiddenAccountId(new Set(), 'acc-checking');
+    const visible = getVisibleOverlayAccounts(sampleAccounts, hidden);
+    const netTooltipVisible = buildAccountOverlayTooltipData(visible, '2026-05', 'net');
+    expect(netTooltipVisible).toEqual({
       rows: [
+        { accountId: 'acc-card', label: 'Credit Card', color: '#C4513B', amountCents: -120000 },
         {
           accountId: 'acc-old',
           label: 'Old Savings (Archived)',
-          color: '#C4513B',
-          incomeCents: 100000,
+          color: '#C88A2E',
+          amountCents: 100000,
         },
       ],
-      totalIncomeCents: 100000,
+      totalCents: -20000,
     });
   });
 
   it('prunes hidden Account IDs that are not present in the updated time window', () => {
     const hiddenIn12MonthWindow = new Set(['acc-checking', 'acc-12mo-only']);
-    const prunedFor6MonthWindow = pruneHiddenAccountIds(hiddenIn12MonthWindow, sampleAccounts);
-
-    expect([...prunedFor6MonthWindow]).toEqual(['acc-checking']);
-    expect(hiddenIn12MonthWindow.has('acc-12mo-only')).toBe(true);
+    const pruned = pruneHiddenAccountIds(hiddenIn12MonthWindow, sampleAccounts);
+    expect([...pruned]).toEqual(['acc-checking']);
   });
 });

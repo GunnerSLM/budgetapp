@@ -1,10 +1,12 @@
-import type {
-  TrendsAccountCashflowItem,
-  TrendsIncomeByAccountItem,
-  TrendsMonthlyPoint,
-} from '@budgetapp/shared';
+import type { TrendsAccountCashflowItem, TrendsMonthlyPoint } from '@budgetapp/shared';
 
-export type TrendsCardView = 'cashflow' | 'income-by-account';
+export type AccountOverlayMetric = 'income' | 'expenses' | 'net';
+
+export type TrendsCardView =
+  | 'cashflow'
+  | 'income-by-account'
+  | 'expenses-by-account'
+  | 'net-by-account';
 
 export interface TrendsChartLayout {
   yAxisWidth: number;
@@ -67,7 +69,14 @@ export function formatCompactAxis(cents: number, currency: string, locale: strin
 }
 
 export function parseTrendsViewParam(value: string | null): TrendsCardView {
-  return value === 'income-by-account' ? 'income-by-account' : 'cashflow';
+  switch (value) {
+    case 'income-by-account':
+    case 'expenses-by-account':
+    case 'net-by-account':
+      return value;
+    default:
+      return 'cashflow';
+  }
 }
 
 export function applyTrendsViewParam(
@@ -75,12 +84,36 @@ export function applyTrendsViewParam(
   view: TrendsCardView,
 ): URLSearchParams {
   const next = new URLSearchParams(prev);
-  if (view === 'income-by-account') {
-    next.set('view', 'income-by-account');
-  } else {
+  if (view === 'cashflow') {
     next.delete('view');
+  } else {
+    next.set('view', view);
   }
   return next;
+}
+
+export function getOverlayMetricFromView(view: TrendsCardView): AccountOverlayMetric | null {
+  switch (view) {
+    case 'income-by-account':
+      return 'income';
+    case 'expenses-by-account':
+      return 'expenses';
+    case 'net-by-account':
+      return 'net';
+    default:
+      return null;
+  }
+}
+
+export function overlayMetricToView(metric: AccountOverlayMetric): TrendsCardView {
+  switch (metric) {
+    case 'income':
+      return 'income-by-account';
+    case 'expenses':
+      return 'expenses-by-account';
+    case 'net':
+      return 'net-by-account';
+  }
 }
 
 export function parseTrendsAccountParam(value: string | null): string | null {
@@ -125,25 +158,58 @@ export function buildCashflowChartData(
   }));
 }
 
-export interface IncomeByAccountChartRow {
+function getMetricPointCents(point: TrendsMonthlyPoint, metric: AccountOverlayMetric): number {
+  switch (metric) {
+    case 'income':
+      return point.incomeCents;
+    case 'expenses':
+      return point.spentCents;
+    case 'net':
+      return point.netCents;
+  }
+}
+
+export function getAccountsForOverlayMetric(
+  accounts: readonly TrendsAccountCashflowItem[],
+  metric: AccountOverlayMetric,
+): TrendsAccountCashflowItem[] {
+  const active = accounts.filter((acc) =>
+    acc.monthlySeries.some((pt) => getMetricPointCents(pt, metric) !== 0),
+  );
+  return [...active].sort((a, b) => {
+    const diff =
+      metric === 'income'
+        ? b.totalIncomeCents - a.totalIncomeCents
+        : metric === 'expenses'
+          ? b.totalSpentCents - a.totalSpentCents
+          : Math.abs(b.netSavingsCents) - Math.abs(a.netSavingsCents);
+    if (diff !== 0) return diff;
+    const nameDiff = a.accountName.localeCompare(b.accountName);
+    if (nameDiff !== 0) return nameDiff;
+    return a.accountId.localeCompare(b.accountId);
+  });
+}
+
+export interface AccountOverlayChartRow {
   month: string;
   label: string;
   [accountId: string]: number | string;
 }
 
-export function buildIncomeByAccountChartData(
+export function buildAccountOverlayChartData(
   months: ReadonlyArray<Pick<TrendsMonthlyPoint, 'month'>>,
-  incomeByAccount: readonly TrendsIncomeByAccountItem[],
+  accounts: readonly TrendsAccountCashflowItem[],
+  metric: AccountOverlayMetric,
   locale: string,
   spansMultipleYears: boolean,
-): IncomeByAccountChartRow[] {
-  const monthLookups = incomeByAccount.map((acc) => ({
+): AccountOverlayChartRow[] {
+  const monthLookups = accounts.map((acc) => ({
     accountId: acc.accountId,
-    byMonth: new Map(acc.monthlySeries.map((pt) => [pt.month, pt.incomeCents])),
+    byMonth: new Map(acc.monthlySeries.map((pt) => [pt.month, getMetricPointCents(pt, metric)])),
   }));
 
   return months.map(({ month }) => {
-    const row: IncomeByAccountChartRow = {
+    const row: AccountOverlayChartRow = {
       month,
       label: formatShortMonth(month, locale, spansMultipleYears),
     };
@@ -154,34 +220,36 @@ export function buildIncomeByAccountChartData(
   });
 }
 
-interface IncomeByAccountTooltipRow {
+interface AccountOverlayTooltipRow {
   accountId: string;
   label: string;
   color: string;
-  incomeCents: number;
+  amountCents: number;
 }
 
-interface IncomeByAccountTooltipData {
-  rows: IncomeByAccountTooltipRow[];
-  totalIncomeCents: number;
+interface AccountOverlayTooltipData {
+  rows: AccountOverlayTooltipRow[];
+  totalCents: number;
 }
 
-export function buildIncomeByAccountTooltipData(
-  accounts: readonly TrendsIncomeByAccountItem[],
+export function buildAccountOverlayTooltipData(
+  accounts: readonly TrendsAccountCashflowItem[],
   month: string,
-): IncomeByAccountTooltipData {
-  let totalIncomeCents = 0;
-  const rows: IncomeByAccountTooltipRow[] = accounts.map((acc) => {
-    const incomeCents = acc.monthlySeries.find((pt) => pt.month === month)?.incomeCents ?? 0;
-    totalIncomeCents += incomeCents;
+  metric: AccountOverlayMetric,
+): AccountOverlayTooltipData {
+  let totalCents = 0;
+  const rows: AccountOverlayTooltipRow[] = accounts.map((acc) => {
+    const point = acc.monthlySeries.find((pt) => pt.month === month);
+    const amountCents = point ? getMetricPointCents(point, metric) : 0;
+    totalCents += amountCents;
     return {
       accountId: acc.accountId,
       label: formatAccountSeriesLabel(acc.accountName, acc.isArchived),
       color: acc.color,
-      incomeCents,
+      amountCents,
     };
   });
-  return { rows, totalIncomeCents };
+  return { rows, totalCents };
 }
 
 export function toggleHiddenAccountId(
@@ -199,7 +267,7 @@ export function toggleHiddenAccountId(
 
 export function pruneHiddenAccountIds(
   hiddenAccountIds: ReadonlySet<string>,
-  accounts: ReadonlyArray<Pick<TrendsIncomeByAccountItem, 'accountId'>>,
+  accounts: ReadonlyArray<Pick<TrendsAccountCashflowItem, 'accountId'>>,
 ): Set<string> {
   if (hiddenAccountIds.size === 0) return new Set();
   const presentIds = new Set(accounts.map((acc) => acc.accountId));
@@ -212,10 +280,10 @@ export function pruneHiddenAccountIds(
   return next;
 }
 
-export function getVisibleIncomeAccounts(
-  accounts: readonly TrendsIncomeByAccountItem[],
+export function getVisibleOverlayAccounts(
+  accounts: readonly TrendsAccountCashflowItem[],
   hiddenAccountIds: ReadonlySet<string>,
-): TrendsIncomeByAccountItem[] {
+): TrendsAccountCashflowItem[] {
   if (hiddenAccountIds.size === 0) return [...accounts];
   return accounts.filter((acc) => !hiddenAccountIds.has(acc.accountId));
 }
