@@ -13,7 +13,7 @@ A person authenticated via reverse-proxy headers who owns an isolated set of fin
 _Avoid_: User, user account, account (reserve **Account** for financial accounts)
 
 **Owner**:
-The first **Member** provisioned on initial run, who administers **Member** access (deactivation/removal) and database backups for the **Household**.
+The first **Member** provisioned on initial run, who administers **Member** access (deactivation/removal), database backups, and read-only database inspection for the **Household**.
 _Avoid_: Admin, superuser
 
 **Account**:

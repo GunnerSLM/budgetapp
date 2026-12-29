@@ -11,6 +11,10 @@ import {
   CreateRecurringInput,
   CreateRuleInput,
   CreateTransactionInput,
+  DatabaseInspectorOverview,
+  DatabaseInspectorTableName,
+  DatabaseInspectorTableQuery,
+  DatabaseInspectorTableResponse,
   ImportCommitRequest,
   ImportPreviewRequest,
   ImportPreviewResponse,
@@ -125,6 +129,23 @@ export const api = {
     const filename = match?.[1] || `budget-${todayIsoDate()}.db`;
     const blob = await res.blob();
     return { blob, filename };
+  },
+  getAdminDatabaseOverview: () => request<DatabaseInspectorOverview>('/api/admin/data/overview'),
+  getAdminDatabaseTable: (
+    table: DatabaseInspectorTableName,
+    filters: DatabaseInspectorTableQuery = {},
+  ) => {
+    const params = new URLSearchParams();
+    if (filters.limit !== undefined) params.set('limit', String(filters.limit));
+    if (filters.offset !== undefined) params.set('offset', String(filters.offset));
+    if (filters.sortBy) params.set('sortBy', filters.sortBy);
+    if (filters.sortDir) params.set('sortDir', filters.sortDir);
+    if (filters.memberId) params.set('memberId', filters.memberId);
+    if (filters.search) params.set('search', filters.search);
+    const qs = params.toString();
+    return request<DatabaseInspectorTableResponse>(
+      `/api/admin/data/tables/${encodeURIComponent(table)}${qs ? `?${qs}` : ''}`,
+    );
   },
 
   getSettings: () => request<Settings>('/api/settings'),

@@ -819,3 +819,95 @@ export const importCommitRequestSchema = z.object({
     .max(10_000, 'Cannot import more than 10,000 rows at once'),
 });
 export type ImportCommitRequest = z.infer<typeof importCommitRequestSchema>;
+
+// --- Database Inspector (Owner-only read-only) ---
+export const DATABASE_INSPECTOR_TABLES = [
+  'members',
+  'settings',
+  'accounts',
+  'category_groups',
+  'categories',
+  'monthly_budgets',
+  'recurring_items',
+  'transactions',
+  'transaction_splits',
+  'categorization_rules',
+  'import_profiles',
+] as const;
+
+export type DatabaseInspectorTableName = (typeof DATABASE_INSPECTOR_TABLES)[number];
+
+type DatabaseInspectorColumnKind =
+  | 'id'
+  | 'text'
+  | 'integer'
+  | 'cents'
+  | 'boolean'
+  | 'date'
+  | 'datetime'
+  | 'enum';
+
+export type DatabaseInspectorReferenceTable =
+  | 'members'
+  | 'accounts'
+  | 'category_groups'
+  | 'categories'
+  | 'recurring_items'
+  | 'transactions';
+
+export interface DatabaseInspectorColumnMeta {
+  name: string;
+  kind: DatabaseInspectorColumnKind;
+  nullable: boolean;
+  primaryKey: boolean;
+  referencesTable?: DatabaseInspectorReferenceTable;
+}
+
+interface DatabaseInspectorTableSummary {
+  name: DatabaseInspectorTableName;
+  rowCount: number;
+}
+
+export interface DatabaseInspectorMigration {
+  id: number;
+  hash: string;
+  createdAt: number;
+}
+
+export interface DatabaseInspectorOverview {
+  databaseSizeBytes: number;
+  journalMode: string;
+  migrationsCount: number;
+  latestMigration: DatabaseInspectorMigration | null;
+  migrations: DatabaseInspectorMigration[];
+  tables: DatabaseInspectorTableSummary[];
+  members: Array<{
+    id: string;
+    displayName: string;
+    role: MemberRole;
+    isActive: boolean;
+  }>;
+}
+
+export type DatabaseInspectorCellValue = string | number | null;
+
+export interface DatabaseInspectorTableQuery {
+  limit?: number;
+  offset?: number;
+  sortBy?: string;
+  sortDir?: 'asc' | 'desc';
+  memberId?: string;
+  search?: string;
+}
+
+export interface DatabaseInspectorTableResponse {
+  table: DatabaseInspectorTableName;
+  columns: DatabaseInspectorColumnMeta[];
+  rows: Record<string, DatabaseInspectorCellValue>[];
+  total: number;
+  limit: number;
+  offset: number;
+  sortBy: string;
+  sortDir: 'asc' | 'desc';
+  lookups: Partial<Record<DatabaseInspectorReferenceTable, Record<string, string>>>;
+}

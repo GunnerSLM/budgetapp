@@ -7,6 +7,8 @@ import type {
   CreateRecurringInput,
   CreateRuleInput,
   CreateTransactionInput,
+  DatabaseInspectorTableName,
+  DatabaseInspectorTableQuery,
   ImportCommitRequest,
   ImportPreviewRequest,
   LogRecurringInput,
@@ -39,6 +41,26 @@ export function useAdminMembers(enabled = true) {
   return useQuery({
     queryKey: ['admin-members'],
     queryFn: api.getAdminMembers,
+    enabled,
+  });
+}
+
+export function useAdminDatabaseOverview(enabled = true) {
+  return useQuery({
+    queryKey: ['admin-database-overview'],
+    queryFn: api.getAdminDatabaseOverview,
+    enabled,
+  });
+}
+
+export function useAdminDatabaseTable(
+  table: DatabaseInspectorTableName,
+  params: DatabaseInspectorTableQuery,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: ['admin-database-table', table, params],
+    queryFn: () => api.getAdminDatabaseTable(table, params),
     enabled,
   });
 }
