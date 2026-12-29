@@ -25,7 +25,7 @@ const DISALLOWED_ADMIN_FILENAME = /(?:^|\/)admin[^/]*\.tsx?$/i;
 const DISALLOWED_ADMIN_CODE_PATTERNS: readonly RegExp[] = [
   /['"`]\/(?:api\/)?admin(?:\/|['"`?])/,
   /['"`]admin-[a-z0-9-]+['"`]/,
-  /\b(?:[a-z]+Admin[A-Z]\w*|Admin[A-Z]\w*|admin_[a-z]\w*)\b/,
+  /\b(?:[A-Za-z]+Admin(?:[A-Z]\w*)?|Admin[A-Z]\w*|admin_[a-z]\w*)\b/,
 ];
 
 const DISALLOWED_ROUTE_ERROR_FILENAME = /Error\.ts$/;
@@ -245,6 +245,9 @@ describe('architecture check helpers', () => {
     expect(findDisallowedAdminVocabulary('routes/owner.ts', "app.get('/api/admin/data')")).toEqual([
       "'/api/admin/",
     ]);
+    expect(
+      findDisallowedAdminVocabulary('services/memberService.ts', 'function OwnerHouseholdAdmin() {}'),
+    ).toEqual(['OwnerHouseholdAdmin']);
     expect(
       findDisallowedAdminVocabulary(
         'routes/owner.ts',

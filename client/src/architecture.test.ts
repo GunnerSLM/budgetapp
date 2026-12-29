@@ -120,4 +120,20 @@ describe('client architecture guardrails', () => {
     const apiSource = fs.readFileSync(path.join(SRC_DIR, 'lib/api.ts'), 'utf8');
     expect(apiSource).not.toMatch(/export\s+const\s+api\b/);
   });
+
+  it('keeps browser blob downloads centralized in lib/browserDownload.ts', () => {
+    const offenders: string[] = [];
+    for (const file of sourceFiles) {
+      const rel = path.relative(SRC_DIR, file).split(path.sep).join('/');
+      if (rel === 'lib/browserDownload.ts') continue;
+      const content = fs.readFileSync(file, 'utf8');
+      if (/\bURL\.createObjectURL\s*\(/.test(content)) {
+        offenders.push(rel);
+      }
+    }
+    expect(
+      offenders,
+      'Use triggerBrowserDownload from lib/browserDownload.ts instead of inline URL.createObjectURL',
+    ).toEqual([]);
+  });
 });
