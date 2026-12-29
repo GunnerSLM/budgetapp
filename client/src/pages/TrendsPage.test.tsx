@@ -4,8 +4,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
 import type { Settings, TrendsResponse } from '@budgetapp/shared';
-import { TrendsCashflowCard } from '../components/TrendsCashflowCard';
-import { getTrendsChartLayout } from '../lib/trendsChart';
+import { AccountOverlayChart } from '../components/AccountOverlayChart';
+import { buildTrendsCashflowViewModel, getTrendsChartLayout } from '../lib/trendsChart';
 import { TrendsPage } from './TrendsPage';
 
 const sampleSettings: Settings = {
@@ -185,28 +185,37 @@ describe('TrendsPage Monthly Cashflow per-Account filter & By Account overlay vi
   });
 });
 
-describe('TrendsCashflowCard interactive legend states', () => {
+describe('AccountOverlayChart interactive legend states', () => {
   const desktopLayout = getTrendsChartLayout({ isCompact: false, windowMonths: 6 });
 
-  function renderCard(initialHiddenAccountIds: ReadonlySet<string>): string {
+  function renderOverlay(hiddenAccountIds: ReadonlySet<string>): string {
+    const viewModel = buildTrendsCashflowViewModel({
+      trends: sampleTrends6,
+      view: 'net-by-account',
+      accountId: null,
+      hiddenAccountIds,
+      locale: 'en-US',
+    });
+    if (viewModel.mode !== 'overlay') {
+      throw new Error('Expected overlay view model');
+    }
+
     return renderToStaticMarkup(
-      <TrendsCashflowCard
-        trends={sampleTrends6}
-        view="net-by-account"
-        accountId={null}
-        onChangeView={() => {}}
-        onChangeAccountId={() => {}}
+      <AccountOverlayChart
+        overlay={viewModel}
+        onChangeMetric={() => {}}
+        onToggleAccount={() => {}}
+        onShowAll={() => {}}
         currency="USD"
         locale="en-US"
         windowMonths={6}
         chartLayout={desktopLayout}
-        initialHiddenAccountIds={initialHiddenAccountIds}
       />,
     );
   }
 
   it('marks hidden Account pills with aria-pressed="false" and reveals a Show all reset button', () => {
-    const html = renderCard(new Set(['acc-checking']));
+    const html = renderOverlay(new Set(['acc-checking']));
 
     expect(html).toMatch(
       /<button\b[^>]*aria-pressed="false"[^>]*>(?:(?!<\/button>).)*Checking(?:(?!<\/button>).)*<\/button>/,
@@ -219,7 +228,7 @@ describe('TrendsCashflowCard interactive legend states', () => {
   });
 
   it('renders a clear in-chart prompt with a Show all action when all Accounts are hidden', () => {
-    const html = renderCard(new Set(['acc-checking', 'acc-old']));
+    const html = renderOverlay(new Set(['acc-checking', 'acc-old']));
 
     expect(html).toContain('All Accounts hidden');
     expect(html.match(/<button\b[^>]*>Show all<\/button>/g)?.length).toBeGreaterThanOrEqual(2);

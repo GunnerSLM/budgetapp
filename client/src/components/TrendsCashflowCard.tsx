@@ -34,18 +34,6 @@ interface TrendsCashflowCardProps {
   locale: string;
   windowMonths: 6 | 12;
   chartLayout: TrendsChartLayout;
-  initialHiddenAccountIds?: ReadonlySet<string>;
-}
-
-function metricToView(metric: AccountOverlayMetric): TrendsCardView {
-  switch (metric) {
-    case 'income':
-      return 'income-by-account';
-    case 'expenses':
-      return 'expenses-by-account';
-    case 'net':
-      return 'net-by-account';
-  }
 }
 
 export function TrendsCashflowCard({
@@ -58,11 +46,8 @@ export function TrendsCashflowCard({
   locale,
   windowMonths,
   chartLayout,
-  initialHiddenAccountIds,
 }: TrendsCashflowCardProps) {
-  const [hiddenAccountIds, setHiddenAccountIds] = useState<Set<string>>(
-    () => new Set(initialHiddenAccountIds),
-  );
+  const [hiddenAccountIds, setHiddenAccountIds] = useState<Set<string>>(() => new Set());
 
   const viewModel = useMemo(
     () =>
@@ -77,10 +62,14 @@ export function TrendsCashflowCard({
   );
 
   const handleToggleAccount = (id: string) => {
-    setHiddenAccountIds(() => {
-      const next = new Set(
-        viewModel.mode === 'overlay' ? viewModel.hiddenAccountIds : hiddenAccountIds,
-      );
+    setHiddenAccountIds((prev) => {
+      const presentIds = new Set(trends.cashflowByAccount.map((acc) => acc.accountId));
+      const next = new Set<string>();
+      for (const existing of prev) {
+        if (presentIds.has(existing)) {
+          next.add(existing);
+        }
+      }
       if (next.has(id)) {
         next.delete(id);
       } else {
@@ -95,7 +84,7 @@ export function TrendsCashflowCard({
   };
 
   const handleChangeMetric = (metric: AccountOverlayMetric) => {
-    onChangeView(metricToView(metric));
+    onChangeView(`${metric}-by-account`);
   };
 
   return (
