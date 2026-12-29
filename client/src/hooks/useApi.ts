@@ -7,6 +7,7 @@ import type {
   CreateRecurringInput,
   CreateRuleInput,
   CreateTransactionInput,
+  DatabaseInspectorTableName,
   ImportCommitRequest,
   ImportPreviewRequest,
   LogRecurringInput,
@@ -20,7 +21,7 @@ import type {
   UpdateSettingsInput,
   UpdateTransactionInput,
 } from '@budgetapp/shared';
-import { api, type TransactionFilters } from '../lib/api';
+import { api, type DatabaseInspectorTableParams, type TransactionFilters } from '../lib/api';
 
 function invalidateFinancialViews(qc: ReturnType<typeof useQueryClient>) {
   qc.invalidateQueries({ queryKey: ['transactions'] });
@@ -39,6 +40,26 @@ export function useAdminMembers(enabled = true) {
   return useQuery({
     queryKey: ['admin-members'],
     queryFn: api.getAdminMembers,
+    enabled,
+  });
+}
+
+export function useAdminDatabaseOverview(enabled = true) {
+  return useQuery({
+    queryKey: ['admin-database-overview'],
+    queryFn: api.getAdminDatabaseOverview,
+    enabled,
+  });
+}
+
+export function useAdminDatabaseTable(
+  table: DatabaseInspectorTableName,
+  params: DatabaseInspectorTableParams,
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: ['admin-database-table', table, params],
+    queryFn: () => api.getAdminDatabaseTable(table, params),
     enabled,
   });
 }

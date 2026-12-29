@@ -29,6 +29,9 @@ const TrendsPage = lazy(() =>
 const SettingsPage = lazy(() =>
   import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
 );
+const DatabaseInspectorPage = lazy(() =>
+  import('./pages/DatabaseInspectorPage').then((m) => ({ default: m.DatabaseInspectorPage })),
+);
 
 function AppShell() {
   const { data: settings } = useSettings();
@@ -161,6 +164,7 @@ function AppShell() {
                   element={<TrendsPage onOpenQuickAdd={() => openQuickAdd('expense')} />}
                 />
                 <Route path="/settings" element={<SettingsPage />} />
+                <Route path="/admin/data" element={<DatabaseInspectorPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </Suspense>

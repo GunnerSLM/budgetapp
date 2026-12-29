@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   CalendarClock,
   Check,
@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Shield,
   Sparkles,
+  Table2,
   Trash2,
   UserCheck,
   UserX,
@@ -810,6 +811,28 @@ export function SettingsPage() {
                     <Download className="h-3.5 w-3.5" />
                     {downloadingBackup ? 'Preparing backup...' : 'Download database backup'}
                   </Button>
+                </div>
+              </Card>
+
+              <Card className="p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <h2 className="text-sm font-semibold text-ink flex items-center gap-2">
+                      <Table2 className="h-4 w-4 text-ink-muted shrink-0" />
+                      Database Inspector
+                    </h2>
+                    <p className="text-xs text-ink-muted mt-0.5">
+                      Browse raw SQLite tables, row counts, and migration metadata across the
+                      Household database (read-only).
+                    </p>
+                  </div>
+                  <Link
+                    to="/admin/data"
+                    className="inline-flex w-full min-h-[44px] items-center justify-center gap-2 rounded-xl border border-border-soft bg-surface px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-surface-subtle sm:w-auto sm:min-h-0"
+                  >
+                    <Table2 className="h-3.5 w-3.5" />
+                    Open Database Inspector
+                  </Link>
                 </div>
               </Card>
             </>
