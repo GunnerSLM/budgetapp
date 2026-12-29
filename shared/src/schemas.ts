@@ -842,7 +842,6 @@ export interface DatabaseInspectorColumnMeta {
 interface DatabaseInspectorTableSummary {
   name: DatabaseInspectorTableName;
   rowCount: number;
-  columns: DatabaseInspectorColumnMeta[];
 }
 
 export interface DatabaseInspectorMigration {
@@ -867,6 +866,15 @@ export interface DatabaseInspectorOverview {
 }
 
 export type DatabaseInspectorCellValue = string | number | null;
+
+export interface DatabaseInspectorTableQuery {
+  limit?: number;
+  offset?: number;
+  sortBy?: string;
+  sortDir?: 'asc' | 'desc';
+  memberId?: string;
+  search?: string;
+}
 
 export interface DatabaseInspectorTableResponse {
   table: DatabaseInspectorTableName;

@@ -6,6 +6,7 @@ import {
   type DatabaseInspectorOverview,
   type DatabaseInspectorReferenceTable,
   type DatabaseInspectorTableName,
+  type DatabaseInspectorTableQuery,
   type DatabaseInspectorTableResponse,
   type MemberRole,
 } from '@budgetapp/shared';
@@ -28,15 +29,6 @@ export function databaseInspectorErrorStatus(error: DatabaseInspectorError): 400
     case 'VALIDATION':
       return 400;
   }
-}
-
-export interface InspectorTableQuery {
-  limit?: number;
-  offset?: number;
-  sortBy?: string;
-  sortDir?: 'asc' | 'desc';
-  memberId?: string;
-  search?: string;
 }
 
 interface TableSpec {
@@ -270,7 +262,6 @@ export function getDatabaseOverview(db: AppDatabase): DatabaseInspectorOverview 
     return {
       name: spec.name,
       rowCount: Number(row.cnt),
-      columns: [...spec.columns],
     };
   });
 
@@ -380,7 +371,7 @@ function loadLookupsForPage(
 export function queryInspectorTable(
   db: AppDatabase,
   tableName: string,
-  query: InspectorTableQuery = {},
+  query: DatabaseInspectorTableQuery = {},
 ): DatabaseInspectorTableResponse {
   const spec = resolveTableSpec(tableName);
 

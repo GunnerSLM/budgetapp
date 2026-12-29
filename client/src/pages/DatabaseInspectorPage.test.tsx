@@ -39,6 +39,20 @@ const sampleSettings: Settings = {
   theme: 'light',
 };
 
+const sampleColumns = [
+  { name: 'id', kind: 'id' as const, nullable: false, primaryKey: true },
+  { name: 'payee', kind: 'text' as const, nullable: false, primaryKey: false },
+  { name: 'amount_cents', kind: 'cents' as const, nullable: false, primaryKey: false },
+  {
+    name: 'category_id',
+    kind: 'id' as const,
+    nullable: true,
+    primaryKey: false,
+    referencesTable: 'categories' as const,
+  },
+  { name: 'notes', kind: 'text' as const, nullable: true, primaryKey: false },
+];
+
 const sampleOverview: DatabaseInspectorOverview = {
   databaseSizeBytes: 65536,
   journalMode: 'wal',
@@ -46,28 +60,8 @@ const sampleOverview: DatabaseInspectorOverview = {
   latestMigration: { id: 4, hash: 'abc123def456', createdAt: 1735689600000 },
   migrations: [{ id: 4, hash: 'abc123def456', createdAt: 1735689600000 }],
   tables: [
-    {
-      name: 'transactions',
-      rowCount: 2,
-      columns: [
-        { name: 'id', kind: 'id', nullable: false, primaryKey: true },
-        { name: 'payee', kind: 'text', nullable: false, primaryKey: false },
-        { name: 'amount_cents', kind: 'cents', nullable: false, primaryKey: false },
-        {
-          name: 'category_id',
-          kind: 'id',
-          nullable: true,
-          primaryKey: false,
-          referencesTable: 'categories',
-        },
-        { name: 'notes', kind: 'text', nullable: true, primaryKey: false },
-      ],
-    },
-    {
-      name: 'members',
-      rowCount: 2,
-      columns: [{ name: 'id', kind: 'id', nullable: false, primaryKey: true }],
-    },
+    { name: 'transactions', rowCount: 2 },
+    { name: 'members', rowCount: 2 },
   ],
   members: [
     { id: 'm-owner', displayName: 'Alice Owner', role: 'owner', isActive: true },
@@ -77,7 +71,7 @@ const sampleOverview: DatabaseInspectorOverview = {
 
 const sampleTableResponse: DatabaseInspectorTableResponse = {
   table: 'transactions',
-  columns: sampleOverview.tables[0]!.columns,
+  columns: sampleColumns,
   rows: [
     {
       id: 'tx-1',
@@ -143,6 +137,8 @@ describe('DatabaseInspectorPage', () => {
     expect(html).toContain('Read-only');
     expect(html).toContain('64.0 KB');
     expect(html).toContain('wal');
+    expect(html).toContain('Applied Drizzle migrations');
+    expect(html).toContain('abc123def456');
     expect(html).toContain('Corner Market');
     expect(html).toContain('-4250');
     expect(html).toContain('NULL');

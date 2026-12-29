@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowDown,
@@ -21,7 +21,7 @@ import {
   useMe,
   useSettings,
 } from '../hooks/useApi';
-import { Badge, Button, Card, Drawer, Input, Select } from '../components/ui';
+import { Badge, Button, Card, Drawer, Input, QueryErrorState, Select } from '../components/ui';
 import { PageSkeleton } from '../components/Skeletons';
 import { useToast } from '../components/ToastProvider';
 import {
@@ -45,6 +45,26 @@ export function DatabaseInspectorPage() {
     null,
   );
 
+  const updateParams = useCallback(
+    (patch: Record<string, string | null>) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          for (const [key, value] of Object.entries(patch)) {
+            if (value === null || value === '') {
+              next.delete(key);
+            } else {
+              next.set(key, value);
+            }
+          }
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+
   // Sync local search input when URL search changes externally (e.g. table switch / back button)
   useEffect(() => {
     setSearchInput(urlState.search);
@@ -54,22 +74,10 @@ export function DatabaseInspectorPage() {
   useEffect(() => {
     if (searchInput === urlState.search) return;
     const handle = window.setTimeout(() => {
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          if (searchInput.trim()) {
-            next.set('search', searchInput.trim());
-          } else {
-            next.delete('search');
-          }
-          next.set('page', '1');
-          return next;
-        },
-        { replace: true },
-      );
+      updateParams({ search: searchInput.trim() || null, page: '1' });
     }, 250);
     return () => window.clearTimeout(handle);
-  }, [searchInput, urlState.search, setSearchParams]);
+  }, [searchInput, urlState.search, updateParams]);
 
   const isOwner = me?.role === 'owner';
 
@@ -108,23 +116,6 @@ export function DatabaseInspectorPage() {
   const locale = settings?.locale ?? 'en-US';
   const overview = overviewQuery.data;
   const tableData = tableQuery.data;
-
-  const updateParams = (patch: Record<string, string | null>) => {
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        for (const [key, value] of Object.entries(patch)) {
-          if (value === null || value === '') {
-            next.delete(key);
-          } else {
-            next.set(key, value);
-          }
-        }
-        return next;
-      },
-      { replace: true },
-    );
-  };
 
   const handleSelectTable = (tableName: DatabaseInspectorTableName) => {
     setSelectedRow(null);
@@ -226,58 +217,79 @@ export function DatabaseInspectorPage() {
 
       {/* Overview Error */}
       {overviewQuery.isError && (
-        <Card className="p-4 border-terracotta/40 bg-terracotta-soft/40">
-          <div className="flex items-center justify-between gap-4">
-            <p className="text-sm text-terracotta">
-              Failed to load database metadata:{' '}
-              {overviewQuery.error instanceof Error ? overviewQuery.error.message : 'Unknown error'}
-            </p>
-            <Button variant="secondary" size="sm" onClick={() => overviewQuery.refetch()}>
-              Retry
-            </Button>
-          </div>
-        </Card>
+        <QueryErrorState
+          title="Unable to load database metadata"
+          error={overviewQuery.error}
+          onRetry={() => overviewQuery.refetch()}
+        />
       )}
 
       {/* Database Metadata Summary */}
       {overview && (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <Card className="p-4">
-            <p className="text-xs font-medium text-ink-muted">Database size</p>
-            <p className="mt-1 text-lg font-semibold text-ink tabular-nums">
-              {formatBytes(overview.databaseSizeBytes)}
-            </p>
-            <p className="mt-0.5 text-xs text-ink-muted font-mono">{overview.journalMode}</p>
-          </Card>
-          <Card className="p-4">
-            <p className="text-xs font-medium text-ink-muted">Tables</p>
-            <p className="mt-1 text-lg font-semibold text-ink tabular-nums">
-              {overview.tables.length}
-            </p>
-            <p className="mt-0.5 text-xs text-ink-muted tabular-nums">
-              {totalRowsAcrossTables.toLocaleString(locale)} total rows
-            </p>
-          </Card>
-          <Card className="p-4">
-            <p className="text-xs font-medium text-ink-muted">Migrations</p>
-            <p className="mt-1 text-lg font-semibold text-ink tabular-nums">
-              {overview.migrationsCount}
-            </p>
-            <p className="mt-0.5 text-xs text-ink-muted font-mono truncate">
-              {overview.latestMigration
-                ? overview.latestMigration.hash.slice(0, 12)
-                : 'None applied'}
-            </p>
-          </Card>
-          <Card className="p-4">
-            <p className="text-xs font-medium text-ink-muted">Household Members</p>
-            <p className="mt-1 text-lg font-semibold text-ink tabular-nums">
-              {overview.members.length}
-            </p>
-            <p className="mt-0.5 text-xs text-ink-muted">
-              {overview.members.filter((m) => m.isActive).length} active
-            </p>
-          </Card>
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Card className="p-4">
+              <p className="text-xs font-medium text-ink-muted">Database size</p>
+              <p className="mt-1 text-lg font-semibold text-ink tabular-nums">
+                {formatBytes(overview.databaseSizeBytes)}
+              </p>
+              <p className="mt-0.5 text-xs text-ink-muted font-mono">{overview.journalMode}</p>
+            </Card>
+            <Card className="p-4">
+              <p className="text-xs font-medium text-ink-muted">Tables</p>
+              <p className="mt-1 text-lg font-semibold text-ink tabular-nums">
+                {overview.tables.length}
+              </p>
+              <p className="mt-0.5 text-xs text-ink-muted tabular-nums">
+                {totalRowsAcrossTables.toLocaleString(locale)} total rows
+              </p>
+            </Card>
+            <Card className="p-4">
+              <p className="text-xs font-medium text-ink-muted">Migrations</p>
+              <p className="mt-1 text-lg font-semibold text-ink tabular-nums">
+                {overview.migrationsCount}
+              </p>
+              <p className="mt-0.5 text-xs text-ink-muted font-mono truncate">
+                {overview.latestMigration
+                  ? overview.latestMigration.hash.slice(0, 12)
+                  : 'None applied'}
+              </p>
+            </Card>
+            <Card className="p-4">
+              <p className="text-xs font-medium text-ink-muted">Household Members</p>
+              <p className="mt-1 text-lg font-semibold text-ink tabular-nums">
+                {overview.members.length}
+              </p>
+              <p className="mt-0.5 text-xs text-ink-muted">
+                {overview.members.filter((m) => m.isActive).length} active
+              </p>
+            </Card>
+          </div>
+
+          {overview.migrations.length > 0 && (
+            <Card className="px-4 py-3">
+              <details>
+                <summary className="cursor-pointer select-none text-xs font-medium text-ink-muted hover:text-ink">
+                  Applied Drizzle migrations ({overview.migrations.length})
+                </summary>
+                <ol className="mt-2.5 divide-y divide-border-soft border-t border-border-soft text-xs">
+                  {overview.migrations.map((mig) => (
+                    <li
+                      key={mig.id}
+                      className="flex flex-wrap items-center justify-between gap-2 py-1.5 font-mono"
+                    >
+                      <span className="text-ink">
+                        #{mig.id} · {mig.hash}
+                      </span>
+                      <span className="text-ink-muted tabular-nums">
+                        {new Date(mig.createdAt).toLocaleString(locale)}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            </Card>
+          )}
         </div>
       )}
 
@@ -402,19 +414,12 @@ export function DatabaseInspectorPage() {
 
           {/* Table Query Error */}
           {tableQuery.isError && (
-            <div className="p-6 text-center">
-              <p className="text-sm text-terracotta">
-                Failed to load rows:{' '}
-                {tableQuery.error instanceof Error ? tableQuery.error.message : 'Unknown error'}
-              </p>
-              <Button
-                variant="secondary"
-                size="sm"
-                className="mt-3"
-                onClick={() => tableQuery.refetch()}
-              >
-                Retry
-              </Button>
+            <div className="p-4">
+              <QueryErrorState
+                title={`Unable to load rows from ${urlState.table}`}
+                error={tableQuery.error}
+                onRetry={() => tableQuery.refetch()}
+              />
             </div>
           )}
 
@@ -593,9 +598,15 @@ export function DatabaseInspectorPage() {
                         </span>
                       ) : (
                         <>
-                          <div>{raw.text}</div>
+                          <div className={raw.isNumeric ? 'tabular-nums' : undefined}>
+                            {raw.text}
+                          </div>
                           {readable.text !== raw.text && (
-                            <div className="mt-0.5 font-sans text-xs text-ink-muted">
+                            <div
+                              className={`mt-0.5 font-sans text-xs text-ink-muted ${
+                                readable.isNumeric ? 'tabular-nums' : ''
+                              }`}
+                            >
                               {readable.text}
                             </div>
                           )}

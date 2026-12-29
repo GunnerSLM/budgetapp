@@ -13,6 +13,7 @@ import {
   CreateTransactionInput,
   DatabaseInspectorOverview,
   DatabaseInspectorTableName,
+  DatabaseInspectorTableQuery,
   DatabaseInspectorTableResponse,
   ImportCommitRequest,
   ImportPreviewRequest,
@@ -106,15 +107,6 @@ export interface TransactionFilters {
   offset?: number;
 }
 
-export interface DatabaseInspectorTableParams {
-  limit?: number;
-  offset?: number;
-  sortBy?: string;
-  sortDir?: 'asc' | 'desc';
-  memberId?: string;
-  search?: string;
-}
-
 export const api = {
   getMe: () => request<Member>('/api/me'),
   getAdminMembers: () => request<Member[]>('/api/admin/members'),
@@ -139,7 +131,7 @@ export const api = {
   getAdminDatabaseOverview: () => request<DatabaseInspectorOverview>('/api/admin/data/overview'),
   getAdminDatabaseTable: (
     table: DatabaseInspectorTableName,
-    filters: DatabaseInspectorTableParams = {},
+    filters: DatabaseInspectorTableQuery = {},
   ) => {
     const params = new URLSearchParams();
     if (filters.limit !== undefined) params.set('limit', String(filters.limit));
