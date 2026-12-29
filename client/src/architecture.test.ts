@@ -55,4 +55,33 @@ describe('client architecture guardrails', () => {
     }
     expect(offenders).toEqual([]);
   });
+
+  it('forbids admin routes, filenames, query keys, and identifiers in favor of Owner (GLOSSARY.md)', () => {
+    const disallowedFilename = /(?:^|\/)admin[^/]*\.tsx?$/i;
+    const disallowedPatterns: readonly RegExp[] = [
+      /['"`]\/(?:api\/)?admin(?:\/|['"`?])/,
+      /['"`]admin-[a-z0-9-]+['"`]/,
+      /\b(?:[a-z]+Admin[A-Z]\w*|Admin[A-Z]\w*|admin_[a-z]\w*)\b/,
+    ];
+    const violations: string[] = [];
+
+    for (const file of sourceFiles) {
+      const rel = path.relative(SRC_DIR, file).split(path.sep).join('/');
+      const content = fs.readFileSync(file, 'utf8');
+      const hits: string[] = [];
+      if (disallowedFilename.test(rel)) hits.push(`filename:${rel}`);
+      for (const pattern of disallowedPatterns) {
+        const match = content.match(pattern);
+        if (match) hits.push(match[0]);
+      }
+      if (hits.length > 0) {
+        violations.push(`${rel}: ${hits.join(', ')}`);
+      }
+    }
+
+    expect(
+      violations,
+      'Use Owner (not Admin) for Household Owner routes, query keys, hooks, and identifiers per GLOSSARY.md',
+    ).toEqual([]);
+  });
 });

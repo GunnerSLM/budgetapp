@@ -21,6 +21,27 @@ const DISALLOWED_ROUTE_IMPORT_PATTERNS = [
   /^(?:\.\.\/)+db\/(?:schema|index)(?:\.js)?$/,
 ];
 
+const DISALLOWED_ADMIN_FILENAME = /(?:^|\/)admin[^/]*\.tsx?$/i;
+const DISALLOWED_ADMIN_CODE_PATTERNS: readonly RegExp[] = [
+  /['"`]\/(?:api\/)?admin(?:\/|['"`?])/,
+  /['"`]admin-[a-z0-9-]+['"`]/,
+  /\b(?:[a-z]+Admin[A-Z]\w*|Admin[A-Z]\w*|admin_[a-z]\w*)\b/,
+];
+
+function findDisallowedAdminVocabulary(relPath: string, source: string): string[] {
+  const hits: string[] = [];
+  if (DISALLOWED_ADMIN_FILENAME.test(relPath)) {
+    hits.push(`filename:${relPath}`);
+  }
+  for (const pattern of DISALLOWED_ADMIN_CODE_PATTERNS) {
+    const match = source.match(pattern);
+    if (match) {
+      hits.push(match[0]);
+    }
+  }
+  return hits;
+}
+
 function extractModuleSpecifiers(source: string): string[] {
   const sourceFile = ts.createSourceFile('sample.ts', source, ts.ScriptTarget.ES2022, false);
   const specifiers: string[] = [];
@@ -173,6 +194,22 @@ describe('architecture check helpers', () => {
     ]);
     expect(findImportCycles(acyclic)).toEqual([]);
   });
+
+  it('flags admin filenames, routes, and identifiers while ignoring prose like administers', () => {
+    expect(findDisallowedAdminVocabulary('routes/admin.ts', 'export function createAdminRoutes() {}')).toEqual([
+      'filename:routes/admin.ts',
+      'createAdminRoutes',
+    ]);
+    expect(findDisallowedAdminVocabulary('routes/owner.ts', "app.get('/api/admin/data')")).toEqual([
+      "'/api/admin/",
+    ]);
+    expect(
+      findDisallowedAdminVocabulary(
+        'routes/owner.ts',
+        '// The Owner administers the Household workspace\nexport function createOwnerRoutes() {}',
+      ),
+    ).toEqual([]);
+  });
 });
 
 describe('server architecture guardrails', () => {
@@ -260,6 +297,26 @@ describe('server architecture guardrails', () => {
     expect(
       graph.get('memberWorkspace.ts') ?? [],
       'memberWorkspace.ts is the base Member-scoped seam and must not import sibling service modules',
+    ).toEqual([]);
+  });
+
+  it('forbids admin route paths, filenames, and identifiers in favor of Owner (GLOSSARY.md)', () => {
+    const violations: string[] = [];
+
+    for (const filePath of walkTsFiles(SERVER_SRC_DIR)) {
+      const relPath = path.relative(SERVER_SRC_DIR, filePath).replaceAll(path.sep, '/');
+      if (relPath === '__tests__/architecture.test.ts') continue;
+
+      const source = fs.readFileSync(filePath, 'utf8');
+      const hits = findDisallowedAdminVocabulary(relPath, source);
+      if (hits.length > 0) {
+        violations.push(`${relPath}: ${hits.join(', ')}`);
+      }
+    }
+
+    expect(
+      violations,
+      'Use Owner (not Admin) for Household Owner routes, files, and identifiers per GLOSSARY.md',
     ).toEqual([]);
   });
 });

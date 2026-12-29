@@ -5,6 +5,7 @@ Judgement-call standards for BudgetApp code and reviews. Mechanical rules (ESM `
 ## Domain Vocabulary
 
 - Use canonical terms from [GLOSSARY.md](./GLOSSARY.md) in API error messages, UI copy, symbols, and tests.
+- Name new routes, files, hooks, and UI copy with canonical [GLOSSARY.md](./GLOSSARY.md) terms (`Owner`, `Member`, `Household`, `Account`, `Category Split`, `Account Split`) rather than extending legacy naming precedent.
 - Reserve **Account** for financial accounts; never write "user account", "user", "tenant", or "admin" when referring to a **Member** or **Owner**.
 
 ## Backend
