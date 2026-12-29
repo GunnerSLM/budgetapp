@@ -141,3 +141,39 @@ export function buildIncomeByAccountTooltipData(
   });
   return { rows, totalIncomeCents };
 }
+
+export function toggleHiddenAccountId(
+  hiddenAccountIds: ReadonlySet<string>,
+  accountId: string,
+): Set<string> {
+  const next = new Set(hiddenAccountIds);
+  if (next.has(accountId)) {
+    next.delete(accountId);
+  } else {
+    next.add(accountId);
+  }
+  return next;
+}
+
+export function pruneHiddenAccountIds(
+  hiddenAccountIds: ReadonlySet<string>,
+  accounts: ReadonlyArray<Pick<TrendsIncomeByAccountItem, 'accountId'>>,
+): Set<string> {
+  if (hiddenAccountIds.size === 0) return new Set();
+  const presentIds = new Set(accounts.map((acc) => acc.accountId));
+  const next = new Set<string>();
+  for (const id of hiddenAccountIds) {
+    if (presentIds.has(id)) {
+      next.add(id);
+    }
+  }
+  return next;
+}
+
+export function getVisibleIncomeAccounts(
+  accounts: readonly TrendsIncomeByAccountItem[],
+  hiddenAccountIds: ReadonlySet<string>,
+): TrendsIncomeByAccountItem[] {
+  if (hiddenAccountIds.size === 0) return [...accounts];
+  return accounts.filter((acc) => !hiddenAccountIds.has(acc.accountId));
+}

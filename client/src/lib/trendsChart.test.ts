@@ -8,7 +8,10 @@ import {
   formatCompactAxis,
   formatShortMonth,
   getTrendsChartLayout,
+  getVisibleIncomeAccounts,
   parseTrendsViewParam,
+  pruneHiddenAccountIds,
+  toggleHiddenAccountId,
 } from './trendsChart';
 
 describe('formatShortMonth', () => {
@@ -167,5 +170,53 @@ describe('buildIncomeByAccountChartData & buildIncomeByAccountTooltipData', () =
       ],
       totalIncomeCents: 400000,
     });
+  });
+
+  it('toggles Account visibility without mutating the previous set or changing assigned palette colors', () => {
+    const initialHidden = new Set<string>();
+    expect(getVisibleIncomeAccounts(sampleAccounts, initialHidden).map((a) => a.accountId)).toEqual(
+      ['acc-checking', 'acc-old'],
+    );
+
+    const hideChecking = toggleHiddenAccountId(initialHidden, 'acc-checking');
+    expect(initialHidden.size).toBe(0);
+    const visibleAfterHide = getVisibleIncomeAccounts(sampleAccounts, hideChecking);
+    expect(visibleAfterHide).toHaveLength(1);
+    expect(visibleAfterHide[0].accountId).toBe('acc-old');
+    expect(visibleAfterHide[0].color).toBe('#C4513B');
+
+    const restored = toggleHiddenAccountId(hideChecking, 'acc-checking');
+    expect(restored.size).toBe(0);
+    const visibleAfterRestore = getVisibleIncomeAccounts(sampleAccounts, restored);
+    expect(visibleAfterRestore.map((a) => [a.accountId, a.color])).toEqual([
+      ['acc-checking', '#3D7A5A'],
+      ['acc-old', '#C4513B'],
+    ]);
+  });
+
+  it('computes visible-only tooltip rows and Total when some Accounts are hidden', () => {
+    const hidden = toggleHiddenAccountId(new Set(), 'acc-checking');
+    const visible = getVisibleIncomeAccounts(sampleAccounts, hidden);
+    const mayTooltip = buildIncomeByAccountTooltipData(visible, '2026-05');
+
+    expect(mayTooltip).toEqual({
+      rows: [
+        {
+          accountId: 'acc-old',
+          label: 'Old Savings (Archived)',
+          color: '#C4513B',
+          incomeCents: 100000,
+        },
+      ],
+      totalIncomeCents: 100000,
+    });
+  });
+
+  it('prunes hidden Account IDs that are not present in the updated time window', () => {
+    const hiddenIn12MonthWindow = new Set(['acc-checking', 'acc-12mo-only']);
+    const prunedFor6MonthWindow = pruneHiddenAccountIds(hiddenIn12MonthWindow, sampleAccounts);
+
+    expect([...prunedFor6MonthWindow]).toEqual(['acc-checking']);
+    expect(hiddenIn12MonthWindow.has('acc-12mo-only')).toBe(true);
   });
 });

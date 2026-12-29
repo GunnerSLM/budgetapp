@@ -4,6 +4,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
 import type { Settings, TrendsResponse } from '@budgetapp/shared';
+import { IncomeByAccountChart } from '../components/IncomeByAccountChart';
+import { getTrendsChartLayout } from '../lib/trendsChart';
 import { TrendsPage } from './TrendsPage';
 
 const sampleSettings: Settings = {
@@ -177,5 +179,77 @@ describe('TrendsPage Cashflow / Income by Account view toggle', () => {
     expect(html).not.toContain('No trend data yet');
     expect(html).toContain('No income recorded');
     expect(html).toContain('6-month window');
+  });
+
+  it('renders interactive legend toggle buttons with aria-pressed="true" by default and hides Show all when none are hidden', () => {
+    const html = renderTrendsPage(sampleTrends6, '/trends?view=income-by-account', 6);
+
+    expect(html).toMatch(
+      /<button\b[^>]*aria-pressed="true"[^>]*>(?:(?!<\/button>).)*Checking(?:(?!<\/button>).)*<\/button>/,
+    );
+    expect(html).toMatch(
+      /<button\b[^>]*aria-pressed="true"[^>]*>(?:(?!<\/button>).)*Old Savings \(Archived\)(?:(?!<\/button>).)*<\/button>/,
+    );
+    expect(html).not.toContain('Show all');
+  });
+});
+
+describe('IncomeByAccountChart interactive legend states', () => {
+  const desktopLayout = getTrendsChartLayout({ isCompact: false, windowMonths: 6 });
+
+  function renderChart(hiddenAccountIds: ReadonlySet<string>): string {
+    return renderToStaticMarkup(
+      <IncomeByAccountChart
+        accounts={sampleTrends6.incomeByAccount}
+        months={sampleTrends6.monthlyCashflow}
+        hiddenAccountIds={hiddenAccountIds}
+        onToggleAccount={() => {}}
+        onShowAll={() => {}}
+        currency="USD"
+        locale="en-US"
+        windowMonths={6}
+        spansMultipleYears={false}
+        chartLayout={desktopLayout}
+      />,
+    );
+  }
+
+  it('marks hidden Account pills with aria-pressed="false" and reveals a Show all reset button', () => {
+    const html = renderChart(new Set(['acc-checking']));
+
+    expect(html).toMatch(
+      /<button\b[^>]*aria-pressed="false"[^>]*>(?:(?!<\/button>).)*Checking(?:(?!<\/button>).)*<\/button>/,
+    );
+    expect(html).toMatch(
+      /<button\b[^>]*aria-pressed="true"[^>]*>(?:(?!<\/button>).)*Old Savings \(Archived\)(?:(?!<\/button>).)*<\/button>/,
+    );
+    expect(html).toMatch(/<button\b[^>]*>Show all<\/button>/);
+    expect(html).toContain('#C4513B');
+  });
+
+  it('renders a clear in-chart prompt with a Show all action when all Accounts are hidden', () => {
+    const html = renderChart(new Set(['acc-checking', 'acc-old']));
+
+    expect(html).toMatch(
+      /<button\b[^>]*aria-pressed="false"[^>]*>(?:(?!<\/button>).)*Checking(?:(?!<\/button>).)*<\/button>/,
+    );
+    expect(html).toMatch(
+      /<button\b[^>]*aria-pressed="false"[^>]*>(?:(?!<\/button>).)*Old Savings \(Archived\)(?:(?!<\/button>).)*<\/button>/,
+    );
+    expect(html).toContain('All Accounts hidden');
+    expect(html.match(/<button\b[^>]*>Show all<\/button>/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(html).not.toContain('recharts-responsive-container');
+  });
+
+  it('ignores stale hidden Account IDs that are not present in the active window', () => {
+    const html = renderChart(new Set(['acc-not-in-window']));
+
+    expect(html).toMatch(
+      /<button\b[^>]*aria-pressed="true"[^>]*>(?:(?!<\/button>).)*Checking(?:(?!<\/button>).)*<\/button>/,
+    );
+    expect(html).toMatch(
+      /<button\b[^>]*aria-pressed="true"[^>]*>(?:(?!<\/button>).)*Old Savings \(Archived\)(?:(?!<\/button>).)*<\/button>/,
+    );
+    expect(html).not.toContain('Show all');
   });
 });

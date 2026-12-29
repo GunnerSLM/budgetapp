@@ -23,17 +23,16 @@ import {
 } from '@budgetapp/shared';
 import { useSettings, useTrends } from '../hooks/useApi';
 import { Badge, Button, Card, QueryErrorState } from '../components/ui';
+import { IncomeByAccountChart } from '../components/IncomeByAccountChart';
 import { PageSkeleton } from '../components/Skeletons';
 import {
   applyTrendsViewParam,
-  buildIncomeByAccountChartData,
-  buildIncomeByAccountTooltipData,
-  formatAccountSeriesLabel,
   formatCompactAxis,
   formatShortMonth,
   getTrendsChartLayout,
   parseTrendsViewParam,
-  type IncomeByAccountChartRow,
+  pruneHiddenAccountIds,
+  toggleHiddenAccountId,
   type TrendsCardView,
 } from '../lib/trendsChart';
 
@@ -76,8 +75,8 @@ export function TrendsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {
   const locale = settings?.locale ?? 'en-US';
 
   const [selectedCategoryKey, setSelectedCategoryKey] = useState<string | null>(null);
+  const [hiddenAccountIds, setHiddenAccountIds] = useState<Set<string>>(() => new Set());
   const gradientId = useId();
-  const incomeGradientPrefix = useId();
   const isCompact = useIsCompactViewport();
   const chartLayout = useMemo(
     () => getTrendsChartLayout({ isCompact, windowMonths }),
@@ -117,15 +116,21 @@ export function TrendsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {
     [trends?.incomeByAccount],
   );
 
-  const incomeByAccountChartData = useMemo(() => {
-    if (!trends) return [];
-    return buildIncomeByAccountChartData(
-      trends.monthlyCashflow,
-      incomeByAccount,
-      locale,
-      spansMultipleYears,
-    );
-  }, [trends, incomeByAccount, locale, spansMultipleYears]);
+  useEffect(() => {
+    if (!trends) return;
+    setHiddenAccountIds((prev) => {
+      const pruned = pruneHiddenAccountIds(prev, trends.incomeByAccount);
+      return pruned.size === prev.size ? prev : pruned;
+    });
+  }, [trends]);
+
+  const handleToggleAccount = (accountId: string) => {
+    setHiddenAccountIds((prev) => toggleHiddenAccountId(prev, accountId));
+  };
+
+  const handleShowAllAccounts = () => {
+    setHiddenAccountIds(new Set());
+  };
 
   const categoryTrendData = useMemo(() => {
     if (!selectedCategory) return [];
@@ -411,132 +416,19 @@ export function TrendsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {
                   </ResponsiveContainer>
                 </div>
               </>
-            ) : incomeByAccount.length === 0 ? (
-              <div className="flex h-[240px] sm:h-[280px] flex-col items-center justify-center rounded-xl border border-dashed border-border-soft bg-surface-subtle/40 px-4 text-center">
-                <h3 className="text-sm font-semibold text-ink">No income recorded</h3>
-                <p className="mt-1 max-w-sm text-xs text-ink-muted">
-                  No income transactions were recorded across your Accounts in the selected{' '}
-                  {windowMonths}-month window.
-                </p>
-              </div>
             ) : (
-              <>
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-ink-muted mb-4">
-                  {incomeByAccount.map((acc) => (
-                    <span key={acc.accountId} className="inline-flex items-center gap-1.5">
-                      <span
-                        className="h-2.5 w-2.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: acc.color }}
-                      />
-                      <span>{formatAccountSeriesLabel(acc.accountName, acc.isArchived)}</span>
-                    </span>
-                  ))}
-                </div>
-
-                <div className="h-[240px] sm:h-[280px] w-full min-w-0">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart
-                      data={incomeByAccountChartData}
-                      margin={chartLayout.cartesianMargin}
-                    >
-                      <defs>
-                        {incomeByAccount.map((acc, idx) => (
-                          <linearGradient
-                            key={acc.accountId}
-                            id={`${incomeGradientPrefix}-${idx}`}
-                            x1="0"
-                            y1="0"
-                            x2="0"
-                            y2="1"
-                          >
-                            <stop offset="5%" stopColor={acc.color} stopOpacity={0.24} />
-                            <stop offset="95%" stopColor={acc.color} stopOpacity={0.02} />
-                          </linearGradient>
-                        ))}
-                      </defs>
-                      <CartesianGrid
-                        stroke="var(--border-soft)"
-                        strokeDasharray="3 3"
-                        vertical={false}
-                      />
-                      <XAxis
-                        dataKey="label"
-                        axisLine={false}
-                        tickLine={false}
-                        interval="preserveStartEnd"
-                        minTickGap={chartLayout.xAxisMinTickGap}
-                        tick={{ fill: 'var(--text-muted)', fontSize: chartLayout.tickFontSize }}
-                        dy={6}
-                      />
-                      <YAxis
-                        axisLine={false}
-                        tickLine={false}
-                        tick={{ fill: 'var(--text-muted)', fontSize: chartLayout.tickFontSize }}
-                        tickFormatter={(v) => formatCompactAxis(Number(v), currency, locale)}
-                        width={chartLayout.yAxisWidth}
-                      />
-                      <Tooltip
-                        content={({ active, payload }) => {
-                          if (!active || !payload?.length) return null;
-                          const pt = payload[0].payload as IncomeByAccountChartRow;
-                          const tooltip = buildIncomeByAccountTooltipData(
-                            incomeByAccount,
-                            pt.month,
-                          );
-                          return (
-                            <div className="rounded-xl border border-border-soft bg-surface px-3.5 py-2.5 text-xs shadow-lg">
-                              <div className="font-semibold text-ink mb-1.5">{pt.label}</div>
-                              <div className="space-y-1 tabular-nums">
-                                {tooltip.rows.map((row) => (
-                                  <div
-                                    key={row.accountId}
-                                    className="flex items-center justify-between gap-5"
-                                  >
-                                    <span className="inline-flex items-center gap-1.5 text-ink-muted">
-                                      <span
-                                        className="h-2 w-2 shrink-0 rounded-full"
-                                        style={{ backgroundColor: row.color }}
-                                      />
-                                      {row.label}
-                                    </span>
-                                    <span className="font-medium text-ink">
-                                      {formatCents(row.incomeCents, currency, locale)}
-                                    </span>
-                                  </div>
-                                ))}
-                                <div className="flex items-center justify-between gap-5 border-t border-border-soft pt-1">
-                                  <span className="text-ink-muted font-medium">Total</span>
-                                  <span className="font-semibold text-sage">
-                                    {formatCents(tooltip.totalIncomeCents, currency, locale)}
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        }}
-                      />
-                      {incomeByAccount.map((acc, idx) => (
-                        <Area
-                          key={acc.accountId}
-                          type="monotone"
-                          dataKey={acc.accountId}
-                          name={formatAccountSeriesLabel(acc.accountName, acc.isArchived)}
-                          stroke={acc.color}
-                          strokeWidth={2}
-                          fill={`url(#${incomeGradientPrefix}-${idx})`}
-                          dot={{
-                            r: 3,
-                            fill: 'var(--bg-surface)',
-                            stroke: acc.color,
-                            strokeWidth: 2,
-                          }}
-                          activeDot={{ r: 5 }}
-                        />
-                      ))}
-                    </AreaChart>
-                  </ResponsiveContainer>
-                </div>
-              </>
+              <IncomeByAccountChart
+                accounts={incomeByAccount}
+                months={trends.monthlyCashflow}
+                hiddenAccountIds={hiddenAccountIds}
+                onToggleAccount={handleToggleAccount}
+                onShowAll={handleShowAllAccounts}
+                currency={currency}
+                locale={locale}
+                windowMonths={windowMonths}
+                spansMultipleYears={spansMultipleYears}
+                chartLayout={chartLayout}
+              />
             )}
           </Card>
 
