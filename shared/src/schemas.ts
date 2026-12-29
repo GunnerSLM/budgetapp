@@ -535,6 +535,16 @@ export interface MonthlyBudgetResponse {
   groups: MonthlyBudgetGroup[];
 }
 
+export interface OverviewSpendingBreakdownItem {
+  categoryId: string | null;
+  categoryName: string;
+  groupName: string;
+  color: string;
+  spentCents: number;
+  sharePct: number;
+  isArchived: boolean;
+}
+
 export interface OverviewResponse {
   month: string;
   summary: {
@@ -547,6 +557,7 @@ export interface OverviewResponse {
     uncategorizedCount: number;
   };
   budgetSnapshot: MonthlyBudgetCategory[];
+  spendingBreakdown: OverviewSpendingBreakdownItem[];
   recentTransactions: TransactionDetail[];
   upcomingRecurring: RecurringItemDetail[];
 }

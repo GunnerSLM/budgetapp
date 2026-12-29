@@ -854,4 +854,158 @@ describe('Reporting & Cashflow module (MemberWorkspace seam)', () => {
       expect(netSum).toBe(expected.netCents);
     }
   });
+
+  it('computes overview spendingBreakdown including Category Splits, archived categories, and Uncategorized while excluding transfers and net-refund categories', () => {
+    const checking = createAccount(wsA, 'Checking');
+    const savings = createAccount(wsA, 'Savings');
+
+    const foodGroup = createCategoryGroup(wsA, { name: 'Food', kind: 'expense', sortOrder: 0 });
+    const legacyGroup = createCategoryGroup(wsA, { name: 'Legacy', kind: 'expense', sortOrder: 1 });
+
+    const groceries = createCategory(wsA, {
+      groupId: foodGroup.id,
+      name: 'Groceries',
+      color: '#4E8565',
+      defaultMonthlyLimitCents: 40000,
+      rolloverEnabled: false,
+      sortOrder: 0,
+    });
+    const dining = createCategory(wsA, {
+      groupId: foodGroup.id,
+      name: 'Dining',
+      color: '#C97B4B',
+      defaultMonthlyLimitCents: 20000,
+      rolloverEnabled: false,
+      sortOrder: 1,
+    });
+    const oldSub = createCategory(wsA, {
+      groupId: legacyGroup.id,
+      name: 'Old Subscription',
+      color: '#8A6B99',
+      defaultMonthlyLimitCents: 0,
+      rolloverEnabled: false,
+      sortOrder: 0,
+    });
+    const refunded = createCategory(wsA, {
+      groupId: foodGroup.id,
+      name: 'Refunded Category',
+      color: '#5A7D8C',
+      defaultMonthlyLimitCents: 10000,
+      rolloverEnabled: false,
+      sortOrder: 2,
+    });
+
+    // Direct expense + Category Split across Groceries ($120 + $30 = $150) and Dining ($70)
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: checking.id,
+      date: '2026-06-02',
+      payee: 'Market',
+      amountCents: -12000,
+      categoryId: groceries.id,
+    });
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: checking.id,
+      date: '2026-06-05',
+      payee: 'Wholesale Club',
+      amountCents: -10000,
+      splits: [
+        { categoryId: groceries.id, amountCents: -3000 },
+        { categoryId: dining.id, amountCents: -7000 },
+      ],
+    });
+    // Archived category spend ($50)
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: checking.id,
+      date: '2026-06-08',
+      payee: 'Legacy Service',
+      amountCents: -5000,
+      categoryId: oldSub.id,
+    });
+    updateCategory(wsA, oldSub.id, { isArchived: true });
+
+    // Uncategorized spend ($30)
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: checking.id,
+      date: '2026-06-10',
+      payee: 'Mystery Charge',
+      amountCents: -3000,
+      categoryId: null,
+    });
+
+    // Net-refund category: -$20 expense + $60 refund = net -$40 spent (omitted from ring)
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: checking.id,
+      date: '2026-06-11',
+      payee: 'Shop Purchase',
+      amountCents: -2000,
+      categoryId: refunded.id,
+    });
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: checking.id,
+      date: '2026-06-12',
+      payee: 'Shop Refund',
+      amountCents: 6000,
+      categoryId: refunded.id,
+    });
+
+    // Transfer should be excluded from breakdown and totals
+    createTransaction(wsA, {
+      kind: 'transfer',
+      fromAccountId: checking.id,
+      toAccountId: savings.id,
+      date: '2026-06-14',
+      amountCents: 50000,
+    });
+
+    const overview = computeOverview(wsA, '2026-06');
+
+    // Net total spent = 15000 + 7000 + 5000 + 3000 - 4000 = 26000
+    expect(overview.summary.spentCents).toBe(26000);
+
+    // Positive spending breakdown = 15000 + 7000 + 5000 + 3000 = 30000 (sorted desc)
+    expect(overview.spendingBreakdown).toEqual([
+      {
+        categoryId: groceries.id,
+        categoryName: 'Groceries',
+        groupName: 'Food',
+        color: '#4E8565',
+        spentCents: 15000,
+        sharePct: 50,
+        isArchived: false,
+      },
+      {
+        categoryId: dining.id,
+        categoryName: 'Dining',
+        groupName: 'Food',
+        color: '#C97B4B',
+        spentCents: 7000,
+        sharePct: 23.3,
+        isArchived: false,
+      },
+      {
+        categoryId: oldSub.id,
+        categoryName: 'Old Subscription',
+        groupName: 'Legacy',
+        color: '#8A6B99',
+        spentCents: 5000,
+        sharePct: 16.7,
+        isArchived: true,
+      },
+      {
+        categoryId: null,
+        categoryName: 'Uncategorized',
+        groupName: 'Uncategorized',
+        color: '#C88A2E',
+        spentCents: 3000,
+        sharePct: 10,
+        isArchived: false,
+      },
+    ]);
+  });
 });

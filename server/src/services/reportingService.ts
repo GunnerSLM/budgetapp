@@ -5,6 +5,7 @@ import {
   yearMonthSchema,
   type MonthlyBudgetCategory,
   type OverviewResponse,
+  type OverviewSpendingBreakdownItem,
   type TrendsAccountCashflowItem,
   type TrendsCategoryBreakdownItem,
   type TrendsIncomeByAccountItem,
@@ -12,7 +13,7 @@ import {
   type TrendsResponse,
 } from '@budgetapp/shared';
 import { accounts, categories, categoryGroups } from '../db/schema.js';
-import { computeMonthlyBudget } from './budgetService.js';
+import { computeMonthlyBudgetWithCashflow } from './budgetService.js';
 import { listTransactions } from './ledgerService.js';
 import type { MemberWorkspace } from './memberWorkspace.js';
 import { loadMonthlyCashflow } from './monthlyCashflow.js';
@@ -77,7 +78,12 @@ export function computeOverview(
   const resolvedMonth = month ?? currentYearMonth();
   assertValidYearMonth(resolvedMonth, 'month');
 
-  const budget = computeMonthlyBudget(workspace, resolvedMonth);
+  const {
+    budget,
+    cashflow,
+    groups,
+    categories: allCategories,
+  } = computeMonthlyBudgetWithCashflow(workspace, resolvedMonth);
   const uncategorizedCount = workspace.countUncategorizedTransactionsForMonth(resolvedMonth);
   const { transactions: recentTransactions } = listTransactions(workspace, {
     month: resolvedMonth,
@@ -96,6 +102,48 @@ export function computeOverview(
     })
     .slice(0, OVERVIEW_SNAPSHOT_LIMIT);
 
+  // Full positive monthly spending breakdown (including archived categories and Uncategorized)
+  const groupById = new Map(groups.map((g) => [g.id, g]));
+  const categoryById = new Map(allCategories.map((c) => [c.id, c]));
+  const rawBreakdown: Omit<OverviewSpendingBreakdownItem, 'sharePct'>[] = [];
+  let colorIdx = 0;
+
+  for (const [catId, mMap] of cashflow.expenseByCategoryMonth.entries()) {
+    const spentCents = mMap.get(resolvedMonth) ?? 0;
+    if (spentCents <= 0) continue;
+
+    const cat = categoryById.get(catId);
+    const group = cat ? groupById.get(cat.groupId) : undefined;
+    rawBreakdown.push({
+      categoryId: catId,
+      categoryName: cat?.name ?? 'Unknown Category',
+      groupName: group?.name ?? 'Other',
+      color: cat?.color ?? FALLBACK_COLORS[colorIdx++ % FALLBACK_COLORS.length],
+      spentCents,
+      isArchived: cat?.isArchived ?? false,
+    });
+  }
+
+  const uncatExpenseCents = cashflow.getMonthTotals(resolvedMonth).uncategorizedExpenseCents;
+  if (uncatExpenseCents > 0) {
+    rawBreakdown.push({
+      categoryId: null,
+      categoryName: 'Uncategorized',
+      groupName: 'Uncategorized',
+      color: '#C88A2E',
+      spentCents: uncatExpenseCents,
+      isArchived: false,
+    });
+  }
+
+  rawBreakdown.sort((a, b) => b.spentCents - a.spentCents);
+
+  const breakdownTotal = rawBreakdown.reduce((acc, item) => acc + item.spentCents, 0);
+  const spendingBreakdown: OverviewSpendingBreakdownItem[] = rawBreakdown.map((item) => ({
+    ...item,
+    sharePct: breakdownTotal > 0 ? Math.round((item.spentCents / breakdownTotal) * 1000) / 10 : 0,
+  }));
+
   return {
     month: resolvedMonth,
     summary: {
@@ -108,6 +156,7 @@ export function computeOverview(
       uncategorizedCount,
     },
     budgetSnapshot,
+    spendingBreakdown,
     recentTransactions,
     upcomingRecurring: listUpcoming(workspace, resolvedMonth),
   };

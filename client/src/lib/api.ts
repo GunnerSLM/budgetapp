@@ -94,6 +94,8 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 
 export interface TransactionFilters {
   month?: string;
+  startDate?: string;
+  endDate?: string;
   accountId?: string;
   categoryId?: string;
   search?: string;
@@ -185,6 +187,8 @@ export const api = {
   getTransactions: (filters: TransactionFilters = {}) => {
     const params = new URLSearchParams();
     if (filters.month) params.set('month', filters.month);
+    if (filters.startDate) params.set('startDate', filters.startDate);
+    if (filters.endDate) params.set('endDate', filters.endDate);
     if (filters.accountId) params.set('accountId', filters.accountId);
     if (filters.categoryId) params.set('categoryId', filters.categoryId);
     if (filters.search) params.set('search', filters.search);

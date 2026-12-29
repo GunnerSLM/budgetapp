@@ -5,11 +5,8 @@ import {
   AreaChart,
   Bar,
   CartesianGrid,
-  Cell,
   ComposedChart,
   Line,
-  Pie,
-  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -24,7 +21,13 @@ import {
 import { useSettings, useTrends } from '../hooks/useApi';
 import { Badge, Button, Card, QueryErrorState } from '../components/ui';
 import { AccountOverlayChart } from '../components/AccountOverlayChart';
+import { DonutBreakdownCard } from '../components/DonutBreakdownCard';
 import { PageSkeleton } from '../components/Skeletons';
+import {
+  buildTransactionsDrilldownHref,
+  getNetRefundReconciliationDiffCents,
+  type DonutBreakdownItem,
+} from '../lib/donutChart';
 import {
   applyTrendsAccountParam,
   applyTrendsViewParam,
@@ -560,137 +563,55 @@ export function TrendsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {
             )}
           </Card>
 
-          {/* Spending by Category: Donut + Interactive Ranked List */}
-          {categoryBreakdown.length > 0 && (
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-              <Card className="p-4 sm:p-6 lg:col-span-5 flex flex-col min-w-0">
-                <div>
-                  <h2 className="text-sm font-semibold text-ink">Category Share</h2>
-                  <p className="text-xs text-ink-muted mt-0.5">
-                    Tap or click a slice or row to inspect its monthly trend
-                  </p>
-                </div>
-
-                <div className="relative mt-4 h-[220px] sm:h-[230px] min-h-[220px] w-full shrink-0">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={categoryBreakdown}
-                        dataKey="totalSpentCents"
-                        nameKey="categoryName"
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={chartLayout.pieInnerRadius}
-                        outerRadius={chartLayout.pieOuterRadius}
-                        paddingAngle={2}
-                        stroke="none"
-                        onClick={(_data, index) => {
-                          const item = categoryBreakdown[index];
-                          if (item) {
-                            setSelectedCategoryKey(item.categoryId ?? '__uncategorized__');
-                          }
-                        }}
-                        className="cursor-pointer outline-none"
-                      >
-                        {categoryBreakdown.map((item) => {
-                          const key = item.categoryId ?? '__uncategorized__';
-                          const isSelected = key === (selectedCategory?.categoryId ?? '__uncategorized__');
-                          return (
-                            <Cell
-                              key={key}
-                              fill={item.color}
-                              opacity={isSelected ? 1 : 0.78}
-                            />
-                          );
-                        })}
-                      </Pie>
-                      <Tooltip
-                        content={({ active, payload }) => {
-                          if (!active || !payload?.length) return null;
-                          const item = payload[0].payload as TrendsCategoryBreakdownItem;
-                          return (
-                            <div className="rounded-xl border border-border-soft bg-surface px-3 py-2 text-xs shadow-lg">
-                              <div className="font-semibold text-ink">{item.categoryName}</div>
-                              <div className="mt-0.5 tabular-nums text-ink-muted">
-                                {formatCents(item.totalSpentCents, currency, locale)} ({item.sharePct}%)
-                              </div>
-                            </div>
-                          );
-                        }}
-                      />
-                    </PieChart>
-                  </ResponsiveContainer>
-                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-3">
-                    <span className="text-[11px] font-medium text-ink-muted">Total Spent</span>
-                    <span className="max-w-[96px] sm:max-w-[108px] truncate text-sm font-semibold tabular-nums text-ink">
-                      {formatCents(trends.summary.totalSpentCents, currency, locale)}
-                    </span>
-                  </div>
-                </div>
-              </Card>
-
-              <Card className="overflow-hidden lg:col-span-7 flex flex-col min-w-0">
-                <div className="border-b border-border-soft px-4 py-3.5 sm:px-5 sm:py-4">
-                  <h2 className="text-sm font-semibold text-ink">Spending by Category</h2>
-                  <p className="text-xs text-ink-muted mt-0.5">
-                    Ranked by total spend over the last {windowMonths} months
-                  </p>
-                </div>
-
-                <div className="divide-y divide-border-soft max-h-[340px] overflow-y-auto">
-                  {categoryBreakdown.map((item) => {
-                    const key = item.categoryId ?? '__uncategorized__';
-                    const isSelected =
-                      key === (selectedCategory?.categoryId ?? '__uncategorized__');
-                    const barPct = Math.max(2, Math.min(100, item.sharePct));
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        onClick={() => setSelectedCategoryKey(key)}
-                        className={`w-full min-h-[44px] px-4 py-3.5 sm:px-5 text-left transition-colors cursor-pointer ${
-                          isSelected ? 'bg-surface-subtle/80' : 'hover:bg-surface-subtle/40'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-3 text-sm">
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <span
-                              className="h-2.5 w-2.5 shrink-0 rounded-full"
-                              style={{ backgroundColor: item.color }}
-                            />
-                            <span className="font-medium text-ink truncate">
-                              {item.categoryName}
-                            </span>
-                            <span className="hidden sm:inline text-xs text-ink-muted truncate">
-                              {item.groupName}
-                            </span>
-                          </div>
-                          <div className="shrink-0 text-right tabular-nums">
-                            <span className="font-semibold text-ink">
-                              {formatCents(item.totalSpentCents, currency, locale)}
-                            </span>
-                            <span className="ml-2 text-xs text-ink-muted">{item.sharePct}%</span>
-                          </div>
-                        </div>
-
-                        <div className="mt-2 flex items-center gap-3">
-                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-subtle">
-                            <div
-                              className="h-full rounded-full transition-all"
-                              style={{ width: `${barPct}%`, backgroundColor: item.color }}
-                            />
-                          </div>
-                          <span className="shrink-0 text-[11px] text-ink-muted tabular-nums">
-                            {formatCents(item.avgMonthlySpentCents, currency, locale)}/mo
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </Card>
-            </div>
-          )}
+          {/* Spending by Category: Shared Donut + Interactive Ranked List */}
+          {categoryBreakdown.length > 0 && (() => {
+            const donutItems: DonutBreakdownItem[] = categoryBreakdown.map((item) => ({
+              key: item.categoryId ?? '__uncategorized__',
+              label: item.categoryName,
+              sublabel: `${item.groupName} · ${formatCents(item.avgMonthlySpentCents, currency, locale)}/mo`,
+              color: item.color,
+              amountCents: item.totalSpentCents,
+              sharePct: item.sharePct,
+              drilldownHref: buildTransactionsDrilldownHref({
+                categoryId: item.categoryId,
+                startMonth: trends.startMonth,
+                endMonth: trends.endMonth,
+              }),
+            }));
+            const breakdownTotal = categoryBreakdown.reduce(
+              (sum, item) => sum + item.totalSpentCents,
+              0,
+            );
+            const refundDiffCents = getNetRefundReconciliationDiffCents(
+              breakdownTotal,
+              trends.summary.totalSpentCents,
+            );
+            return (
+              <DonutBreakdownCard
+                title="Category Share"
+                subtitle={`Ranked by total spend over the last ${windowMonths} months — click a slice or row to inspect its monthly trend`}
+                centerLabel="Total Spent"
+                totalCents={trends.summary.totalSpentCents}
+                items={donutItems}
+                currency={currency}
+                locale={locale}
+                layout="split"
+                isCompact={isCompact}
+                selectedKey={
+                  selectedCategory
+                    ? (selectedCategory.categoryId ?? '__uncategorized__')
+                    : null
+                }
+                onSelectKey={setSelectedCategoryKey}
+                emptyMessage="No expenses recorded in this period."
+                footnote={
+                  refundDiffCents > 0
+                    ? `Net refunds of ${formatCents(refundDiffCents, currency, locale)} in other categories reduce net Total Spent.`
+                    : undefined
+                }
+              />
+            );
+          })()}
 
           {/* Selected Category Multi-Month Trend */}
           {selectedCategory && (

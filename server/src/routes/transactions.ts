@@ -29,6 +29,8 @@ export function createTransactionsRoutes() {
 
     const result = listTransactions(ws, {
       month: c.req.query('month'),
+      startDate: c.req.query('startDate'),
+      endDate: c.req.query('endDate'),
       accountId: c.req.query('accountId'),
       categoryId: c.req.query('categoryId'),
       search: c.req.query('search'),

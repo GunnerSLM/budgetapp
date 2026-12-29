@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
@@ -20,10 +20,16 @@ import {
 import { useAccounts, useLogRecurring, useOverview, useSettings } from '../hooks/useApi';
 import { MonthSwitcher } from '../components/MonthSwitcher';
 import { BudgetProgressBar } from '../components/BudgetProgressBar';
+import { DonutBreakdownCard } from '../components/DonutBreakdownCard';
 import { TransactionDrawer } from '../components/TransactionDrawer';
 import { Badge, Button, Card, DEFAULT_CATEGORY_COLOR, QueryErrorState } from '../components/ui';
 import { PageSkeleton } from '../components/Skeletons';
 import { useToast } from '../components/ToastProvider';
+import {
+  buildTransactionsDrilldownHref,
+  getNetRefundReconciliationDiffCents,
+  type DonutBreakdownItem,
+} from '../lib/donutChart';
 
 export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -47,6 +53,27 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
 
   const currency = settings?.currencyCode ?? 'USD';
   const locale = settings?.locale ?? 'en-US';
+
+  const spendingItems = useMemo<DonutBreakdownItem[]>(() => {
+    if (!overview) return [];
+    return overview.spendingBreakdown.map((item) => ({
+      key: item.categoryId ?? '__uncategorized__',
+      label: item.isArchived ? `${item.categoryName} (Archived)` : item.categoryName,
+      sublabel: item.groupName,
+      color: item.color,
+      amountCents: item.spentCents,
+      sharePct: item.sharePct,
+      drilldownHref: buildTransactionsDrilldownHref({ categoryId: item.categoryId, month }),
+    }));
+  }, [overview, month]);
+
+  const spendingBreakdownTotalCents = useMemo(
+    () => spendingItems.reduce((sum, item) => sum + item.amountCents, 0),
+    [spendingItems],
+  );
+  const netRefundDiffCents = overview
+    ? getNetRefundReconciliationDiffCents(spendingBreakdownTotalCents, overview.summary.spentCents)
+    : 0;
 
   const summary = overview?.summary;
   const pctUsed =
@@ -238,8 +265,34 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
             </Card>
           )}
 
-          {/* 2-column main content */}
+          {/* 2-column main content: Spending Breakdown + Budget Snapshot */}
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <DonutBreakdownCard
+              title="Spending Breakdown"
+              subtitle="Expenses by category for this month"
+              centerLabel="Total Spent"
+              totalCents={overview.summary.spentCents}
+              items={spendingItems}
+              currency={currency}
+              locale={locale}
+              layout="stacked"
+              emptyMessage="No expenses recorded for this month."
+              emptySubtext="Expenses you log or import will appear here by category."
+              footnote={
+                netRefundDiffCents > 0
+                  ? `Net refunds of ${formatCents(netRefundDiffCents, currency, locale)} in other categories reduce net Total Spent.`
+                  : undefined
+              }
+              headerAction={
+                <Link
+                  to="/trends"
+                  className="inline-flex min-h-[44px] items-center gap-1 text-xs font-medium text-sage hover:underline sm:min-h-0"
+                >
+                  Trends <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              }
+            />
+
             {/* Budget Snapshot */}
             <Card className="flex flex-col overflow-hidden">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-soft px-4 py-3.5 sm:px-5 sm:py-4">
@@ -310,9 +363,10 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
                 )}
               </div>
             </Card>
+          </div>
 
-            {/* Recent Activity */}
-            <Card className="flex flex-col overflow-hidden">
+          {/* Recent Activity */}
+          <Card className="flex flex-col overflow-hidden">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-soft px-4 py-3.5 sm:px-5 sm:py-4">
                 <div>
                   <h2 className="text-sm font-semibold text-ink">Recent Activity</h2>
@@ -387,7 +441,6 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
                 )}
               </div>
             </Card>
-          </div>
         </>
       )}
 

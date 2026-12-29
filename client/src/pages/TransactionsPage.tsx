@@ -22,6 +22,12 @@ import {
   useInfiniteTransactions,
   useSettings,
 } from '../hooks/useApi';
+import {
+  applyTransactionMonthParam,
+  clearTransactionDateRange,
+  formatDateRangeChipLabel,
+  parseTransactionDateRange,
+} from '../lib/transactionFilters';
 import { TransactionDrawer } from '../components/TransactionDrawer';
 import { ImportModal } from '../components/ImportModal';
 import { CategorySelect } from '../components/CategorySelect';
@@ -74,6 +80,7 @@ function exportTransactionsToCsv(rows: TransactionDetail[], filename: string) {
 export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const month = searchParams.get('month') ?? '';
+  const { startDate, endDate } = parseTransactionDateRange(searchParams);
   const accountId = searchParams.get('accountId') ?? '';
   const categoryId = searchParams.get('categoryId') ?? '';
   const uncategorizedOnly = searchParams.get('uncategorized') === '1';
@@ -130,6 +137,8 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
     fetchNextPage,
   } = useInfiniteTransactions({
     month: month || undefined,
+    startDate: !month && startDate ? startDate : undefined,
+    endDate: !month && endDate ? endDate : undefined,
     accountId: accountId || undefined,
     categoryId: categoryId || undefined,
     search: debouncedSearch || undefined,
@@ -155,8 +164,17 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
     return Array.from(map.entries()).map(([date, items]) => ({ date, items }));
   }, [transactions]);
 
+  const dateRangeChipLabel = !month ? formatDateRangeChipLabel(startDate, endDate, locale) : '';
+
   const hasFilters = Boolean(
-    month || accountId || categoryId || searchInput.trim() || uncategorizedOnly || transfersOnly,
+    month ||
+      startDate ||
+      endDate ||
+      accountId ||
+      categoryId ||
+      searchInput.trim() ||
+      uncategorizedOnly ||
+      transfersOnly,
   );
 
   const clearFilters = () => {
@@ -250,7 +268,12 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
           <Input
             type="month"
             value={month}
-            onChange={(e) => updateParam('month', e.target.value || null)}
+            onChange={(e) =>
+              setSearchParams(
+                (prev) => applyTransactionMonthParam(prev, e.target.value || null),
+                { replace: true },
+              )
+            }
             className="min-h-[44px] min-w-0 sm:min-h-0"
             aria-label="Filter by month"
           />
@@ -309,6 +332,20 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
           >
             Transfers
           </button>
+
+          {dateRangeChipLabel && (
+            <button
+              type="button"
+              onClick={() =>
+                setSearchParams((prev) => clearTransactionDateRange(prev), { replace: true })
+              }
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-sage-soft px-3.5 py-2 text-xs font-medium text-sage transition-colors hover:opacity-85 cursor-pointer sm:min-h-0 sm:px-3 sm:py-1"
+              aria-label={`Clear date range filter ${dateRangeChipLabel}`}
+            >
+              <span>{dateRangeChipLabel}</span>
+              <X className="h-3 w-3" />
+            </button>
+          )}
 
           {hasFilters && (
             <button
