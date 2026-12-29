@@ -401,7 +401,7 @@ describe('Financial Math & Trends Verification (Phase 4)', () => {
       expect(t12.startMonth).toBe('2026-01');
       expect(t12.monthlyCashflow).toHaveLength(12);
 
-      // cashflowByAccount reconciles with monthlyCashflow over HTTP (6-month and 12-month windows)
+      // cashflowByAccount and incomeByAccount reconcile with monthlyCashflow over HTTP (6-month and 12-month windows)
       expect(t6.cashflowByAccount).toHaveLength(1);
       expect(t6.cashflowByAccount[0].accountId).toBe(checking.id);
       expect(t6.cashflowByAccount[0].accountName).toBe('Checking');
@@ -409,6 +409,12 @@ describe('Financial Math & Trends Verification (Phase 4)', () => {
       expect(t6.cashflowByAccount[0].totalSpentCents).toBe(675000);
       expect(t6.cashflowByAccount[0].netSavingsCents).toBe(825000);
       expect(t6.cashflowByAccount[0].monthlySeries).toHaveLength(6);
+
+      expect(t6.incomeByAccount).toHaveLength(1);
+      expect(t6.incomeByAccount[0].accountId).toBe(checking.id);
+      expect(t6.incomeByAccount[0].totalIncomeCents).toBe(1500000);
+      expect(t12.incomeByAccount).toHaveLength(1);
+      expect(t12.incomeByAccount[0].monthlySeries).toHaveLength(12);
 
       expect(t12.cashflowByAccount).toHaveLength(1);
       expect(t12.cashflowByAccount[0].monthlySeries).toHaveLength(12);

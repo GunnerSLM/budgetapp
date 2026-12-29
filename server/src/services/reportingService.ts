@@ -7,6 +7,7 @@ import {
   type OverviewResponse,
   type TrendsAccountCashflowItem,
   type TrendsCategoryBreakdownItem,
+  type TrendsIncomeByAccountItem,
   type TrendsMonthlyPoint,
   type TrendsResponse,
 } from '@budgetapp/shared';
@@ -202,9 +203,11 @@ export function computeTrends(
       breakdownTotal > 0 ? Math.round((item.totalSpentCents / breakdownTotal) * 1000) / 10 : 0,
   }));
 
-  // Build per-Account monthly cashflow from the same normalized cashflow pass as Monthly Cashflow
+  // Build per-Account monthly cashflow & income series from the same normalized cashflow pass
   const allAccounts = workspace.findAll(accounts);
   const cashflowByAccount: TrendsAccountCashflowItem[] = [];
+  const rawIncomeByAccount: Omit<TrendsIncomeByAccountItem, 'color'>[] = [];
+
   for (const acc of allAccounts) {
     const monthMap = cashflow.cashflowByAccountMonth.get(acc.id);
     if (!monthMap) continue;
@@ -234,6 +237,21 @@ export function computeTrends(
       netSavingsCents: accIncomeCents - accSpentCents,
       monthlySeries,
     });
+
+    if (monthlySeries.some((p) => p.incomeCents !== 0)) {
+      rawIncomeByAccount.push({
+        accountId: acc.id,
+        accountName: acc.name,
+        accountType: acc.type,
+        isArchived: acc.isArchived,
+        totalIncomeCents: accIncomeCents,
+        avgMonthlyIncomeCents: Math.round(accIncomeCents / resolvedMonths),
+        monthlySeries: monthlySeries.map((p) => ({
+          month: p.month,
+          incomeCents: p.incomeCents,
+        })),
+      });
+    }
   }
 
   cashflowByAccount.sort((a, b) => {
@@ -246,6 +264,19 @@ export function computeTrends(
     if (nameDiff !== 0) return nameDiff;
     return a.accountId.localeCompare(b.accountId);
   });
+
+  rawIncomeByAccount.sort((a, b) => {
+    const diff = b.totalIncomeCents - a.totalIncomeCents;
+    if (diff !== 0) return diff;
+    const nameDiff = a.accountName.localeCompare(b.accountName);
+    if (nameDiff !== 0) return nameDiff;
+    return a.accountId.localeCompare(b.accountId);
+  });
+
+  const incomeByAccount: TrendsIncomeByAccountItem[] = rawIncomeByAccount.map((item, idx) => ({
+    ...item,
+    color: FALLBACK_COLORS[idx % FALLBACK_COLORS.length],
+  }));
 
   return {
     months: resolvedMonths,
@@ -265,5 +296,6 @@ export function computeTrends(
     monthlyCashflow,
     categoryBreakdown,
     cashflowByAccount,
+    incomeByAccount,
   };
 }

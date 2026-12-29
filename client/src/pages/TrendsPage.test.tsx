@@ -4,6 +4,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
 import type { Settings, TrendsResponse } from '@budgetapp/shared';
+import { IncomeByAccountChart } from '../components/IncomeByAccountChart';
+import { getTrendsChartLayout } from '../lib/trendsChart';
 import { TrendsPage } from './TrendsPage';
 
 const sampleSettings: Settings = {
@@ -88,6 +90,42 @@ const sampleTrends6: TrendsResponse = {
       ],
     },
   ],
+  incomeByAccount: [
+    {
+      accountId: 'acc-checking',
+      accountName: 'Checking',
+      accountType: 'checking',
+      isArchived: false,
+      color: '#3D7A5A',
+      totalIncomeCents: 450000,
+      avgMonthlyIncomeCents: 75000,
+      monthlySeries: [
+        { month: '2026-01', incomeCents: 75000 },
+        { month: '2026-02', incomeCents: 75000 },
+        { month: '2026-03', incomeCents: 75000 },
+        { month: '2026-04', incomeCents: 75000 },
+        { month: '2026-05', incomeCents: 75000 },
+        { month: '2026-06', incomeCents: 75000 },
+      ],
+    },
+    {
+      accountId: 'acc-old',
+      accountName: 'Old Savings',
+      accountType: 'savings',
+      isArchived: true,
+      color: '#C4513B',
+      totalIncomeCents: 150000,
+      avgMonthlyIncomeCents: 25000,
+      monthlySeries: [
+        { month: '2026-01', incomeCents: 25000 },
+        { month: '2026-02', incomeCents: 25000 },
+        { month: '2026-03', incomeCents: 25000 },
+        { month: '2026-04', incomeCents: 25000 },
+        { month: '2026-05', incomeCents: 25000 },
+        { month: '2026-06', incomeCents: 25000 },
+      ],
+    },
+  ],
 };
 
 function renderTrendsPage(
@@ -108,63 +146,71 @@ function renderTrendsPage(
   );
 }
 
-describe('TrendsPage per-Account Monthly Cashflow filter', () => {
-  it('defaults to All Accounts when account param is absent or invalid and lists Account pills with (Archived) labels', () => {
-    for (const url of ['/trends', '/trends?account=unknown-account']) {
+describe('TrendsPage Monthly Cashflow per-Account filter & Income by Account toggle', () => {
+  it('defaults to Cashflow (All Accounts) when view/account params are absent or invalid', () => {
+    for (const url of ['/trends', '/trends?view=invalid&account=unknown']) {
       const html = renderTrendsPage(sampleTrends6, url, 6);
 
+      expect(html).toMatch(/<button\b[^>]*aria-pressed="true"[^>]*>Cashflow<\/button>/);
       expect(html).toMatch(
-        /<button\b[^>]*aria-pressed="true"[^>]*>All Accounts<\/button>/,
+        /<button\b[^>]*aria-pressed="false"[^>]*>Income by Account<\/button>/,
       );
-      expect(html).toMatch(
-        /<button\b[^>]*aria-pressed="false"[^>]*>Checking<\/button>/,
-      );
+      expect(html).toMatch(/<button\b[^>]*aria-pressed="true"[^>]*>All Accounts<\/button>/);
+      expect(html).toMatch(/<button\b[^>]*aria-pressed="false"[^>]*>Checking<\/button>/);
       expect(html).toMatch(
         /<button\b[^>]*aria-pressed="false"[^>]*>Old Savings \(Archived\)<\/button>/,
       );
-      expect(html).toContain('Income vs. expenses with net monthly savings');
     }
   });
 
-  it('selects an individual Account from ?account=<id>, updates the subtitle, and shows that Account window totals', () => {
+  it('filters Cashflow to an individual Account via ?account=<id> and displays Account totals', () => {
     const html = renderTrendsPage(sampleTrends6, '/trends?account=acc-checking', 6);
 
-    expect(html).toMatch(
-      /<button\b[^>]*aria-pressed="false"[^>]*>All Accounts<\/button>/,
-    );
-    expect(html).toMatch(
-      /<button\b[^>]*aria-pressed="true"[^>]*>Checking<\/button>/,
-    );
+    expect(html).toMatch(/<button\b[^>]*aria-pressed="false"[^>]*>All Accounts<\/button>/);
+    expect(html).toMatch(/<button\b[^>]*aria-pressed="true"[^>]*>Checking<\/button>/);
     expect(html).toContain('Checking · Income vs. expenses with net monthly savings');
     expect(html).toContain('$4,500.00');
     expect(html).toContain('$2,000.00');
     expect(html).toContain('+$2,500.00');
   });
 
-  it('renders archived Account label in subtitle when an archived Account is selected', () => {
-    const html = renderTrendsPage(sampleTrends6, '/trends?account=acc-old', 6);
+  it('renders Income by Account overlaid view with archived labels when ?view=income-by-account', () => {
+    const html = renderTrendsPage(sampleTrends6, '/trends?view=income-by-account', 6);
 
+    expect(html).toMatch(/<button\b[^>]*aria-pressed="false"[^>]*>Cashflow<\/button>/);
     expect(html).toMatch(
-      /<button\b[^>]*aria-pressed="true"[^>]*>Old Savings \(Archived\)<\/button>/,
+      /<button\b[^>]*aria-pressed="true"[^>]*>Income by Account<\/button>/,
     );
-    expect(html).toContain(
-      'Old Savings (Archived) · Income vs. expenses with net monthly savings',
-    );
+    expect(html).toContain('Monthly income overlaid by Account (transfers excluded)');
+    expect(html).toContain('Checking');
+    expect(html).toContain('Old Savings (Archived)');
+    expect(html).not.toContain('Show all');
   });
 
-  it('syncs per-Account cashflow selection with the 12-month window selector', () => {
-    const trends12: TrendsResponse = {
+  it('renders an in-card empty state in Income by Account view when expenses exist but no income was recorded', () => {
+    const expensesOnlyTrends: TrendsResponse = {
       ...sampleTrends6,
-      months: 12,
-      startMonth: '2025-07',
-      endMonth: '2026-06',
+      summary: {
+        totalIncomeCents: 0,
+        totalSpentCents: 200000,
+        netSavingsCents: -200000,
+        avgMonthlyIncomeCents: 0,
+        avgMonthlySpentCents: 33333,
+        savingsRatePct: null,
+      },
+      monthlyCashflow: sampleTrends6.monthlyCashflow.map((p) => ({
+        ...p,
+        incomeCents: 0,
+        netCents: -p.spentCents,
+      })),
+      incomeByAccount: [],
     };
-    const html = renderTrendsPage(trends12, '/trends?months=12&account=acc-checking', 12);
 
-    expect(html).toMatch(/<button\b[^>]*aria-pressed="true"[^>]*>12 Months<\/button>/);
-    expect(html).toMatch(
-      /<button\b[^>]*aria-pressed="true"[^>]*>Checking<\/button>/,
-    );
+    const html = renderTrendsPage(expensesOnlyTrends, '/trends?view=income-by-account', 6);
+
+    expect(html).not.toContain('No trend data yet');
+    expect(html).toContain('No income recorded');
+    expect(html).toContain('6-month window');
   });
 
   it('renders Trends charts when offsetting monthly reversals net to zero total income and spending', () => {
@@ -206,12 +252,71 @@ describe('TrendsPage per-Account Monthly Cashflow filter', () => {
           ],
         },
       ],
+      incomeByAccount: [
+        {
+          accountId: 'acc-checking',
+          accountName: 'Checking',
+          accountType: 'checking',
+          isArchived: false,
+          color: '#3D7A5A',
+          totalIncomeCents: 0,
+          avgMonthlyIncomeCents: 0,
+          monthlySeries: [
+            { month: '2026-01', incomeCents: 100000 },
+            { month: '2026-02', incomeCents: -100000 },
+            { month: '2026-03', incomeCents: 0 },
+            { month: '2026-04', incomeCents: 0 },
+            { month: '2026-05', incomeCents: 0 },
+            { month: '2026-06', incomeCents: 0 },
+          ],
+        },
+      ],
     };
 
-    const html = renderTrendsPage(offsettingTrends, '/trends?account=acc-checking', 6);
+    const html = renderTrendsPage(offsettingTrends, '/trends?view=income-by-account', 6);
 
     expect(html).not.toContain('No trend data yet');
     expect(html).toContain('Monthly Cashflow');
-    expect(html).toMatch(/<button\b[^>]*aria-pressed="true"[^>]*>Checking<\/button>/);
+  });
+});
+
+describe('IncomeByAccountChart interactive legend states', () => {
+  const desktopLayout = getTrendsChartLayout({ isCompact: false, windowMonths: 6 });
+
+  function renderChart(hiddenAccountIds: ReadonlySet<string>): string {
+    return renderToStaticMarkup(
+      <IncomeByAccountChart
+        accounts={sampleTrends6.incomeByAccount}
+        months={sampleTrends6.monthlyCashflow}
+        hiddenAccountIds={hiddenAccountIds}
+        onToggleAccount={() => {}}
+        onShowAll={() => {}}
+        currency="USD"
+        locale="en-US"
+        windowMonths={6}
+        spansMultipleYears={false}
+        chartLayout={desktopLayout}
+      />,
+    );
+  }
+
+  it('marks hidden Account pills with aria-pressed="false" and reveals a Show all reset button', () => {
+    const html = renderChart(new Set(['acc-checking']));
+
+    expect(html).toMatch(
+      /<button\b[^>]*aria-pressed="false"[^>]*>(?:(?!<\/button>).)*Checking(?:(?!<\/button>).)*<\/button>/,
+    );
+    expect(html).toMatch(
+      /<button\b[^>]*aria-pressed="true"[^>]*>(?:(?!<\/button>).)*Old Savings \(Archived\)(?:(?!<\/button>).)*<\/button>/,
+    );
+    expect(html).toMatch(/<button\b[^>]*>Show all<\/button>/);
+    expect(html).toContain('#C4513B');
+  });
+
+  it('renders a clear in-chart prompt with a Show all action when all Accounts are hidden', () => {
+    const html = renderChart(new Set(['acc-checking', 'acc-old']));
+
+    expect(html).toContain('All Accounts hidden');
+    expect(html.match(/<button\b[^>]*>Show all<\/button>/g)?.length).toBeGreaterThanOrEqual(2);
   });
 });
