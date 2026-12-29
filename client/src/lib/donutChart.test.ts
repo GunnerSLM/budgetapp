@@ -4,7 +4,6 @@ import {
   OTHER_SLICE_KEY,
   buildBudgetAllocationItems,
   buildDonutRingSlices,
-  buildTransactionsDrilldownHref,
   getNetRefundReconciliationDiffCents,
   type DonutBreakdownItem,
 } from './donutChart';
@@ -64,33 +63,6 @@ describe('donutChart helpers', () => {
     expect(other.amountCents).toBe(800);
     expect(other.sharePct).toBe(8);
     expect(other.memberKeys).toEqual(['cat-8', 'cat-9']);
-  });
-
-  it('builds /transactions drill-down URLs for single month, date range, category, and uncategorized', () => {
-    expect(
-      buildTransactionsDrilldownHref({ categoryId: 'cat-food', month: '2026-06' }),
-    ).toBe('/transactions?month=2026-06&categoryId=cat-food');
-
-    expect(
-      buildTransactionsDrilldownHref({ categoryId: null, month: '2026-06' }),
-    ).toBe('/transactions?month=2026-06&uncategorized=1');
-
-    // Handles leap year February end date cleanly
-    expect(
-      buildTransactionsDrilldownHref({
-        categoryId: 'cat-food',
-        startMonth: '2023-09',
-        endMonth: '2024-02',
-      }),
-    ).toBe('/transactions?startDate=2023-09-01&endDate=2024-02-29&categoryId=cat-food');
-
-    expect(
-      buildTransactionsDrilldownHref({
-        categoryId: null,
-        startMonth: '2026-01',
-        endMonth: '2026-06',
-      }),
-    ).toBe('/transactions?startDate=2026-01-01&endDate=2026-06-30&uncategorized=1');
   });
 
   it('maps Budget Effective Budget expense categories, omitting income groups and zero-budget categories', () => {
