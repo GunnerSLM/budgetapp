@@ -3,9 +3,8 @@ import type Database from 'better-sqlite3';
 import { currentYearMonth } from '@budgetapp/shared';
 import { createDatabase, type AppDatabase } from '../db/index.js';
 import { accounts, members } from '../db/schema.js';
+import { DomainError, type DomainErrorCode } from '../lib/domainError.js';
 import {
-  BudgetError,
-  budgetErrorStatus,
   clearMonthlyBudgetOverride,
   computeMonthlyBudget,
   createCategory,
@@ -34,15 +33,15 @@ function insertMember(db: AppDatabase, id: string, role: 'owner' | 'member') {
     .run();
 }
 
-function expectBudgetError(fn: () => unknown, code: BudgetError['code']): BudgetError {
+function expectBudgetError(fn: () => unknown, code: DomainErrorCode): DomainError {
   try {
     fn();
   } catch (err) {
-    expect(err).toBeInstanceOf(BudgetError);
-    expect((err as BudgetError).code).toBe(code);
-    return err as BudgetError;
+    expect(err).toBeInstanceOf(DomainError);
+    expect((err as DomainError).code).toBe(code);
+    return err as DomainError;
   }
-  throw new Error(`Expected BudgetError(${code}), but no error was thrown`);
+  throw new Error(`Expected DomainError(${code}), but no error was thrown`);
 }
 
 describe('Budget & Categories module (MemberWorkspace seam)', () => {
@@ -68,10 +67,6 @@ describe('Budget & Categories module (MemberWorkspace seam)', () => {
   });
 
   it('manages category group lifecycle with ordering, empty-patch no-op, and Member isolation', () => {
-    expect(budgetErrorStatus(new BudgetError('VALIDATION', 'bad'))).toBe(400);
-    expect(budgetErrorStatus(new BudgetError('NOT_FOUND', 'missing'))).toBe(404);
-    expect(budgetErrorStatus(new BudgetError('CONFLICT', 'conflict'))).toBe(409);
-
     const gZebra = createCategoryGroup(wsA, { name: 'Zebra', kind: 'expense', sortOrder: 1 });
     const gAlpha = createCategoryGroup(wsA, { name: 'Alpha', kind: 'expense', sortOrder: 1 });
     const gIncome = createCategoryGroup(wsA, { name: 'Income', kind: 'income', sortOrder: 0 });

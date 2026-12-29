@@ -1,22 +1,9 @@
-import { Hono, type Context } from 'hono';
+import { Hono } from 'hono';
 import { updateMemberSchema } from '@budgetapp/shared';
 import type { AppDatabase } from '../db/index.js';
 import { parseJsonBody } from '../lib/http.js';
 import { requireOwner, type AppEnv } from '../middleware/auth.js';
-import {
-  HouseholdError,
-  householdErrorStatus,
-  listMembers,
-  removeMember,
-  updateMember,
-} from '../services/memberService.js';
-
-function handleHouseholdError(c: Context<AppEnv>, err: unknown): Response {
-  if (err instanceof HouseholdError) {
-    return c.json({ error: err.message }, householdErrorStatus(err));
-  }
-  throw err;
-}
+import { listMembers, removeMember, updateMember } from '../services/memberService.js';
 
 export function createMembersRoutes(db: AppDatabase) {
   const app = new Hono<AppEnv>();
@@ -36,20 +23,12 @@ export function createMembersRoutes(db: AppDatabase) {
     const parsed = await parseJsonBody(c, updateMemberSchema);
     if (!parsed.ok) return parsed.response;
 
-    try {
-      const updated = updateMember(db, c.get('member').id, c.req.param('id'), parsed.data);
-      return c.json(updated);
-    } catch (err) {
-      return handleHouseholdError(c, err);
-    }
+    const updated = updateMember(db, c.get('member').id, c.req.param('id'), parsed.data);
+    return c.json(updated);
   });
 
   app.delete('/owner/members/:id', (c) => {
-    try {
-      return c.json(removeMember(db, c.get('member').id, c.req.param('id')));
-    } catch (err) {
-      return handleHouseholdError(c, err);
-    }
+    return c.json(removeMember(db, c.get('member').id, c.req.param('id')));
   });
 
   return app;

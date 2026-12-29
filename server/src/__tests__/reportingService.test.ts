@@ -10,9 +10,8 @@ import {
 } from '../services/budgetService.js';
 import { createTransaction } from '../services/ledgerService.js';
 import { createMemberWorkspace, type MemberWorkspace } from '../services/memberWorkspace.js';
+import { DomainError, type DomainErrorCode } from '../lib/domainError.js';
 import {
-  ReportingError,
-  reportingErrorStatus,
   computeOverview,
   computeTrends,
 } from '../services/reportingService.js';
@@ -43,15 +42,15 @@ function createAccount(ws: MemberWorkspace, name: string, openingBalanceCents = 
   });
 }
 
-function expectReportingError(fn: () => unknown, code: ReportingError['code']): ReportingError {
+function expectReportingError(fn: () => unknown, code: DomainErrorCode): DomainError {
   try {
     fn();
   } catch (err) {
-    expect(err).toBeInstanceOf(ReportingError);
-    expect((err as ReportingError).code).toBe(code);
-    return err as ReportingError;
+    expect(err).toBeInstanceOf(DomainError);
+    expect((err as DomainError).code).toBe(code);
+    return err as DomainError;
   }
-  throw new Error(`Expected ReportingError(${code}), but no error was thrown`);
+  throw new Error(`Expected DomainError(${code}), but no error was thrown`);
 }
 
 describe('Reporting & Cashflow module (MemberWorkspace seam)', () => {
@@ -76,9 +75,7 @@ describe('Reporting & Cashflow module (MemberWorkspace seam)', () => {
     sqlite.close();
   });
 
-  it('validates month parameters with ReportingError', () => {
-    expect(reportingErrorStatus(new ReportingError('VALIDATION', 'bad'))).toBe(400);
-
+  it('validates month parameters with DomainError', () => {
     expectReportingError(() => computeOverview(wsA, '2026-13'), 'VALIDATION');
     expectReportingError(() => computeOverview(wsA, 'not-a-month'), 'VALIDATION');
     expectReportingError(() => computeOverview(wsA, ''), 'VALIDATION');

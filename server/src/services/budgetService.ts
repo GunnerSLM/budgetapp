@@ -16,32 +16,10 @@ import {
   type UpdateCategoryInput,
 } from '@budgetapp/shared';
 import { categories, categoryGroups, monthlyBudgets } from '../db/schema.js';
+import { DomainError } from '../lib/domainError.js';
 import { hasPatchValues } from '../lib/http.js';
 import type { MemberWorkspace } from './memberWorkspace.js';
 import { loadMonthlyCashflow } from './monthlyCashflow.js';
-
-export type BudgetErrorCode = 'VALIDATION' | 'NOT_FOUND' | 'CONFLICT';
-
-export class BudgetError extends Error {
-  constructor(
-    public readonly code: BudgetErrorCode,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'BudgetError';
-  }
-}
-
-export function budgetErrorStatus(error: BudgetError): 400 | 404 | 409 {
-  switch (error.code) {
-    case 'VALIDATION':
-      return 400;
-    case 'NOT_FOUND':
-      return 404;
-    case 'CONFLICT':
-      return 409;
-  }
-}
 
 export type CategoryGroupRecord = typeof categoryGroups.$inferSelect;
 export type CategoryRecord = typeof categories.$inferSelect;
@@ -101,7 +79,7 @@ export function updateCategoryGroup(
 ): CategoryGroupRecord {
   const existing = workspace.findById(categoryGroups, id);
   if (!existing) {
-    throw new BudgetError('NOT_FOUND', 'Category group not found');
+    throw new DomainError('NOT_FOUND', 'Category group not found');
   }
 
   if (!hasPatchValues(input)) {
@@ -117,7 +95,7 @@ export function deleteCategoryGroup(
 ): DeleteBudgetEntityResult {
   const existing = workspace.findById(categoryGroups, id);
   if (!existing) {
-    throw new BudgetError('NOT_FOUND', 'Category group not found');
+    throw new DomainError('NOT_FOUND', 'Category group not found');
   }
 
   const groupCatIds = workspace
@@ -125,7 +103,7 @@ export function deleteCategoryGroup(
     .map((cat) => cat.id);
 
   if (workspace.hasSplitReferencingCategories(groupCatIds)) {
-    throw new BudgetError(
+    throw new DomainError(
       'CONFLICT',
       'Cannot delete category group because one or more of its categories are used by split transactions. Archive them or reassign those splits first.',
     );
@@ -155,7 +133,7 @@ export function createCategory(
 ): CategoryRecord {
   const group = workspace.findById(categoryGroups, input.groupId);
   if (!group) {
-    throw new BudgetError('NOT_FOUND', 'Category group not found');
+    throw new DomainError('NOT_FOUND', 'Category group not found');
   }
 
   const rolloverStartMonth =
@@ -182,7 +160,7 @@ export function updateCategory(
 ): CategoryRecord {
   const existing = workspace.findById(categories, id);
   if (!existing) {
-    throw new BudgetError('NOT_FOUND', 'Category not found');
+    throw new DomainError('NOT_FOUND', 'Category not found');
   }
 
   if (!hasPatchValues(input)) {
@@ -190,7 +168,7 @@ export function updateCategory(
   }
 
   if (input.groupId !== undefined && !workspace.findById(categoryGroups, input.groupId)) {
-    throw new BudgetError('NOT_FOUND', 'Category group not found');
+    throw new DomainError('NOT_FOUND', 'Category group not found');
   }
 
   const patchValues: UpdateCategoryInput = { ...input };
@@ -213,11 +191,11 @@ export function deleteCategory(
 ): DeleteBudgetEntityResult {
   const existing = workspace.findById(categories, id);
   if (!existing) {
-    throw new BudgetError('NOT_FOUND', 'Category not found');
+    throw new DomainError('NOT_FOUND', 'Category not found');
   }
 
   if (workspace.hasSplitReferencingCategories([id])) {
-    throw new BudgetError(
+    throw new DomainError(
       'CONFLICT',
       'Cannot delete category because it is used by split transactions. Archive it or reassign those splits first.',
     );
@@ -229,7 +207,7 @@ export function deleteCategory(
 
 function assertValidMonth(month: string): void {
   if (!yearMonthSchema.safeParse(month).success) {
-    throw new BudgetError('VALIDATION', 'Invalid month format. Expected YYYY-MM.');
+    throw new DomainError('VALIDATION', 'Invalid month format. Expected YYYY-MM.');
   }
 }
 
@@ -246,7 +224,7 @@ function assertValidMonthAndCategory(
 
   const cat = workspace.findById(categories, categoryId);
   if (!cat) {
-    throw new BudgetError('NOT_FOUND', 'Category not found');
+    throw new DomainError('NOT_FOUND', 'Category not found');
   }
   return cat;
 }

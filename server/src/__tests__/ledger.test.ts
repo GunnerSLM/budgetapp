@@ -3,13 +3,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type Database from 'better-sqlite3';
 import { createDatabase, type AppDatabase } from '../db/index.js';
 import { accounts, categories, categoryGroups, members } from '../db/schema.js';
+import { DomainError, type DomainErrorCode } from '../lib/domainError.js';
 import {
   createAccount,
   createTransaction,
   deleteAccount,
   deleteTransaction,
   getTransaction,
-  LedgerError,
   listTransactions,
   updateAccount,
   updateTransaction,
@@ -85,15 +85,15 @@ function seedMemberFixtures(ws: MemberWorkspace, prefix: string) {
   return { checking, savings, groceries, household };
 }
 
-function expectLedgerError(fn: () => unknown, code: LedgerError['code']): LedgerError {
+function expectLedgerError(fn: () => unknown, code: DomainErrorCode): DomainError {
   try {
     fn();
   } catch (err) {
-    expect(err).toBeInstanceOf(LedgerError);
-    expect((err as LedgerError).code).toBe(code);
-    return err as LedgerError;
+    expect(err).toBeInstanceOf(DomainError);
+    expect((err as DomainError).code).toBe(code);
+    return err as DomainError;
   }
-  throw new Error(`Expected LedgerError(${code}), but no error was thrown`);
+  throw new Error(`Expected DomainError(${code}), but no error was thrown`);
 }
 
 describe('Ledger module (MemberWorkspace seam)', () => {

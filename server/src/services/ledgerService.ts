@@ -13,34 +13,12 @@ import {
   type UpdateTransactionInput,
 } from '@budgetapp/shared';
 import { accounts, categories, transactions } from '../db/schema.js';
+import { DomainError } from '../lib/domainError.js';
 import { hasPatchValues } from '../lib/http.js';
 import {
   uncategorizedTransactionCondition,
   type MemberWorkspace,
 } from './memberWorkspace.js';
-
-export type LedgerErrorCode = 'VALIDATION' | 'NOT_FOUND' | 'CONFLICT';
-
-export class LedgerError extends Error {
-  constructor(
-    public readonly code: LedgerErrorCode,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'LedgerError';
-  }
-}
-
-export function ledgerErrorStatus(error: LedgerError): 400 | 404 | 409 {
-  switch (error.code) {
-    case 'VALIDATION':
-      return 400;
-    case 'NOT_FOUND':
-      return 404;
-    case 'CONFLICT':
-      return 409;
-  }
-}
 
 export interface ListTransactionsFilter {
   month?: string;
@@ -86,13 +64,13 @@ function validateAccountSplitAllocations(
 ): void {
   const [firstIssue] = findAccountSplitAllocationIssues(allocations, totalAmountCents);
   if (firstIssue) {
-    throw new LedgerError('VALIDATION', firstIssue.message);
+    throw new DomainError('VALIDATION', firstIssue.message);
   }
 }
 
 function validateSplits(splits: TransactionSplitInput[], parentAmountCents: number): void {
   if (splits.length < 2) {
-    throw new LedgerError('VALIDATION', 'A split transaction must have at least 2 splits');
+    throw new DomainError('VALIDATION', 'A split transaction must have at least 2 splits');
   }
 
   const expectedSign = Math.sign(parentAmountCents);
@@ -100,10 +78,10 @@ function validateSplits(splits: TransactionSplitInput[], parentAmountCents: numb
 
   for (const s of splits) {
     if (!Number.isInteger(s.amountCents) || s.amountCents === 0) {
-      throw new LedgerError('VALIDATION', 'Split amount cannot be zero');
+      throw new DomainError('VALIDATION', 'Split amount cannot be zero');
     }
     if (Math.sign(s.amountCents) !== expectedSign) {
-      throw new LedgerError(
+      throw new DomainError(
         'VALIDATION',
         'Split amounts must match the sign of the transaction amount',
       );
@@ -112,7 +90,7 @@ function validateSplits(splits: TransactionSplitInput[], parentAmountCents: numb
   }
 
   if (sum !== parentAmountCents) {
-    throw new LedgerError(
+    throw new DomainError(
       'VALIDATION',
       `Split amounts (${sum}) must sum to transaction amount (${parentAmountCents})`,
     );
@@ -261,7 +239,7 @@ export function listTransactions(
 export function getTransaction(workspace: MemberWorkspace, id: string): TransactionDetail {
   const row = workspace.findById(transactions, id);
   if (!row) {
-    throw new LedgerError('NOT_FOUND', 'Transaction not found');
+    throw new DomainError('NOT_FOUND', 'Transaction not found');
   }
   return hydrateTransactions(workspace, [row])[0];
 }
@@ -279,11 +257,11 @@ export function createTransaction(
 
     const accountIds = allocations.map((a) => a.accountId);
     if (!workspace.allExist(accounts, accountIds)) {
-      throw new LedgerError('NOT_FOUND', 'One or more accounts were not found');
+      throw new DomainError('NOT_FOUND', 'One or more accounts were not found');
     }
 
     if (categoryId && !workspace.findById(categories, categoryId)) {
-      throw new LedgerError('NOT_FOUND', 'Category not found');
+      throw new DomainError('NOT_FOUND', 'Category not found');
     }
 
     const createdIds: string[] = [];
@@ -324,17 +302,17 @@ export function createTransaction(
     const { fromAccountId, toAccountId, date, amountCents, payee, notes } = input;
 
     if (!Number.isInteger(amountCents) || amountCents <= 0) {
-      throw new LedgerError('VALIDATION', 'Transfer amount must be positive');
+      throw new DomainError('VALIDATION', 'Transfer amount must be positive');
     }
 
     if (fromAccountId === toAccountId) {
-      throw new LedgerError('VALIDATION', 'Source and destination accounts must be different');
+      throw new DomainError('VALIDATION', 'Source and destination accounts must be different');
     }
 
     const fromAccount = workspace.findById(accounts, fromAccountId);
     const toAccount = workspace.findById(accounts, toAccountId);
     if (!fromAccount || !toAccount) {
-      throw new LedgerError('NOT_FOUND', 'Source or destination account not found');
+      throw new DomainError('NOT_FOUND', 'Source or destination account not found');
     }
 
     const fromTxId = crypto.randomUUID();
@@ -387,7 +365,7 @@ export function createTransaction(
   const { accountId, date, payee, notes, amountCents, categoryId, splits } = input;
 
   if (!Number.isInteger(amountCents) || amountCents === 0) {
-    throw new LedgerError('VALIDATION', 'Amount cannot be zero');
+    throw new DomainError('VALIDATION', 'Amount cannot be zero');
   }
 
   const hasSplits = Boolean(splits && splits.length > 0);
@@ -396,15 +374,15 @@ export function createTransaction(
   }
 
   if (!workspace.findById(accounts, accountId)) {
-    throw new LedgerError('NOT_FOUND', 'Account not found');
+    throw new DomainError('NOT_FOUND', 'Account not found');
   }
 
   if (hasSplits && splits) {
     if (!workspace.allExist(categories, splits.map((s) => s.categoryId))) {
-      throw new LedgerError('NOT_FOUND', 'One or more split categories were not found');
+      throw new DomainError('NOT_FOUND', 'One or more split categories were not found');
     }
   } else if (categoryId && !workspace.findById(categories, categoryId)) {
-    throw new LedgerError('NOT_FOUND', 'Category not found');
+    throw new DomainError('NOT_FOUND', 'Category not found');
   }
 
   const id = crypto.randomUUID();
@@ -440,7 +418,7 @@ export function updateTransaction(
 ): TransactionDetail {
   const existing = workspace.findById(transactions, id);
   if (!existing) {
-    throw new LedgerError('NOT_FOUND', 'Transaction not found');
+    throw new DomainError('NOT_FOUND', 'Transaction not found');
   }
 
   if (!hasPatchValues(data)) {
@@ -448,11 +426,11 @@ export function updateTransaction(
   }
 
   if (data.amountCents !== undefined && (!Number.isInteger(data.amountCents) || data.amountCents === 0)) {
-    throw new LedgerError('VALIDATION', 'Amount cannot be zero');
+    throw new DomainError('VALIDATION', 'Amount cannot be zero');
   }
 
   if (data.accountId !== undefined && !workspace.findById(accounts, data.accountId)) {
-    throw new LedgerError('NOT_FOUND', 'Account not found');
+    throw new DomainError('NOT_FOUND', 'Account not found');
   }
 
   const now = new Date().toISOString();
@@ -460,16 +438,16 @@ export function updateTransaction(
   // Transfer updates keep peer in sync and enforce transfer invariants
   if (existing.isTransfer) {
     if (data.categoryId !== undefined && data.categoryId !== null) {
-      throw new LedgerError('VALIDATION', 'Cannot assign a category to a transfer transaction');
+      throw new DomainError('VALIDATION', 'Cannot assign a category to a transfer transaction');
     }
     if (data.splits !== undefined && data.splits.length > 0) {
-      throw new LedgerError('VALIDATION', 'Cannot add splits to a transfer transaction');
+      throw new DomainError('VALIDATION', 'Cannot add splits to a transfer transaction');
     }
 
     if (existing.transferPeerId && data.accountId !== undefined) {
       const peer = workspace.findById(transactions, existing.transferPeerId);
       if (peer && data.accountId === peer.accountId) {
-        throw new LedgerError('VALIDATION', 'Source and destination accounts must be different');
+        throw new DomainError('VALIDATION', 'Source and destination accounts must be different');
       }
     }
 
@@ -510,7 +488,7 @@ export function updateTransaction(
 
   if (data.splits !== undefined) {
     if (data.splits.length === 1) {
-      throw new LedgerError(
+      throw new DomainError(
         'VALIDATION',
         'A split transaction must have at least 2 splits (or clear splits)',
       );
@@ -518,23 +496,23 @@ export function updateTransaction(
     if (data.splits.length >= 2) {
       validateSplits(data.splits, effectiveAmount);
       if (!workspace.allExist(categories, data.splits.map((s) => s.categoryId))) {
-        throw new LedgerError('NOT_FOUND', 'One or more split categories were not found');
+        throw new DomainError('NOT_FOUND', 'One or more split categories were not found');
       }
     } else if (data.categoryId && !workspace.findById(categories, data.categoryId)) {
-      throw new LedgerError('NOT_FOUND', 'Category not found');
+      throw new DomainError('NOT_FOUND', 'Category not found');
     }
   } else {
     if (existingSplits.length > 0 && data.amountCents !== undefined) {
       const existingSum = existingSplits.reduce((acc, s) => acc + s.amountCents, 0);
       if (existingSum !== data.amountCents) {
-        throw new LedgerError(
+        throw new DomainError(
           'VALIDATION',
           'Amount changed on a split transaction; please provide updated splits.',
         );
       }
     }
     if (data.categoryId && !workspace.findById(categories, data.categoryId)) {
-      throw new LedgerError('NOT_FOUND', 'Category not found');
+      throw new DomainError('NOT_FOUND', 'Category not found');
     }
   }
 
@@ -577,7 +555,7 @@ export function deleteTransaction(
 ): DeleteTransactionResult {
   const existing = workspace.findById(transactions, id);
   if (!existing) {
-    throw new LedgerError('NOT_FOUND', 'Transaction not found');
+    throw new DomainError('NOT_FOUND', 'Transaction not found');
   }
 
   workspace.transaction((tx) => {
@@ -621,7 +599,7 @@ export function updateAccount(
 ): AccountWithBalance {
   const existing = workspace.findById(accounts, id);
   if (!existing) {
-    throw new LedgerError('NOT_FOUND', 'Account not found');
+    throw new DomainError('NOT_FOUND', 'Account not found');
   }
 
   if (hasPatchValues(input)) {
@@ -637,7 +615,7 @@ export function deleteAccount(
 ): DeleteAccountResult {
   const existing = workspace.findById(accounts, id);
   if (!existing) {
-    throw new LedgerError('NOT_FOUND', 'Account not found');
+    throw new DomainError('NOT_FOUND', 'Account not found');
   }
 
   workspace.transaction((tx) => {

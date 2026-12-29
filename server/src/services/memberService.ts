@@ -23,28 +23,8 @@ import {
   transactions,
 } from '../db/schema.js';
 import { seedMemberDefaults } from '../db/seed.js';
+import { DomainError } from '../lib/domainError.js';
 import { hasPatchValues } from '../lib/http.js';
-
-export type HouseholdErrorCode = 'VALIDATION' | 'NOT_FOUND';
-
-export class HouseholdError extends Error {
-  constructor(
-    public readonly code: HouseholdErrorCode,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'HouseholdError';
-  }
-}
-
-export function householdErrorStatus(error: HouseholdError): 400 | 404 {
-  switch (error.code) {
-    case 'VALIDATION':
-      return 400;
-    case 'NOT_FOUND':
-      return 404;
-  }
-}
 
 export interface AuthenticatedIdentity {
   externalIdentity: string;
@@ -164,16 +144,16 @@ export function updateMember(
   input: UpdateMemberInput,
 ): Member {
   if (!hasPatchValues(input)) {
-    throw new HouseholdError('VALIDATION', 'No fields provided to update');
+    throw new DomainError('VALIDATION', 'No fields provided to update');
   }
 
   const target = findMemberById(db, targetMemberId);
   if (!target) {
-    throw new HouseholdError('NOT_FOUND', 'Member not found');
+    throw new DomainError('NOT_FOUND', 'Member not found');
   }
 
   if (target.id === actorMemberId && input.isActive === false) {
-    throw new HouseholdError('VALIDATION', 'Owner cannot deactivate their own Member access');
+    throw new DomainError('VALIDATION', 'Owner cannot deactivate their own Member access');
   }
 
   const updateValues: Partial<typeof members.$inferInsert> = {};
@@ -188,7 +168,7 @@ export function updateMember(
 
   const updated = findMemberById(db, targetMemberId);
   if (!updated) {
-    throw new HouseholdError('NOT_FOUND', 'Member not found');
+    throw new DomainError('NOT_FOUND', 'Member not found');
   }
   return updated;
 }
@@ -205,11 +185,11 @@ export function removeMember(
 ): RemoveMemberResult {
   const target = findMemberById(db, targetMemberId);
   if (!target) {
-    throw new HouseholdError('NOT_FOUND', 'Member not found');
+    throw new DomainError('NOT_FOUND', 'Member not found');
   }
 
   if (target.id === actorMemberId) {
-    throw new HouseholdError('VALIDATION', 'Owner cannot remove their own Member access');
+    throw new DomainError('VALIDATION', 'Owner cannot remove their own Member access');
   }
 
   db.transaction((tx) => {

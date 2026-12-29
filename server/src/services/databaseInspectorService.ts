@@ -11,25 +11,7 @@ import {
   type MemberRole,
 } from '@budgetapp/shared';
 import type { AppDatabase } from '../db/index.js';
-
-export type DatabaseInspectorErrorCode = 'VALIDATION';
-
-export class DatabaseInspectorError extends Error {
-  constructor(
-    public readonly code: DatabaseInspectorErrorCode,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'DatabaseInspectorError';
-  }
-}
-
-export function databaseInspectorErrorStatus(error: DatabaseInspectorError): 400 {
-  switch (error.code) {
-    case 'VALIDATION':
-      return 400;
-  }
-}
+import { DomainError } from '../lib/domainError.js';
 
 interface TableSpec {
   name: DatabaseInspectorTableName;
@@ -298,7 +280,7 @@ function escapeLikePattern(raw: string): string {
 
 function resolveTableSpec(tableName: string): TableSpec {
   if (!Object.prototype.hasOwnProperty.call(TABLE_SPECS, tableName)) {
-    throw new DatabaseInspectorError(
+    throw new DomainError(
       'VALIDATION',
       `Table "${tableName}" is not available in the Database Inspector`,
     );
@@ -383,7 +365,7 @@ export function queryInspectorTable(
   const sortBy = query.sortBy?.trim() || spec.defaultSortColumn;
   const validColumnNames = new Set(spec.columns.map((c) => c.name));
   if (!validColumnNames.has(sortBy)) {
-    throw new DatabaseInspectorError(
+    throw new DomainError(
       'VALIDATION',
       `Invalid sort column "${sortBy}" for table "${spec.name}"`,
     );

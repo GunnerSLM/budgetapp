@@ -16,7 +16,6 @@ import {
   updateCategory,
   updateCategoryGroup,
 } from '../services/budgetService.js';
-import { handleBudgetError } from './budgetError.js';
 
 export function createCategoriesRoutes() {
   const app = new Hono<AppEnv>();
@@ -30,64 +29,40 @@ export function createCategoriesRoutes() {
     const parsed = await parseJsonBody(c, createCategoryGroupSchema);
     if (!parsed.ok) return parsed.response;
 
-    try {
-      const created = createCategoryGroup(c.get('workspace'), parsed.data);
-      return c.json(created, 201);
-    } catch (err) {
-      return handleBudgetError(c, err);
-    }
+    const created = createCategoryGroup(c.get('workspace'), parsed.data);
+    return c.json(created, 201);
   });
 
   app.patch('/category-groups/:id', async (c) => {
     const parsed = await parseJsonBody(c, updateCategoryGroupSchema);
     if (!parsed.ok) return parsed.response;
 
-    try {
-      const updated = updateCategoryGroup(c.get('workspace'), c.req.param('id'), parsed.data);
-      return c.json(updated);
-    } catch (err) {
-      return handleBudgetError(c, err);
-    }
+    const updated = updateCategoryGroup(c.get('workspace'), c.req.param('id'), parsed.data);
+    return c.json(updated);
   });
 
   app.delete('/category-groups/:id', (c) => {
-    try {
-      return c.json(deleteCategoryGroup(c.get('workspace'), c.req.param('id')));
-    } catch (err) {
-      return handleBudgetError(c, err);
-    }
+    return c.json(deleteCategoryGroup(c.get('workspace'), c.req.param('id')));
   });
 
   app.post('/categories', async (c) => {
     const parsed = await parseJsonBody(c, createCategorySchema);
     if (!parsed.ok) return parsed.response;
 
-    try {
-      const created = createCategory(c.get('workspace'), parsed.data);
-      return c.json(created, 201);
-    } catch (err) {
-      return handleBudgetError(c, err);
-    }
+    const created = createCategory(c.get('workspace'), parsed.data);
+    return c.json(created, 201);
   });
 
   app.patch('/categories/:id', async (c) => {
     const parsed = await parseJsonBody(c, updateCategorySchema);
     if (!parsed.ok) return parsed.response;
 
-    try {
-      const updated = updateCategory(c.get('workspace'), c.req.param('id'), parsed.data);
-      return c.json(updated);
-    } catch (err) {
-      return handleBudgetError(c, err);
-    }
+    const updated = updateCategory(c.get('workspace'), c.req.param('id'), parsed.data);
+    return c.json(updated);
   });
 
   app.delete('/categories/:id', (c) => {
-    try {
-      return c.json(deleteCategory(c.get('workspace'), c.req.param('id')));
-    } catch (err) {
-      return handleBudgetError(c, err);
-    }
+    return c.json(deleteCategory(c.get('workspace'), c.req.param('id')));
   });
 
   return app;

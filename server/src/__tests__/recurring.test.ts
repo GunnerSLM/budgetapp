@@ -11,6 +11,7 @@ import {
   transactions,
 } from '../db/schema.js';
 import { createMemberWorkspace, type MemberWorkspace } from '../services/memberWorkspace.js';
+import { DomainError, type DomainErrorCode } from '../lib/domainError.js';
 import {
   createRecurringItem,
   deleteRecurringItem,
@@ -19,7 +20,6 @@ import {
   logOccurrence,
   matchImportCandidates,
   reconcileImport,
-  RecurringError,
   updateRecurringItem,
 } from '../services/recurringService.js';
 
@@ -123,15 +123,15 @@ function createRecurring(
   });
 }
 
-function expectRecurringError(fn: () => unknown, code: RecurringError['code']): RecurringError {
+function expectRecurringError(fn: () => unknown, code: DomainErrorCode): DomainError {
   try {
     fn();
   } catch (err) {
-    expect(err).toBeInstanceOf(RecurringError);
-    expect((err as RecurringError).code).toBe(code);
-    return err as RecurringError;
+    expect(err).toBeInstanceOf(DomainError);
+    expect((err as DomainError).code).toBe(code);
+    return err as DomainError;
   }
-  throw new Error(`Expected RecurringError(${code}), but no error was thrown`);
+  throw new Error(`Expected DomainError(${code}), but no error was thrown`);
 }
 
 describe('Recurring module (MemberWorkspace seam)', () => {

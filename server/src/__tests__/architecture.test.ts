@@ -28,6 +28,33 @@ const DISALLOWED_ADMIN_CODE_PATTERNS: readonly RegExp[] = [
   /\b(?:[a-z]+Admin[A-Z]\w*|Admin[A-Z]\w*|admin_[a-z]\w*)\b/,
 ];
 
+const DISALLOWED_ROUTE_ERROR_FILENAME = /Error\.ts$/;
+const DISALLOWED_ROUTE_ERROR_PATTERNS: readonly RegExp[] = [
+  /\bhandle[A-Z]\w*Error\b/,
+  /\b[a-z]\w*ErrorStatus\b/,
+  /\binstanceof\s+[A-Z]\w*Error\b/,
+];
+const DISALLOWED_SERVICE_ERROR_MAPPER_PATTERN = /\b[a-z]\w*ErrorStatus\b/;
+
+function findDisallowedRouteErrorHandling(relPath: string, source: string): string[] {
+  const hits: string[] = [];
+  if (DISALLOWED_ROUTE_ERROR_FILENAME.test(relPath)) {
+    hits.push(`filename:${relPath}`);
+  }
+  for (const pattern of DISALLOWED_ROUTE_ERROR_PATTERNS) {
+    const match = source.match(pattern);
+    if (match) {
+      hits.push(match[0]);
+    }
+  }
+  return hits;
+}
+
+function findDisallowedServiceErrorMappers(source: string): string[] {
+  const match = source.match(DISALLOWED_SERVICE_ERROR_MAPPER_PATTERN);
+  return match ? [match[0]] : [];
+}
+
 function findDisallowedAdminVocabulary(relPath: string, source: string): string[] {
   const hits: string[] = [];
   if (DISALLOWED_ADMIN_FILENAME.test(relPath)) {
@@ -210,6 +237,32 @@ describe('architecture check helpers', () => {
       ),
     ).toEqual([]);
   });
+
+  it('flags per-route error helpers, instanceof error catches, and per-domain *ErrorStatus mappers', () => {
+    expect(
+      findDisallowedRouteErrorHandling(
+        'budgetError.ts',
+        'export function handleBudgetError(c, err) { if (err instanceof BudgetError) return budgetErrorStatus(err); }',
+      ),
+    ).toEqual([
+      'filename:budgetError.ts',
+      'handleBudgetError',
+      'budgetErrorStatus',
+      'instanceof BudgetError',
+    ]);
+    expect(
+      findDisallowedRouteErrorHandling(
+        'imports.ts',
+        "const limit = bodyLimit({ onError: (c) => c.json({ error: 'Too large' }, 413) });",
+      ),
+    ).toEqual([]);
+    expect(
+      findDisallowedServiceErrorMappers('export function ledgerErrorStatus(err) { return 400; }'),
+    ).toEqual(['ledgerErrorStatus']);
+    expect(
+      findDisallowedServiceErrorMappers("throw new DomainError('NOT_FOUND', 'Account not found');"),
+    ).toEqual([]);
+  });
 });
 
 describe('server architecture guardrails', () => {
@@ -317,6 +370,38 @@ describe('server architecture guardrails', () => {
     expect(
       violations,
       'Use Owner (not Admin) for Household Owner routes, files, and identifiers per GLOSSARY.md',
+    ).toEqual([]);
+  });
+
+  it('forbids per-route error handlers and duplicate *ErrorStatus mappers in favor of central app.onError', () => {
+    const routeViolations: string[] = [];
+    for (const filePath of walkTsFiles(ROUTES_DIR)) {
+      const relPath = path.relative(ROUTES_DIR, filePath).replaceAll(path.sep, '/');
+      const source = fs.readFileSync(filePath, 'utf8');
+      const hits = findDisallowedRouteErrorHandling(relPath, source);
+      if (hits.length > 0) {
+        routeViolations.push(`${relPath}: ${hits.join(', ')}`);
+      }
+    }
+
+    expect(
+      routeViolations,
+      'Route adapters must not define local handle*Error helpers, *ErrorStatus mappers, or catch domain errors manually; let DomainError propagate to app.onError',
+    ).toEqual([]);
+
+    const serviceViolations: string[] = [];
+    for (const filePath of walkTsFiles(SERVICES_DIR)) {
+      const relPath = path.relative(SERVICES_DIR, filePath).replaceAll(path.sep, '/');
+      const source = fs.readFileSync(filePath, 'utf8');
+      const hits = findDisallowedServiceErrorMappers(source);
+      if (hits.length > 0) {
+        serviceViolations.push(`${relPath}: ${hits.join(', ')}`);
+      }
+    }
+
+    expect(
+      serviceViolations,
+      'Domain services must throw DomainError instead of defining per-domain *ErrorStatus mappers',
     ).toEqual([]);
   });
 });

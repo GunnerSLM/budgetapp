@@ -10,14 +10,13 @@ import {
   transactionSplits,
 } from '../db/schema.js';
 import { createMemberWorkspace, type MemberWorkspace } from '../services/memberWorkspace.js';
+import { DomainError, type DomainErrorCode } from '../lib/domainError.js';
 import {
   applyRulesToUncategorizedTransactions,
   createRule,
   deleteRule,
   listRules,
   matchRuleCandidates,
-  RuleError,
-  ruleErrorStatus,
   updateRule,
 } from '../services/ruleEngine.js';
 
@@ -79,14 +78,14 @@ function seedMemberFixtures(ws: MemberWorkspace, prefix: string) {
   return { checking, dining, shopping };
 }
 
-function expectRuleError(fn: () => unknown, code: 'VALIDATION' | 'NOT_FOUND') {
+function expectRuleError(fn: () => unknown, code: DomainErrorCode): DomainError {
   try {
     fn();
-    expect.unreachable(`Expected RuleError(${code})`);
+    expect.unreachable(`Expected DomainError(${code})`);
   } catch (err) {
-    expect(err).toBeInstanceOf(RuleError);
-    expect((err as RuleError).code).toBe(code);
-    return err as RuleError;
+    expect(err).toBeInstanceOf(DomainError);
+    expect((err as DomainError).code).toBe(code);
+    return err as DomainError;
   }
 }
 
@@ -112,11 +111,6 @@ describe('Categorization Rules module (ruleEngine)', () => {
 
   afterEach(() => {
     sqlite.close();
-  });
-
-  it('maps RuleError codes to HTTP status codes', () => {
-    expect(ruleErrorStatus(new RuleError('VALIDATION', 'bad regex'))).toBe(400);
-    expect(ruleErrorStatus(new RuleError('NOT_FOUND', 'missing'))).toBe(404);
   });
 
   describe('Rule CRUD, hydration, ordering & member isolation', () => {

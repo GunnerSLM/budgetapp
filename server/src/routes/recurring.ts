@@ -1,4 +1,4 @@
-import { Hono, type Context } from 'hono';
+import { Hono } from 'hono';
 import {
   createRecurringSchema,
   logRecurringSchema,
@@ -11,17 +11,8 @@ import {
   deleteRecurringItem,
   listRecurringItems,
   logOccurrence,
-  RecurringError,
-  recurringErrorStatus,
   updateRecurringItem,
 } from '../services/recurringService.js';
-
-function handleRecurringError(c: Context<AppEnv>, err: unknown): Response {
-  if (err instanceof RecurringError) {
-    return c.json({ error: err.message }, recurringErrorStatus(err));
-  }
-  throw err;
-}
 
 export function createRecurringRoutes() {
   const app = new Hono<AppEnv>();
@@ -34,30 +25,18 @@ export function createRecurringRoutes() {
     const parsed = await parseJsonBody(c, createRecurringSchema);
     if (!parsed.ok) return parsed.response;
 
-    try {
-      return c.json(createRecurringItem(c.get('workspace'), parsed.data), 201);
-    } catch (err) {
-      return handleRecurringError(c, err);
-    }
+    return c.json(createRecurringItem(c.get('workspace'), parsed.data), 201);
   });
 
   app.patch('/:id', async (c) => {
     const parsed = await parseJsonBody(c, updateRecurringSchema);
     if (!parsed.ok) return parsed.response;
 
-    try {
-      return c.json(updateRecurringItem(c.get('workspace'), c.req.param('id'), parsed.data));
-    } catch (err) {
-      return handleRecurringError(c, err);
-    }
+    return c.json(updateRecurringItem(c.get('workspace'), c.req.param('id'), parsed.data));
   });
 
   app.delete('/:id', (c) => {
-    try {
-      return c.json(deleteRecurringItem(c.get('workspace'), c.req.param('id')));
-    } catch (err) {
-      return handleRecurringError(c, err);
-    }
+    return c.json(deleteRecurringItem(c.get('workspace'), c.req.param('id')));
   });
 
   app.post('/:id/log', async (c) => {
@@ -73,11 +52,7 @@ export function createRecurringRoutes() {
     const parsed = logRecurringSchema.safeParse(body);
     if (!parsed.success) return c.json({ error: parsed.error.flatten() }, 400);
 
-    try {
-      return c.json(logOccurrence(ws, id, parsed.data), 201);
-    } catch (err) {
-      return handleRecurringError(c, err);
-    }
+    return c.json(logOccurrence(ws, id, parsed.data), 201);
   });
 
   return app;

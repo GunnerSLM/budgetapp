@@ -10,13 +10,12 @@ import {
   transactions,
 } from '../db/schema.js';
 import { createMemberWorkspace, type MemberWorkspace } from '../services/memberWorkspace.js';
+import { DomainError, type DomainErrorCode } from '../lib/domainError.js';
 import { createRule } from '../services/ruleEngine.js';
 import {
   commitImport,
   createImportProfile,
   deleteImportProfile,
-  ImportError,
-  importErrorStatus,
   listImportProfiles,
   previewImport,
   updateImportProfile,
@@ -89,14 +88,14 @@ function seedMemberFixtures(ws: MemberWorkspace, prefix: string) {
   return { checking, savings, dining, utilities };
 }
 
-function expectImportError(fn: () => unknown, code: 'VALIDATION' | 'NOT_FOUND') {
+function expectImportError(fn: () => unknown, code: DomainErrorCode): DomainError {
   try {
     fn();
-    expect.unreachable(`Expected ImportError(${code})`);
+    expect.unreachable(`Expected DomainError(${code})`);
   } catch (err) {
-    expect(err).toBeInstanceOf(ImportError);
-    expect((err as ImportError).code).toBe(code);
-    return err as ImportError;
+    expect(err).toBeInstanceOf(DomainError);
+    expect((err as DomainError).code).toBe(code);
+    return err as DomainError;
   }
 }
 
@@ -122,13 +121,6 @@ describe('Statement Import module (importService)', () => {
 
   afterEach(() => {
     sqlite.close();
-  });
-
-  describe('importErrorStatus', () => {
-    it('maps domain error codes to HTTP status codes', () => {
-      expect(importErrorStatus(new ImportError('VALIDATION', 'bad input'))).toBe(400);
-      expect(importErrorStatus(new ImportError('NOT_FOUND', 'missing'))).toBe(404);
-    });
   });
 
   describe('Import profile CRUD', () => {

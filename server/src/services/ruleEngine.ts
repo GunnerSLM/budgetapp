@@ -7,31 +7,11 @@ import {
   type UpdateRuleInput,
 } from '@budgetapp/shared';
 import { categories, categorizationRules, transactions } from '../db/schema.js';
+import { DomainError } from '../lib/domainError.js';
 import { hasPatchValues } from '../lib/http.js';
 import type { MemberWorkspace } from './memberWorkspace.js';
 
 type RuleRecord = typeof categorizationRules.$inferSelect;
-
-export type RuleErrorCode = 'VALIDATION' | 'NOT_FOUND';
-
-export class RuleError extends Error {
-  constructor(
-    public readonly code: RuleErrorCode,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'RuleError';
-  }
-}
-
-export function ruleErrorStatus(error: RuleError): 400 | 404 {
-  switch (error.code) {
-    case 'VALIDATION':
-      return 400;
-    case 'NOT_FOUND':
-      return 404;
-  }
-}
 
 export interface DeleteRuleResult {
   deleted: true;
@@ -69,7 +49,7 @@ function assertValidAssignedCategory(
   assignCategoryId: string | null | undefined,
 ): void {
   if (assignCategoryId && !workspace.findById(categories, assignCategoryId)) {
-    throw new RuleError('NOT_FOUND', 'Assigned category not found');
+    throw new DomainError('NOT_FOUND', 'Assigned category not found');
   }
 }
 
@@ -77,7 +57,7 @@ function assertValidRulePattern(matchType: RuleRecord['matchType'], pattern: str
   if (matchType === 'regex') {
     const check = validateSafeRegex(pattern);
     if (!check.valid) {
-      throw new RuleError('VALIDATION', check.reason ?? 'Invalid regex pattern');
+      throw new DomainError('VALIDATION', check.reason ?? 'Invalid regex pattern');
     }
   }
 }
@@ -110,7 +90,7 @@ export function updateRule(
 ): CategorizationRuleDetail {
   const existing = workspace.findById(categorizationRules, id);
   if (!existing) {
-    throw new RuleError('NOT_FOUND', 'Rule not found');
+    throw new DomainError('NOT_FOUND', 'Rule not found');
   }
 
   if (!hasPatchValues(input)) {
@@ -134,7 +114,7 @@ export function updateRule(
 export function deleteRule(workspace: MemberWorkspace, id: string): DeleteRuleResult {
   const existing = workspace.findById(categorizationRules, id);
   if (!existing) {
-    throw new RuleError('NOT_FOUND', 'Rule not found');
+    throw new DomainError('NOT_FOUND', 'Rule not found');
   }
 
   workspace.deleteById(categorizationRules, id);

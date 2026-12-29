@@ -1,4 +1,4 @@
-import { Hono, type Context } from 'hono';
+import { Hono } from 'hono';
 import { createTransactionSchema, updateTransactionSchema } from '@budgetapp/shared';
 import { parseJsonBody } from '../lib/http.js';
 import type { AppEnv } from '../middleware/auth.js';
@@ -6,18 +6,9 @@ import {
   createTransaction,
   deleteTransaction,
   getTransaction,
-  LedgerError,
-  ledgerErrorStatus,
   listTransactions,
   updateTransaction,
 } from '../services/ledgerService.js';
-
-function handleLedgerError(c: Context<AppEnv>, err: unknown): Response {
-  if (err instanceof LedgerError) {
-    return c.json({ error: err.message }, ledgerErrorStatus(err));
-  }
-  throw err;
-}
 
 export function createTransactionsRoutes() {
   const app = new Hono<AppEnv>();
@@ -44,43 +35,27 @@ export function createTransactionsRoutes() {
   });
 
   app.get('/:id', (c) => {
-    try {
-      return c.json(getTransaction(c.get('workspace'), c.req.param('id')));
-    } catch (err) {
-      return handleLedgerError(c, err);
-    }
+    return c.json(getTransaction(c.get('workspace'), c.req.param('id')));
   });
 
   app.post('/', async (c) => {
     const parsed = await parseJsonBody(c, createTransactionSchema);
     if (!parsed.ok) return parsed.response;
 
-    try {
-      const created = createTransaction(c.get('workspace'), parsed.data);
-      return c.json(created, 201);
-    } catch (err) {
-      return handleLedgerError(c, err);
-    }
+    const created = createTransaction(c.get('workspace'), parsed.data);
+    return c.json(created, 201);
   });
 
   app.patch('/:id', async (c) => {
     const parsed = await parseJsonBody(c, updateTransactionSchema);
     if (!parsed.ok) return parsed.response;
 
-    try {
-      const updated = updateTransaction(c.get('workspace'), c.req.param('id'), parsed.data);
-      return c.json(updated);
-    } catch (err) {
-      return handleLedgerError(c, err);
-    }
+    const updated = updateTransaction(c.get('workspace'), c.req.param('id'), parsed.data);
+    return c.json(updated);
   });
 
   app.delete('/:id', (c) => {
-    try {
-      return c.json(deleteTransaction(c.get('workspace'), c.req.param('id')));
-    } catch (err) {
-      return handleLedgerError(c, err);
-    }
+    return c.json(deleteTransaction(c.get('workspace'), c.req.param('id')));
   });
 
   return app;

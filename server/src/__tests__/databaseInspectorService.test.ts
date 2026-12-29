@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type Database from 'better-sqlite3';
 import { DATABASE_INSPECTOR_TABLES } from '@budgetapp/shared';
 import { createDatabase, type AppDatabase } from '../db/index.js';
+import { DomainError } from '../lib/domainError.js';
 import { resolveOrProvisionMember } from '../services/memberService.js';
 import { createMemberWorkspace } from '../services/memberWorkspace.js';
 import { createAccount, createTransaction } from '../services/ledgerService.js';
 import {
-  DatabaseInspectorError,
   getDatabaseOverview,
   queryInspectorTable,
 } from '../services/databaseInspectorService.js';
@@ -66,16 +66,22 @@ describe('databaseInspectorService', () => {
   });
 
   it('rejects non-allowlisted tables and invalid sort columns with VALIDATION error', () => {
-    expect(() => queryInspectorTable(db, 'sqlite_master', {})).toThrow(DatabaseInspectorError);
-    expect(() => queryInspectorTable(db, '__drizzle_migrations', {})).toThrow(
-      DatabaseInspectorError,
-    );
-    expect(() => queryInspectorTable(db, 'transactions; DROP TABLE members;', {})).toThrow(
-      DatabaseInspectorError,
-    );
-    expect(() =>
+    const expectValidationError = (fn: () => unknown) => {
+      try {
+        fn();
+        expect.unreachable('Expected DomainError(VALIDATION)');
+      } catch (err) {
+        expect(err).toBeInstanceOf(DomainError);
+        expect((err as DomainError).code).toBe('VALIDATION');
+      }
+    };
+
+    expectValidationError(() => queryInspectorTable(db, 'sqlite_master', {}));
+    expectValidationError(() => queryInspectorTable(db, '__drizzle_migrations', {}));
+    expectValidationError(() => queryInspectorTable(db, 'transactions; DROP TABLE members;', {}));
+    expectValidationError(() =>
       queryInspectorTable(db, 'transactions', { sortBy: 'nonexistent_column' }),
-    ).toThrow(DatabaseInspectorError);
+    );
   });
 
   it('paginates, sorts, searches with escaped LIKE wildcards, and returns FK lookups', () => {

@@ -12,30 +12,12 @@ import {
   type TrendsResponse,
 } from '@budgetapp/shared';
 import { accounts, categories, categoryGroups } from '../db/schema.js';
+import { DomainError } from '../lib/domainError.js';
 import { computeMonthlyBudgetWithCashflow } from './budgetService.js';
 import { listTransactions } from './ledgerService.js';
 import type { MemberWorkspace } from './memberWorkspace.js';
 import { loadMonthlyCashflow } from './monthlyCashflow.js';
 import { listUpcoming } from './recurringService.js';
-
-type ReportingErrorCode = 'VALIDATION';
-
-export class ReportingError extends Error {
-  constructor(
-    public readonly code: ReportingErrorCode,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'ReportingError';
-  }
-}
-
-export function reportingErrorStatus(error: ReportingError): 400 {
-  switch (error.code) {
-    case 'VALIDATION':
-      return 400;
-  }
-}
 
 const FALLBACK_COLORS = [
   '#3D7A5A',
@@ -132,14 +114,14 @@ const OVERVIEW_RECENT_TRANSACTIONS_LIMIT = 8;
 
 function assertValidYearMonth(value: string, label: 'month' | 'endMonth'): void {
   if (!yearMonthSchema.safeParse(value).success) {
-    throw new ReportingError('VALIDATION', `Invalid ${label} format. Expected YYYY-MM.`);
+    throw new DomainError('VALIDATION', `Invalid ${label} format. Expected YYYY-MM.`);
   }
 }
 
 function parseTrendsMonths(months: number | string): 6 | 12 {
   if (months === 6 || months === '6') return 6;
   if (months === 12 || months === '12') return 12;
-  throw new ReportingError('VALIDATION', 'Invalid months parameter. Expected 6 or 12.');
+  throw new DomainError('VALIDATION', 'Invalid months parameter. Expected 6 or 12.');
 }
 
 function attentionRatio(cat: MonthlyBudgetCategory): number {

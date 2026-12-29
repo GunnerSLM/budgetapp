@@ -1,4 +1,4 @@
-import { Hono, type Context } from 'hono';
+import { Hono } from 'hono';
 import { createRuleSchema, updateRuleSchema } from '@budgetapp/shared';
 import { parseJsonBody } from '../lib/http.js';
 import type { AppEnv } from '../middleware/auth.js';
@@ -7,17 +7,8 @@ import {
   createRule,
   deleteRule,
   listRules,
-  RuleError,
-  ruleErrorStatus,
   updateRule,
 } from '../services/ruleEngine.js';
-
-function handleRuleError(c: Context<AppEnv>, err: unknown): Response {
-  if (err instanceof RuleError) {
-    return c.json({ error: err.message }, ruleErrorStatus(err));
-  }
-  throw err;
-}
 
 export function createRulesRoutes() {
   const app = new Hono<AppEnv>();
@@ -30,32 +21,20 @@ export function createRulesRoutes() {
     const parsed = await parseJsonBody(c, createRuleSchema);
     if (!parsed.ok) return parsed.response;
 
-    try {
-      const created = createRule(c.get('workspace'), parsed.data);
-      return c.json(created, 201);
-    } catch (err) {
-      return handleRuleError(c, err);
-    }
+    const created = createRule(c.get('workspace'), parsed.data);
+    return c.json(created, 201);
   });
 
   app.patch('/:id', async (c) => {
     const parsed = await parseJsonBody(c, updateRuleSchema);
     if (!parsed.ok) return parsed.response;
 
-    try {
-      const updated = updateRule(c.get('workspace'), c.req.param('id'), parsed.data);
-      return c.json(updated);
-    } catch (err) {
-      return handleRuleError(c, err);
-    }
+    const updated = updateRule(c.get('workspace'), c.req.param('id'), parsed.data);
+    return c.json(updated);
   });
 
   app.delete('/:id', (c) => {
-    try {
-      return c.json(deleteRule(c.get('workspace'), c.req.param('id')));
-    } catch (err) {
-      return handleRuleError(c, err);
-    }
+    return c.json(deleteRule(c.get('workspace'), c.req.param('id')));
   });
 
   app.post('/apply', (c) => {
