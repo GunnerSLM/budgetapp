@@ -13,9 +13,14 @@ interface MonthlyCashflowTotals {
   uncategorizedExpenseCents: number;
 }
 
+interface AccountMonthCashflow {
+  incomeCents: number;
+  spentCents: number;
+}
+
 interface NormalizedMonthlyCashflow {
   expenseByCategoryMonth: Map<string, Map<string, number>>;
-  incomeByAccountMonth: Map<string, Map<string, number>>;
+  cashflowByAccountMonth: Map<string, Map<string, AccountMonthCashflow>>;
   getMonthTotals(month: string): MonthlyCashflowTotals;
   getCategorySpentCents(categoryId: string, month: string): number;
   getCategoryIncomeCents(categoryId: string, month: string): number;
@@ -66,7 +71,7 @@ export function loadMonthlyCashflow(
   const byMonth = new Map<string, MonthlyCashflowTotals>();
   const expenseByCategoryMonth = new Map<string, Map<string, number>>();
   const incomeByCategoryMonth = new Map<string, Map<string, number>>();
-  const incomeByAccountMonth = new Map<string, Map<string, number>>();
+  const cashflowByAccountMonth = new Map<string, Map<string, AccountMonthCashflow>>();
 
   function getOrCreateMonth(month: string): MonthlyCashflowTotals {
     let totals = byMonth.get(month);
@@ -91,16 +96,37 @@ export function loadMonthlyCashflow(
     monthMap.set(month, (monthMap.get(month) ?? 0) + amountCents);
   }
 
+  function addAccountMonthCashflow(
+    accountId: string,
+    month: string,
+    incomeDeltaCents: number,
+    spentDeltaCents: number,
+  ): void {
+    let monthMap = cashflowByAccountMonth.get(accountId);
+    if (!monthMap) {
+      monthMap = new Map();
+      cashflowByAccountMonth.set(accountId, monthMap);
+    }
+    const existing = monthMap.get(month);
+    if (existing) {
+      existing.incomeCents += incomeDeltaCents;
+      existing.spentCents += spentDeltaCents;
+    } else {
+      monthMap.set(month, { incomeCents: incomeDeltaCents, spentCents: spentDeltaCents });
+    }
+  }
+
   for (const u of uncatByAccountMonth) {
     const totals = getOrCreateMonth(u.month);
     if (u.incomeCents > 0) {
       totals.uncategorizedIncomeCents += u.incomeCents;
       totals.incomeCents += u.incomeCents;
-      addNestedMonthAmount(incomeByAccountMonth, u.accountId, u.month, u.incomeCents);
+      addAccountMonthCashflow(u.accountId, u.month, u.incomeCents, 0);
     }
     if (u.expenseCents > 0) {
       totals.uncategorizedExpenseCents += u.expenseCents;
       totals.spentCents += u.expenseCents;
+      addAccountMonthCashflow(u.accountId, u.month, 0, u.expenseCents);
     }
   }
 
@@ -113,11 +139,12 @@ export function loadMonthlyCashflow(
       const receivedCents = row.netCents;
       totals.incomeCents += receivedCents;
       addNestedMonthAmount(incomeByCategoryMonth, row.categoryId, row.month, receivedCents);
-      addNestedMonthAmount(incomeByAccountMonth, row.accountId, row.month, receivedCents);
+      addAccountMonthCashflow(row.accountId, row.month, receivedCents, 0);
     } else {
       const spentCents = -row.netCents;
       totals.spentCents += spentCents;
       addNestedMonthAmount(expenseByCategoryMonth, row.categoryId, row.month, spentCents);
+      addAccountMonthCashflow(row.accountId, row.month, 0, spentCents);
     }
   }
 
@@ -127,7 +154,7 @@ export function loadMonthlyCashflow(
 
   return {
     expenseByCategoryMonth,
-    incomeByAccountMonth,
+    cashflowByAccountMonth,
     getMonthTotals(month: string): MonthlyCashflowTotals {
       return byMonth.get(month) ?? emptyMonthTotals(month);
     },

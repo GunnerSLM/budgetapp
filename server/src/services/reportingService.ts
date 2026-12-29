@@ -5,8 +5,8 @@ import {
   yearMonthSchema,
   type MonthlyBudgetCategory,
   type OverviewResponse,
+  type TrendsAccountCashflowItem,
   type TrendsCategoryBreakdownItem,
-  type TrendsIncomeByAccountItem,
   type TrendsMonthlyPoint,
   type TrendsResponse,
 } from '@budgetapp/shared';
@@ -202,43 +202,50 @@ export function computeTrends(
       breakdownTotal > 0 ? Math.round((item.totalSpentCents / breakdownTotal) * 1000) / 10 : 0,
   }));
 
-  // Build per-Account income series from the same normalized cashflow pass as Monthly Cashflow
+  // Build per-Account monthly cashflow from the same normalized cashflow pass as Monthly Cashflow
   const allAccounts = workspace.findAll(accounts);
-  const rawIncomeByAccount: Omit<TrendsIncomeByAccountItem, 'color'>[] = [];
+  const cashflowByAccount: TrendsAccountCashflowItem[] = [];
   for (const acc of allAccounts) {
-    const monthMap = cashflow.incomeByAccountMonth.get(acc.id);
+    const monthMap = cashflow.cashflowByAccountMonth.get(acc.id);
     if (!monthMap) continue;
 
-    const monthlySeries = monthList.map((m) => ({
-      month: m,
-      incomeCents: monthMap.get(m) ?? 0,
-    }));
-    if (!monthlySeries.some((p) => p.incomeCents !== 0)) continue;
+    const monthlySeries: TrendsMonthlyPoint[] = monthList.map((m) => {
+      const pt = monthMap.get(m);
+      const incomeCents = pt?.incomeCents ?? 0;
+      const spentCents = pt?.spentCents ?? 0;
+      return {
+        month: m,
+        incomeCents,
+        spentCents,
+        netCents: incomeCents - spentCents,
+      };
+    });
+    if (!monthlySeries.some((p) => p.incomeCents !== 0 || p.spentCents !== 0)) continue;
 
-    const accountTotal = monthlySeries.reduce((accSum, p) => accSum + p.incomeCents, 0);
-    rawIncomeByAccount.push({
+    const accIncomeCents = monthlySeries.reduce((accSum, p) => accSum + p.incomeCents, 0);
+    const accSpentCents = monthlySeries.reduce((accSum, p) => accSum + p.spentCents, 0);
+    cashflowByAccount.push({
       accountId: acc.id,
       accountName: acc.name,
       accountType: acc.type,
       isArchived: acc.isArchived,
-      totalIncomeCents: accountTotal,
-      avgMonthlyIncomeCents: Math.round(accountTotal / resolvedMonths),
+      totalIncomeCents: accIncomeCents,
+      totalSpentCents: accSpentCents,
+      netSavingsCents: accIncomeCents - accSpentCents,
       monthlySeries,
     });
   }
 
-  rawIncomeByAccount.sort((a, b) => {
-    const diff = b.totalIncomeCents - a.totalIncomeCents;
-    if (diff !== 0) return diff;
+  cashflowByAccount.sort((a, b) => {
+    const activityDiff =
+      Math.abs(b.totalIncomeCents) +
+      Math.abs(b.totalSpentCents) -
+      (Math.abs(a.totalIncomeCents) + Math.abs(a.totalSpentCents));
+    if (activityDiff !== 0) return activityDiff;
     const nameDiff = a.accountName.localeCompare(b.accountName);
     if (nameDiff !== 0) return nameDiff;
     return a.accountId.localeCompare(b.accountId);
   });
-
-  const incomeByAccount: TrendsIncomeByAccountItem[] = rawIncomeByAccount.map((item, idx) => ({
-    ...item,
-    color: FALLBACK_COLORS[idx % FALLBACK_COLORS.length],
-  }));
 
   return {
     months: resolvedMonths,
@@ -257,6 +264,6 @@ export function computeTrends(
     },
     monthlyCashflow,
     categoryBreakdown,
-    incomeByAccount,
+    cashflowByAccount,
   };
 }

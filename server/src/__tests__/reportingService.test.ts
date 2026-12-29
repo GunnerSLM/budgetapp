@@ -519,7 +519,7 @@ describe('Reporting & Cashflow module (MemberWorkspace seam)', () => {
     expect(trends6.categoryBreakdown[0].avgMonthlySpentCents).toBe(25000);
   });
 
-  it('computes incomeByAccount with 1:1 reconciliation, splits, archived Accounts, exclusions, deterministic sorting/colors, and Member isolation', () => {
+  it('computes cashflowByAccount with 1:1 income/expense/net reconciliation, splits, archived Accounts, exclusions, deterministic sorting, and Member isolation', () => {
     const checking = createAccount(wsA, 'Checking');
     const savings = wsA.insert(accounts, {
       id: 'acc-savings',
@@ -566,6 +566,15 @@ describe('Reporting & Cashflow module (MemberWorkspace seam)', () => {
       isArchived: false,
       createdAt: '2026-01-01T00:00:00.000Z',
     });
+    wsA.insert(accounts, {
+      id: 'acc-idle',
+      name: 'Idle Vault',
+      type: 'savings',
+      openingBalanceCents: 50000,
+      openingBalanceDate: '2026-01-01',
+      isArchived: false,
+      createdAt: '2026-01-01T00:00:00.000Z',
+    });
 
     const incGroup = createCategoryGroup(wsA, { name: 'Income', kind: 'income', sortOrder: 0 });
     const expGroup = createCategoryGroup(wsA, { name: 'Living', kind: 'expense', sortOrder: 1 });
@@ -605,7 +614,6 @@ describe('Reporting & Cashflow module (MemberWorkspace seam)', () => {
     });
 
     // 2. Category Split on Checking in 2026-06: $200 income split + $50 expense-category reimbursement = $250 inflow
-    //    Only the $200 income-category split should count as income.
     createTransaction(wsA, {
       kind: 'standard',
       accountId: checking.id,
@@ -628,7 +636,7 @@ describe('Reporting & Cashflow module (MemberWorkspace seam)', () => {
       categoryId: null,
     });
 
-    // 4. Tied income Accounts ($400 each in 2026-06) to verify deterministic tie-break (Alpha before Beta)
+    // 4. Tied activity Accounts ($400 each in 2026-06) to verify deterministic tie-break (Alpha before Beta)
     createTransaction(wsA, {
       kind: 'standard',
       accountId: betaSide.id,
@@ -666,8 +674,7 @@ describe('Reporting & Cashflow module (MemberWorkspace seam)', () => {
     });
     wsA.updateById(accounts, oldChecking.id, { isArchived: true });
 
-    // 6. Excluded items:
-    // - Transfer from Checking to Savings ($900)
+    // 6. Transfers excluded, while expense + refund on Credit Card tracks net spending ($70)
     createTransaction(wsA, {
       kind: 'transfer',
       fromAccountId: checking.id,
@@ -675,7 +682,6 @@ describe('Reporting & Cashflow module (MemberWorkspace seam)', () => {
       date: '2026-06-15',
       amountCents: 90000,
     });
-    // - Expense + positive expense-category refund on Credit Card (must not appear as income)
     createTransaction(wsA, {
       kind: 'standard',
       accountId: creditCard.id,
@@ -693,7 +699,7 @@ describe('Reporting & Cashflow module (MemberWorkspace seam)', () => {
       categoryId: groceries.id,
     });
 
-    // 7. Member B income must not leak into Member A
+    // 7. Member B activity must not leak into Member A
     const checkingB = createAccount(wsB, 'Member B Checking');
     const incGroupB = createCategoryGroup(wsB, { name: 'Income B', kind: 'income', sortOrder: 0 });
     const salaryB = createCategory(wsB, {
@@ -714,84 +720,112 @@ describe('Reporting & Cashflow module (MemberWorkspace seam)', () => {
 
     const trends = computeTrends(wsA, 6, '2026-06');
 
-    // Credit Card ($0 income) and Member B Checking must be excluded
-    expect(trends.incomeByAccount.map((a) => a.accountName)).toEqual([
+    // Idle Vault (no activity) and Member B Checking must be excluded; Credit Card appears with net $70 spent
+    expect(trends.cashflowByAccount.map((a) => a.accountName)).toEqual([
       'Checking',
       'Savings',
       'Alpha Side',
       'Beta Side',
       'Old Checking',
+      'Credit Card',
     ]);
 
-    expect(trends.incomeByAccount.map((a) => a.totalIncomeCents)).toEqual([
-      320000, // 300000 (account split) + 20000 (category split income part)
-      150000, // 100000 (account split) + 50000 (uncategorized positive inflow)
+    expect(trends.cashflowByAccount.map((a) => a.totalIncomeCents)).toEqual([
+      320000,
+      150000,
       40000,
       40000,
       25000,
+      0,
     ]);
-
-    expect(trends.incomeByAccount.map((a) => a.avgMonthlyIncomeCents)).toEqual([
-      Math.round(320000 / 6),
-      Math.round(150000 / 6),
-      Math.round(40000 / 6),
-      Math.round(40000 / 6),
-      Math.round(25000 / 6),
+    expect(trends.cashflowByAccount.map((a) => a.totalSpentCents)).toEqual([
+      -5000, // $50 groceries reimbursement on Checking
+      0,
+      0,
+      0,
+      0,
+      7000, // $100 market - $30 refund on Credit Card
+    ]);
+    expect(trends.cashflowByAccount.map((a) => a.netSavingsCents)).toEqual([
+      325000,
+      150000,
+      40000,
+      40000,
+      25000,
+      -7000,
     ]);
 
     // Archived flag and account types preserved
-    const archivedEntry = trends.incomeByAccount.find((a) => a.accountId === oldChecking.id)!;
+    const archivedEntry = trends.cashflowByAccount.find((a) => a.accountId === oldChecking.id)!;
     expect(archivedEntry.isArchived).toBe(true);
     expect(archivedEntry.accountType).toBe('checking');
 
-    const savingsEntry = trends.incomeByAccount.find((a) => a.accountId === savings.id)!;
-    expect(savingsEntry.isArchived).toBe(false);
-    expect(savingsEntry.accountType).toBe('savings');
+    // 1:1 reconciliation across every month and totals (income, spent, net)
+    const sumField = (
+      items: typeof trends.cashflowByAccount,
+      key: 'totalIncomeCents' | 'totalSpentCents' | 'netSavingsCents',
+    ) => items.reduce((sum, a) => sum + a[key], 0);
 
-    // Deterministic distinct palette colors
-    expect(trends.incomeByAccount.map((a) => a.color)).toEqual([
-      '#3D7A5A',
-      '#C4513B',
-      '#C88A2E',
-      '#4A7C9B',
-      '#8B6D9C',
-    ]);
-
-    // 1:1 reconciliation across every month and total
-    const totalFromAccounts = trends.incomeByAccount.reduce(
-      (sum, a) => sum + a.totalIncomeCents,
-      0,
+    expect(sumField(trends.cashflowByAccount, 'totalIncomeCents')).toBe(
+      trends.summary.totalIncomeCents,
     );
-    expect(totalFromAccounts).toBe(trends.summary.totalIncomeCents);
-    expect(totalFromAccounts).toBe(575000);
+    expect(sumField(trends.cashflowByAccount, 'totalSpentCents')).toBe(
+      trends.summary.totalSpentCents,
+    );
+    expect(sumField(trends.cashflowByAccount, 'netSavingsCents')).toBe(
+      trends.summary.netSavingsCents,
+    );
 
     for (let i = 0; i < trends.monthlyCashflow.length; i++) {
-      const month = trends.monthlyCashflow[i].month;
-      const monthSum = trends.incomeByAccount.reduce((sum, a) => {
-        expect(a.monthlySeries[i].month).toBe(month);
-        return sum + a.monthlySeries[i].incomeCents;
-      }, 0);
-      expect(monthSum).toBe(trends.monthlyCashflow[i].incomeCents);
+      const expected = trends.monthlyCashflow[i];
+      const incomeSum = trends.cashflowByAccount.reduce(
+        (sum, a) => sum + a.monthlySeries[i].incomeCents,
+        0,
+      );
+      const spentSum = trends.cashflowByAccount.reduce(
+        (sum, a) => sum + a.monthlySeries[i].spentCents,
+        0,
+      );
+      const netSum = trends.cashflowByAccount.reduce(
+        (sum, a) => sum + a.monthlySeries[i].netCents,
+        0,
+      );
+      expect(incomeSum).toBe(expected.incomeCents);
+      expect(spentSum).toBe(expected.spentCents);
+      expect(netSum).toBe(expected.netCents);
     }
 
     // 12-month window (2025-07..2026-06) includes the 2025-09 income and reconciles every month 0..11
     const trends12 = computeTrends(wsA, 12, '2026-06');
     expect(trends12.monthlyCashflow).toHaveLength(12);
-    const total12FromAccounts = trends12.incomeByAccount.reduce(
-      (sum, a) => sum + a.totalIncomeCents,
-      0,
+    expect(sumField(trends12.cashflowByAccount, 'totalIncomeCents')).toBe(
+      trends12.summary.totalIncomeCents,
     );
-    expect(total12FromAccounts).toBe(trends12.summary.totalIncomeCents);
-    expect(total12FromAccounts).toBe(593000);
+    expect(sumField(trends12.cashflowByAccount, 'totalSpentCents')).toBe(
+      trends12.summary.totalSpentCents,
+    );
+    expect(sumField(trends12.cashflowByAccount, 'netSavingsCents')).toBe(
+      trends12.summary.netSavingsCents,
+    );
 
     for (let m = 0; m < 12; m++) {
-      const month = trends12.monthlyCashflow[m].month;
-      const monthSum = trends12.incomeByAccount.reduce((sum, a) => {
+      const expected = trends12.monthlyCashflow[m];
+      const incomeSum = trends12.cashflowByAccount.reduce((sum, a) => {
         expect(a.monthlySeries).toHaveLength(12);
-        expect(a.monthlySeries[m].month).toBe(month);
+        expect(a.monthlySeries[m].month).toBe(expected.month);
         return sum + a.monthlySeries[m].incomeCents;
       }, 0);
-      expect(monthSum).toBe(trends12.monthlyCashflow[m].incomeCents);
+      const spentSum = trends12.cashflowByAccount.reduce(
+        (sum, a) => sum + a.monthlySeries[m].spentCents,
+        0,
+      );
+      const netSum = trends12.cashflowByAccount.reduce(
+        (sum, a) => sum + a.monthlySeries[m].netCents,
+        0,
+      );
+      expect(incomeSum).toBe(expected.incomeCents);
+      expect(spentSum).toBe(expected.spentCents);
+      expect(netSum).toBe(expected.netCents);
     }
   });
 });
