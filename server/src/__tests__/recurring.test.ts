@@ -11,6 +11,7 @@ import {
   transactions,
 } from '../db/schema.js';
 import { createMemberWorkspace, type MemberWorkspace } from '../services/memberWorkspace.js';
+import { expectDomainError } from './helpers/expectDomainError.js';
 import {
   createRecurringItem,
   deleteRecurringItem,
@@ -19,7 +20,6 @@ import {
   logOccurrence,
   matchImportCandidates,
   reconcileImport,
-  RecurringError,
   updateRecurringItem,
 } from '../services/recurringService.js';
 
@@ -121,17 +121,6 @@ function createRecurring(
     nextDueDate: overrides.nextDueDate ?? '2026-03-15',
     isActive: overrides.isActive ?? true,
   });
-}
-
-function expectRecurringError(fn: () => unknown, code: RecurringError['code']): RecurringError {
-  try {
-    fn();
-  } catch (err) {
-    expect(err).toBeInstanceOf(RecurringError);
-    expect((err as RecurringError).code).toBe(code);
-    return err as RecurringError;
-  }
-  throw new Error(`Expected RecurringError(${code}), but no error was thrown`);
 }
 
 describe('Recurring module (MemberWorkspace seam)', () => {
@@ -261,7 +250,7 @@ describe('Recurring module (MemberWorkspace seam)', () => {
       });
 
       // Create with nonexistent or cross-Member Account
-      const badAccErr = expectRecurringError(
+      const badAccErr = expectDomainError(
         () =>
           createRecurringItem(wsA, {
             name: 'Bad Account',
@@ -277,7 +266,7 @@ describe('Recurring module (MemberWorkspace seam)', () => {
       );
       expect(badAccErr.message).toBe('Account not found');
 
-      expectRecurringError(
+      expectDomainError(
         () =>
           createRecurringItem(wsA, {
             name: 'Cross-Member Account',
@@ -293,7 +282,7 @@ describe('Recurring module (MemberWorkspace seam)', () => {
       );
 
       // Create with nonexistent or cross-Member Category
-      const badCatErr = expectRecurringError(
+      const badCatErr = expectDomainError(
         () =>
           createRecurringItem(wsA, {
             name: 'Bad Category',
@@ -309,7 +298,7 @@ describe('Recurring module (MemberWorkspace seam)', () => {
       );
       expect(badCatErr.message).toBe('Category not found');
 
-      expectRecurringError(
+      expectDomainError(
         () =>
           createRecurringItem(wsA, {
             name: 'Cross-Member Category',
@@ -325,20 +314,20 @@ describe('Recurring module (MemberWorkspace seam)', () => {
       );
 
       // Update with missing/cross-Member recurring ID, Account, or Category
-      expectRecurringError(() => updateRecurringItem(wsA, 'missing-id', { name: 'X' }), 'NOT_FOUND');
-      expectRecurringError(() => updateRecurringItem(wsB, existing.id, { name: 'Hacked' }), 'NOT_FOUND');
-      expectRecurringError(
+      expectDomainError(() => updateRecurringItem(wsA, 'missing-id', { name: 'X' }), 'NOT_FOUND');
+      expectDomainError(() => updateRecurringItem(wsB, existing.id, { name: 'Hacked' }), 'NOT_FOUND');
+      expectDomainError(
         () => updateRecurringItem(wsA, existing.id, { accountId: b.checking.id }),
         'NOT_FOUND',
       );
-      expectRecurringError(
+      expectDomainError(
         () => updateRecurringItem(wsA, existing.id, { categoryId: b.utilities.id }),
         'NOT_FOUND',
       );
 
       // Delete with missing or cross-Member recurring ID
-      expectRecurringError(() => deleteRecurringItem(wsA, 'missing-id'), 'NOT_FOUND');
-      expectRecurringError(() => deleteRecurringItem(wsB, existing.id), 'NOT_FOUND');
+      expectDomainError(() => deleteRecurringItem(wsA, 'missing-id'), 'NOT_FOUND');
+      expectDomainError(() => deleteRecurringItem(wsB, existing.id), 'NOT_FOUND');
 
       // Nothing was corrupted by failed calls
       expect(listRecurringItems(wsA)).toEqual([existing]);
@@ -431,8 +420,8 @@ describe('Recurring module (MemberWorkspace seam)', () => {
         nextDueDate: '2026-03-01',
       });
 
-      expectRecurringError(() => logOccurrence(wsA, 'nonexistent-id'), 'NOT_FOUND');
-      expectRecurringError(() => logOccurrence(wsA, 'rec-member-b'), 'NOT_FOUND');
+      expectDomainError(() => logOccurrence(wsA, 'nonexistent-id'), 'NOT_FOUND');
+      expectDomainError(() => logOccurrence(wsA, 'rec-member-b'), 'NOT_FOUND');
 
       expect(wsA.findAll(transactions)).toHaveLength(0);
       expect(wsB.findAll(transactions)).toHaveLength(0);

@@ -5,6 +5,7 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { serveStatic } from '@hono/node-server/serve-static';
 import type { AppDatabase } from './db/index.js';
+import { DomainError, type DomainErrorCode } from './lib/domainError.js';
 import { createSettingsRoutes } from './routes/settings.js';
 import { createAccountsRoutes } from './routes/accounts.js';
 import { createCategoriesRoutes } from './routes/categories.js';
@@ -40,6 +41,12 @@ export interface CreateAppOptions {
   authConfig?: Partial<AuthConfig>;
 }
 
+const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, 400 | 404 | 409> = {
+  VALIDATION: 400,
+  NOT_FOUND: 404,
+  CONFLICT: 409,
+};
+
 function isApiPath(reqPath: string): boolean {
   return reqPath === '/api' || reqPath.startsWith('/api/');
 }
@@ -64,6 +71,9 @@ export function createApp(db: AppDatabase, options: CreateAppOptions = {}) {
   app.use('/api/*', createAuthMiddleware(db, options.authConfig));
 
   app.onError((err, c) => {
+    if (err instanceof DomainError) {
+      return c.json({ error: err.message }, DOMAIN_ERROR_STATUS[err.code]);
+    }
     console.error('[API Error]', err);
     return c.json({ error: 'Internal server error' }, 500);
   });

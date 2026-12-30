@@ -1,6 +1,6 @@
 # Coding Standards
 
-Judgement-call standards for BudgetApp code and reviews. Mechanical rules (ESM `.js` extensions, route-boundary Drizzle/schema import bans, client overlay/confirm guardrails, `knip` unused-export/dead-code checks, TypeScript types, unit/integration tests) are enforced by `npm run check`, `server/src/__tests__/architecture.test.ts`, and `client/src/architecture.test.ts` and are omitted here.
+Judgement-call standards for BudgetApp code and reviews. Mechanical rules (ESM `.js` extensions, route-boundary Drizzle/schema import bans, client HTTP transport/overlay/confirm/download guardrails, `Admin` vocabulary bans, `knip` unused-export/dead-code checks, TypeScript types, unit/integration tests) are enforced by `npm run check`, `server/src/__tests__/architecture.test.ts`, and `client/src/architecture.test.ts` and are omitted here.
 
 ## Domain Vocabulary
 
@@ -10,8 +10,8 @@ Judgement-call standards for BudgetApp code and reviews. Mechanical rules (ESM `
 
 ## Backend
 
-- **Thin HTTP adapters**: route modules validate inputs with `parseJsonBody(c, schema)` (`server/src/lib/http.ts`), delegate business logic to domain services (`MemberWorkspace` or `memberService`), map typed domain errors to HTTP statuses, and stream responses.
-- **Domain error mapping**: domain services throw a typed `<Domain>Error` with a `<domain>ErrorStatus` mapper (matching `BudgetError`, `LedgerError`, `RecurringError`, `HouseholdError`) caught by route adapters. Let unexpected failures fall through to `app.onError` (sanitized `500`).
+- **Thin HTTP adapters**: route modules validate inputs with `parseJsonBody(c, schema)` (`server/src/lib/http.ts`), delegate business logic to domain services (`MemberWorkspace`, `memberService`, or `databaseInspectorService`), and return/stream responses without per-route `try/catch` error-translation boilerplate.
+- **Domain error mapping**: domain services throw the shared `DomainError` (`server/src/lib/domainError.ts`) with a `VALIDATION`, `NOT_FOUND`, or `CONFLICT` code, letting `app.onError` in `server/src/app.ts` translate it to `400`/`404`/`409` (`{ error: err.message }`) and handle unexpected failures with a logged, sanitized `500`.
 - **Minimal public seams**: expose only what production callers need on service return types; do not leak internal details (such as temporary filesystem paths) solely for tests.
 - **Safe Drizzle `PATCH` updates**: guard `.set(...)` with `hasPatchValues(data)` so empty `{}` payloads short-circuit as a `200` no-op returning the existing row instead of throwing Drizzle's `No values to set`.
 - **Explicit FK & input validation**: validate referenced foreign-key IDs (`accountId`, `categoryId`, `groupId`, etc.) before insert/update (`400`/`404`/`409`). Enforce Hono `bodyLimit` + Zod `.max()` bounds on import endpoints, clamp pagination `limit` (`1..500`), and escape `%`, `_`, `\` in `LIKE` search patterns with `ESCAPE '\'`.
@@ -19,7 +19,7 @@ Judgement-call standards for BudgetApp code and reviews. Mechanical rules (ESM `
 ## Frontend
 
 - **Semantic theme tokens**: use Tailwind v4 semantic classes (`bg-canvas`, `bg-surface`, `bg-surface-subtle`, `border-soft`, `text-ink`, `text-ink-muted`, `sage`, `amber`, `terracotta`, and `-soft` variants) instead of hardcoded hex colors or inline `var(--...)`. Apply `.tabular-nums` to all monetary figures.
-- **Data fetching & cache invalidation**: route all API requests through `client/src/lib/api.ts` and TanStack Query hooks in `client/src/hooks/useApi.ts`. Any mutation affecting balances, budgets, or transactions must call `invalidateFinancialViews(qc)`. Surface query errors with `<QueryErrorState>` from `client/src/components/ui.tsx` and mutation feedback via `useToast()`.
+- **Data fetching & cache invalidation**: keep canonical `queryKeys` and centralized invalidation helpers (`invalidateFinancialViews`, `invalidateCategoryViews`, `invalidateBudgetViews`, `invalidateRecurringViews`) in `client/src/hooks/useApi.ts` so every financial mutation refreshes all affected views (Overview, Budget, Trends, Transactions). Surface query errors with `<QueryErrorState>` from `client/src/components/ui.tsx` and mutation feedback via `useToast()`.
 - **Accessible overlays**: reuse `<Modal>`, `<Drawer>`, and `<ConfirmDialog>` from `client/src/components/ui.tsx` instead of `window.confirm` or custom backdrops (they manage focus trap, scroll lock, stacked `Escape`, and `data-overlay-open`).
 - **Form reset rule**: initialize modal/drawer form state only when `open` transitions `false -> true`—never reset on React Query array reference changes (`accounts`, `groups`, etc.), or background refetches will wipe user input.
 - **Reusable domain UI & URL state**: use `<CategorySelect>`, `<SplitEditor>`, and `<AccountSplitEditor>` for category pickers and splits; sync page filters, active month, and Settings tabs with `useSearchParams`; keep heavy pages (especially `TrendsPage`) lazy-loaded in `client/src/App.tsx`; have shared responsive components detect viewport breakpoints internally (with an optional override prop) rather than requiring every caller to pass `isCompact`.

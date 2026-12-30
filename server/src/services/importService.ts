@@ -13,31 +13,11 @@ import {
   type UpdateImportProfileInput,
 } from '@budgetapp/shared';
 import { accounts, categories, importProfiles, recurringItems, transactions } from '../db/schema.js';
+import { DomainError } from '../lib/domainError.js';
 import { hasPatchValues } from '../lib/http.js';
 import type { MemberWorkspace } from './memberWorkspace.js';
 import { matchRuleCandidates } from './ruleEngine.js';
 import { matchImportCandidates, reconcileImport } from './recurringService.js';
-
-type ImportErrorCode = 'VALIDATION' | 'NOT_FOUND';
-
-export class ImportError extends Error {
-  constructor(
-    public readonly code: ImportErrorCode,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'ImportError';
-  }
-}
-
-export function importErrorStatus(error: ImportError): 400 | 404 {
-  switch (error.code) {
-    case 'VALIDATION':
-      return 400;
-    case 'NOT_FOUND':
-      return 404;
-  }
-}
 
 interface DeleteImportProfileResult {
   deleted: true;
@@ -64,7 +44,7 @@ function toImportProfileDetail(row: ImportProfileRecord): ImportProfileDetail {
 
 function assertAccountExists(workspace: MemberWorkspace, accountId: string): void {
   if (!workspace.findById(accounts, accountId)) {
-    throw new ImportError('NOT_FOUND', 'Account not found');
+    throw new DomainError('NOT_FOUND', 'Account not found');
   }
 }
 
@@ -107,7 +87,7 @@ export function updateImportProfile(
 ): ImportProfileDetail {
   const existing = workspace.findById(importProfiles, id);
   if (!existing) {
-    throw new ImportError('NOT_FOUND', 'Import profile not found');
+    throw new DomainError('NOT_FOUND', 'Import profile not found');
   }
 
   if (!hasPatchValues(input)) {
@@ -128,7 +108,7 @@ export function deleteImportProfile(
 ): DeleteImportProfileResult {
   const existing = workspace.findById(importProfiles, id);
   if (!existing) {
-    throw new ImportError('NOT_FOUND', 'Import profile not found');
+    throw new DomainError('NOT_FOUND', 'Import profile not found');
   }
 
   workspace.deleteById(importProfiles, id);
@@ -605,14 +585,14 @@ export function commitImport(
     .map((r) => r.categoryId)
     .filter((v): v is string => Boolean(v));
   if (!workspace.allExist(categories, catIds)) {
-    throw new ImportError('VALIDATION', 'One or more referenced categories were not found');
+    throw new DomainError('VALIDATION', 'One or more referenced categories were not found');
   }
 
   const recIds = input.rows
     .map((r) => r.recurringItemId)
     .filter((v): v is string => Boolean(v));
   if (!workspace.allExist(recurringItems, recIds)) {
-    throw new ImportError('VALIDATION', 'One or more referenced recurring items were not found');
+    throw new DomainError('VALIDATION', 'One or more referenced recurring items were not found');
   }
 
   const now = new Date().toISOString();

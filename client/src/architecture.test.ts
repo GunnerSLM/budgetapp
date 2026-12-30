@@ -61,7 +61,7 @@ describe('client architecture guardrails', () => {
     const disallowedPatterns: readonly RegExp[] = [
       /['"`]\/(?:api\/)?admin(?:\/|['"`?])/,
       /['"`]admin-[a-z0-9-]+['"`]/,
-      /\b(?:[a-z]+Admin[A-Z]\w*|Admin[A-Z]\w*|admin_[a-z]\w*)\b/,
+      /\b(?:[A-Za-z]+Admin(?:[A-Z]\w*)?|Admin[A-Z]\w*|admin_[a-z]\w*)\b/,
     ];
     const violations: string[] = [];
 
@@ -82,6 +82,58 @@ describe('client architecture guardrails', () => {
     expect(
       violations,
       'Use Owner (not Admin) for Household Owner routes, query keys, hooks, and identifiers per GLOSSARY.md',
+    ).toEqual([]);
+  });
+
+  it('keeps HTTP transport and /api endpoint definitions inside lib/api.ts and hooks/useApi.ts', () => {
+    const violations: string[] = [];
+    const transportImportPattern =
+      /import\s*\{[^}]*\b(?:request|downloadFile|api)\b[^}]*\}\s*from\s*['"][^'"]*lib\/api['"]/;
+
+    for (const file of sourceFiles) {
+      const rel = path.relative(SRC_DIR, file).split(path.sep).join('/');
+      const content = fs.readFileSync(file, 'utf8');
+      const hits: string[] = [];
+
+      if (rel !== 'lib/api.ts' && /\bfetch\s*\(/.test(content)) {
+        hits.push('direct fetch()');
+      }
+      if (rel !== 'hooks/useApi.ts' && /['"`]\/api\//.test(content)) {
+        hits.push('raw /api/ endpoint');
+      }
+      if (rel !== 'hooks/useApi.ts' && transportImportPattern.test(content)) {
+        hits.push('transport import from lib/api');
+      }
+
+      if (hits.length > 0) {
+        violations.push(`${rel}: ${hits.join(', ')}`);
+      }
+    }
+
+    expect(
+      violations,
+      'Pages and components must cross hooks/useApi.ts rather than calling HTTP transport or /api/ endpoints directly',
+    ).toEqual([]);
+  });
+
+  it('keeps lib/api.ts free of a pass-through api endpoint object', () => {
+    const apiSource = fs.readFileSync(path.join(SRC_DIR, 'lib/api.ts'), 'utf8');
+    expect(apiSource).not.toMatch(/export\s+const\s+api\b/);
+  });
+
+  it('keeps browser blob downloads centralized in lib/browserDownload.ts', () => {
+    const offenders: string[] = [];
+    for (const file of sourceFiles) {
+      const rel = path.relative(SRC_DIR, file).split(path.sep).join('/');
+      if (rel === 'lib/browserDownload.ts') continue;
+      const content = fs.readFileSync(file, 'utf8');
+      if (/\bURL\.createObjectURL\s*\(/.test(content)) {
+        offenders.push(rel);
+      }
+    }
+    expect(
+      offenders,
+      'Use triggerBrowserDownload from lib/browserDownload.ts instead of inline URL.createObjectURL',
     ).toEqual([]);
   });
 });

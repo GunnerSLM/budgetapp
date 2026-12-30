@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type Database from 'better-sqlite3';
 import { DATABASE_INSPECTOR_TABLES } from '@budgetapp/shared';
 import { createDatabase, type AppDatabase } from '../db/index.js';
+import { expectDomainError } from './helpers/expectDomainError.js';
 import { resolveOrProvisionMember } from '../services/memberService.js';
 import { createMemberWorkspace } from '../services/memberWorkspace.js';
 import { createAccount, createTransaction } from '../services/ledgerService.js';
 import {
-  DatabaseInspectorError,
   getDatabaseOverview,
   queryInspectorTable,
 } from '../services/databaseInspectorService.js';
@@ -66,16 +66,16 @@ describe('databaseInspectorService', () => {
   });
 
   it('rejects non-allowlisted tables and invalid sort columns with VALIDATION error', () => {
-    expect(() => queryInspectorTable(db, 'sqlite_master', {})).toThrow(DatabaseInspectorError);
-    expect(() => queryInspectorTable(db, '__drizzle_migrations', {})).toThrow(
-      DatabaseInspectorError,
+    expectDomainError(() => queryInspectorTable(db, 'sqlite_master', {}), 'VALIDATION');
+    expectDomainError(() => queryInspectorTable(db, '__drizzle_migrations', {}), 'VALIDATION');
+    expectDomainError(
+      () => queryInspectorTable(db, 'transactions; DROP TABLE members;', {}),
+      'VALIDATION',
     );
-    expect(() => queryInspectorTable(db, 'transactions; DROP TABLE members;', {})).toThrow(
-      DatabaseInspectorError,
+    expectDomainError(
+      () => queryInspectorTable(db, 'transactions', { sortBy: 'nonexistent_column' }),
+      'VALIDATION',
     );
-    expect(() =>
-      queryInspectorTable(db, 'transactions', { sortBy: 'nonexistent_column' }),
-    ).toThrow(DatabaseInspectorError);
   });
 
   it('paginates, sorts, searches with escaped LIKE wildcards, and returns FK lookups', () => {

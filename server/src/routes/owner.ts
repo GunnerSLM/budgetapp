@@ -4,8 +4,6 @@ import type { AppDatabase } from '../db/index.js';
 import { requireOwner, type AppEnv } from '../middleware/auth.js';
 import { createHouseholdBackupSnapshot } from '../services/memberService.js';
 import {
-  DatabaseInspectorError,
-  databaseInspectorErrorStatus,
   getDatabaseOverview,
   queryInspectorTable,
 } from '../services/databaseInspectorService.js';
@@ -57,22 +55,15 @@ export function createOwnerRoutes(db: AppDatabase) {
     const offset = offsetRaw !== undefined ? Number(offsetRaw) : undefined;
     const sortDir = sortDirRaw === 'asc' || sortDirRaw === 'desc' ? sortDirRaw : undefined;
 
-    try {
-      const result = queryInspectorTable(db, table, {
-        limit,
-        offset,
-        sortBy,
-        sortDir,
-        memberId,
-        search,
-      });
-      return c.json(result);
-    } catch (err) {
-      if (err instanceof DatabaseInspectorError) {
-        return c.json({ error: err.message }, databaseInspectorErrorStatus(err));
-      }
-      throw err;
-    }
+    const result = queryInspectorTable(db, table, {
+      limit,
+      offset,
+      sortBy,
+      sortDir,
+      memberId,
+      search,
+    });
+    return c.json(result);
   });
 
   return app;

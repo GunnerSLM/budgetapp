@@ -9,30 +9,12 @@ import type {
   UpdateRecurringInput,
 } from '@budgetapp/shared';
 import { accounts, categories, recurringItems, transactions } from '../db/schema.js';
+import { DomainError } from '../lib/domainError.js';
 import { hasPatchValues } from '../lib/http.js';
 import type { MemberWorkspace } from './memberWorkspace.js';
 import { hydrateTransactions } from './ledgerService.js';
 
 type RecurringRecord = typeof recurringItems.$inferSelect;
-
-export type RecurringErrorCode = 'NOT_FOUND';
-
-export class RecurringError extends Error {
-  constructor(
-    public readonly code: RecurringErrorCode,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'RecurringError';
-  }
-}
-
-export function recurringErrorStatus(error: RecurringError): 404 {
-  switch (error.code) {
-    case 'NOT_FOUND':
-      return 404;
-  }
-}
 
 interface DeleteRecurringItemResult {
   deleted: true;
@@ -172,10 +154,10 @@ export function createRecurringItem(
   input: CreateRecurringInput,
 ): RecurringItemDetail {
   if (!workspace.findById(accounts, input.accountId)) {
-    throw new RecurringError('NOT_FOUND', 'Account not found');
+    throw new DomainError('NOT_FOUND', 'Account not found');
   }
   if (!workspace.findById(categories, input.categoryId)) {
-    throw new RecurringError('NOT_FOUND', 'Category not found');
+    throw new DomainError('NOT_FOUND', 'Category not found');
   }
 
   const inserted = workspace.insert(recurringItems, {
@@ -200,7 +182,7 @@ export function updateRecurringItem(
 ): RecurringItemDetail {
   const existing = workspace.findById(recurringItems, id);
   if (!existing) {
-    throw new RecurringError('NOT_FOUND', 'Recurring item not found');
+    throw new DomainError('NOT_FOUND', 'Recurring item not found');
   }
 
   if (!hasPatchValues(input)) {
@@ -208,11 +190,11 @@ export function updateRecurringItem(
   }
 
   if (input.accountId !== undefined && !workspace.findById(accounts, input.accountId)) {
-    throw new RecurringError('NOT_FOUND', 'Account not found');
+    throw new DomainError('NOT_FOUND', 'Account not found');
   }
 
   if (input.categoryId !== undefined && !workspace.findById(categories, input.categoryId)) {
-    throw new RecurringError('NOT_FOUND', 'Category not found');
+    throw new DomainError('NOT_FOUND', 'Category not found');
   }
 
   const updated = workspace.updateById(recurringItems, id, input)!;
@@ -225,7 +207,7 @@ export function deleteRecurringItem(
 ): DeleteRecurringItemResult {
   const existing = workspace.findById(recurringItems, id);
   if (!existing) {
-    throw new RecurringError('NOT_FOUND', 'Recurring item not found');
+    throw new DomainError('NOT_FOUND', 'Recurring item not found');
   }
 
   workspace.deleteById(recurringItems, id);
@@ -242,7 +224,7 @@ export function logOccurrence(
 ): LogOccurrenceResult {
   const existing = workspace.findById(recurringItems, recurringItemId);
   if (!existing) {
-    throw new RecurringError('NOT_FOUND', 'Recurring item not found');
+    throw new DomainError('NOT_FOUND', 'Recurring item not found');
   }
 
   const txDate = overrides.date ?? existing.nextDueDate;

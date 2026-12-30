@@ -17,20 +17,20 @@ import {
   isValidYearMonth,
   type TransactionDetail,
 } from '@budgetapp/shared';
-import { useAccounts, useLogRecurring, useOverview, useSettings } from '../hooks/useApi';
+import { useAccounts, useOverview, useSettings } from '../hooks/useApi';
+import { useRecurringLogger } from '../hooks/useRecurringLogger';
 import { MonthSwitcher } from '../components/MonthSwitcher';
 import { BudgetProgressBar } from '../components/BudgetProgressBar';
 import { DonutBreakdownCard } from '../components/DonutBreakdownCard';
 import { TransactionDrawer } from '../components/TransactionDrawer';
 import { Badge, Button, Card, DEFAULT_CATEGORY_COLOR, QueryErrorState } from '../components/ui';
 import { PageSkeleton } from '../components/Skeletons';
-import { useToast } from '../components/ToastProvider';
 import {
   UNCATEGORIZED_SLICE_KEY,
-  buildTransactionsDrilldownHref,
   formatNetRefundFootnote,
   type DonutBreakdownItem,
 } from '../lib/donutChart';
+import { buildTransactionsHref } from '../lib/transactionFilters';
 
 export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -47,10 +47,8 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
   const { data: overview, isLoading, isError, error, refetch } = useOverview(month);
   const { data: accounts = [] } = useAccounts(false);
   const { data: settings } = useSettings();
-  const logRecurring = useLogRecurring();
-  const { showToast } = useToast();
+  const { loggingId, logItem } = useRecurringLogger();
   const [selectedTx, setSelectedTx] = useState<TransactionDetail | null>(null);
-  const [loggingId, setLoggingId] = useState<string | null>(null);
 
   const currency = settings?.currencyCode ?? 'USD';
   const locale = settings?.locale ?? 'en-US';
@@ -64,7 +62,7 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
       color: item.color,
       amountCents: item.spentCents,
       sharePct: item.sharePct,
-      drilldownHref: buildTransactionsDrilldownHref({ categoryId: item.categoryId, month }),
+      drilldownHref: buildTransactionsHref({ categoryId: item.categoryId, month }),
     }));
   }, [overview, month]);
 
@@ -188,7 +186,7 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
                 </span>
               </div>
               <Link
-                to={`/transactions?month=${month}&uncategorized=1`}
+                to={buildTransactionsHref({ month, uncategorizedOnly: true })}
                 className="inline-flex min-h-[44px] items-center font-semibold hover:underline sm:min-h-0"
               >
                 Review in Transactions →
@@ -242,19 +240,7 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
                         size="sm"
                         className="min-h-[44px] min-w-[44px] px-4 sm:min-h-0 sm:min-w-0 sm:px-3"
                         disabled={loggingId === item.id}
-                        onClick={async () => {
-                          setLoggingId(item.id);
-                          try {
-                            await logRecurring.mutateAsync({ id: item.id });
-                            showToast(`Logged "${item.name}"`, 'success');
-                          } catch (err) {
-                            showToast(
-                              err instanceof Error ? err.message : 'Failed to log recurring item',
-                            );
-                          } finally {
-                            setLoggingId(null);
-                          }
-                        }}
+                        onClick={() => void logItem(item)}
                       >
                         <Check className="h-3.5 w-3.5 text-sage" />
                         Log
@@ -370,7 +356,7 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
                   <p className="text-xs text-ink-muted mt-0.5">Latest entries this month</p>
                 </div>
                 <Link
-                  to={`/transactions?month=${month}`}
+                  to={buildTransactionsHref({ month })}
                   className="inline-flex min-h-[44px] items-center gap-1 text-xs font-medium text-sage hover:underline sm:min-h-0"
                 >
                   All transactions <ArrowRight className="h-3.5 w-3.5" />

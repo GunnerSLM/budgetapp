@@ -2,7 +2,7 @@ import React, { useCallback, useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, RefreshCw, ShieldAlert } from 'lucide-react';
-import { useMe } from '../hooks/useApi';
+import { queryKeys, useMe } from '../hooks/useApi';
 import { isUnauthorizedError, type ApiError } from '../lib/api';
 import { buildPublicAuthUrl, findUnauthorizedQueryError } from '../lib/authRedirect';
 import { Button, Card } from './ui';
@@ -112,7 +112,7 @@ export function AuthRequiredGate({ children }: { children: React.ReactNode }) {
     );
   }
 
-  const meState = queryClient.getQueryState(['me']);
+  const meState = queryClient.getQueryState(queryKeys.me);
   const isInitialAuthPending =
     meQuery.isPending && !meQuery.data && !meQuery.isError && meState?.status !== 'error';
 

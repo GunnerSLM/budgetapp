@@ -1,21 +1,8 @@
-import { Hono, type Context } from 'hono';
+import { Hono } from 'hono';
 import { createAccountSchema, updateAccountSchema } from '@budgetapp/shared';
 import { parseJsonBody } from '../lib/http.js';
 import type { AppEnv } from '../middleware/auth.js';
-import {
-  createAccount,
-  deleteAccount,
-  LedgerError,
-  ledgerErrorStatus,
-  updateAccount,
-} from '../services/ledgerService.js';
-
-function handleLedgerError(c: Context<AppEnv>, err: unknown): Response {
-  if (err instanceof LedgerError) {
-    return c.json({ error: err.message }, ledgerErrorStatus(err));
-  }
-  throw err;
-}
+import { createAccount, deleteAccount, updateAccount } from '../services/ledgerService.js';
 
 export function createAccountsRoutes() {
   const app = new Hono<AppEnv>();
@@ -29,30 +16,18 @@ export function createAccountsRoutes() {
     const parsed = await parseJsonBody(c, createAccountSchema);
     if (!parsed.ok) return parsed.response;
 
-    try {
-      return c.json(createAccount(c.get('workspace'), parsed.data), 201);
-    } catch (err) {
-      return handleLedgerError(c, err);
-    }
+    return c.json(createAccount(c.get('workspace'), parsed.data), 201);
   });
 
   app.patch('/:id', async (c) => {
     const parsed = await parseJsonBody(c, updateAccountSchema);
     if (!parsed.ok) return parsed.response;
 
-    try {
-      return c.json(updateAccount(c.get('workspace'), c.req.param('id'), parsed.data));
-    } catch (err) {
-      return handleLedgerError(c, err);
-    }
+    return c.json(updateAccount(c.get('workspace'), c.req.param('id'), parsed.data));
   });
 
   app.delete('/:id', (c) => {
-    try {
-      return c.json(deleteAccount(c.get('workspace'), c.req.param('id')));
-    } catch (err) {
-      return handleLedgerError(c, err);
-    }
+    return c.json(deleteAccount(c.get('workspace'), c.req.param('id')));
   });
 
   return app;

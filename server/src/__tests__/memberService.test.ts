@@ -6,11 +6,10 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createDatabase } from '../db/index.js';
 import { accounts, categories, settings, transactions, transactionSplits } from '../db/schema.js';
+import { expectDomainError } from './helpers/expectDomainError.js';
 import {
   createHouseholdBackupSnapshot,
   findMemberById,
-  HouseholdError,
-  householdErrorStatus,
   listMembers,
   removeMember,
   resolveOrProvisionMember,
@@ -98,38 +97,22 @@ describe('Household memberService', () => {
       displayName: 'Member One',
     });
 
-    // Empty patch -> VALIDATION (400)
-    expect(() => updateMember(db, owner.id, member.id, {})).toThrow(HouseholdError);
-    try {
-      updateMember(db, owner.id, member.id, {});
-    } catch (err) {
-      expect(err).toBeInstanceOf(HouseholdError);
-      expect((err as HouseholdError).code).toBe('VALIDATION');
-      expect(householdErrorStatus(err as HouseholdError)).toBe(400);
-    }
+    // Empty patch -> VALIDATION
+    expectDomainError(() => updateMember(db, owner.id, member.id, {}), 'VALIDATION');
 
-    // Missing Member -> NOT_FOUND (404)
-    try {
-      updateMember(db, owner.id, 'missing-member-id', { isActive: false });
-      expect.unreachable('Expected HouseholdError');
-    } catch (err) {
-      expect(err).toBeInstanceOf(HouseholdError);
-      expect((err as HouseholdError).code).toBe('NOT_FOUND');
-      expect(householdErrorStatus(err as HouseholdError)).toBe(404);
-    }
+    // Missing Member -> NOT_FOUND
+    expectDomainError(
+      () => updateMember(db, owner.id, 'missing-member-id', { isActive: false }),
+      'NOT_FOUND',
+    );
 
-    // Owner self-deactivation -> VALIDATION (400) with Glossary terminology
-    try {
-      updateMember(db, owner.id, owner.id, { isActive: false });
-      expect.unreachable('Expected HouseholdError');
-    } catch (err) {
-      expect(err).toBeInstanceOf(HouseholdError);
-      const householdErr = err as HouseholdError;
-      expect(householdErr.code).toBe('VALIDATION');
-      expect(householdErrorStatus(householdErr)).toBe(400);
-      expect(householdErr.message).toContain('Member');
-      expect(householdErr.message.toLowerCase()).not.toContain('account');
-    }
+    // Owner self-deactivation -> VALIDATION with Glossary terminology
+    const selfDeactivateErr = expectDomainError(
+      () => updateMember(db, owner.id, owner.id, { isActive: false }),
+      'VALIDATION',
+    );
+    expect(selfDeactivateErr.message).toContain('Member');
+    expect(selfDeactivateErr.message.toLowerCase()).not.toContain('account');
 
     // Owner can still rename themselves
     const renamedOwner = updateMember(db, owner.id, owner.id, { displayName: 'Household Owner' });
@@ -162,27 +145,15 @@ describe('Household memberService', () => {
     });
 
     // Missing Member -> NOT_FOUND
-    try {
-      removeMember(db, owner.id, 'missing-member-id');
-      expect.unreachable('Expected HouseholdError');
-    } catch (err) {
-      expect(err).toBeInstanceOf(HouseholdError);
-      expect((err as HouseholdError).code).toBe('NOT_FOUND');
-      expect(householdErrorStatus(err as HouseholdError)).toBe(404);
-    }
+    expectDomainError(() => removeMember(db, owner.id, 'missing-member-id'), 'NOT_FOUND');
 
     // Owner self-removal -> VALIDATION with Glossary terminology
-    try {
-      removeMember(db, owner.id, owner.id);
-      expect.unreachable('Expected HouseholdError');
-    } catch (err) {
-      expect(err).toBeInstanceOf(HouseholdError);
-      const householdErr = err as HouseholdError;
-      expect(householdErr.code).toBe('VALIDATION');
-      expect(householdErrorStatus(householdErr)).toBe(400);
-      expect(householdErr.message).toContain('Member');
-      expect(householdErr.message.toLowerCase()).not.toContain('account');
-    }
+    const selfRemoveErr = expectDomainError(
+      () => removeMember(db, owner.id, owner.id),
+      'VALIDATION',
+    );
+    expect(selfRemoveErr.message).toContain('Member');
+    expect(selfRemoveErr.message.toLowerCase()).not.toContain('account');
 
     // Seed an Account for Owner so we verify Owner's workspace survives
     db.insert(accounts)

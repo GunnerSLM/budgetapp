@@ -10,14 +10,13 @@ import {
   transactionSplits,
 } from '../db/schema.js';
 import { createMemberWorkspace, type MemberWorkspace } from '../services/memberWorkspace.js';
+import { expectDomainError } from './helpers/expectDomainError.js';
 import {
   applyRulesToUncategorizedTransactions,
   createRule,
   deleteRule,
   listRules,
   matchRuleCandidates,
-  RuleError,
-  ruleErrorStatus,
   updateRule,
 } from '../services/ruleEngine.js';
 
@@ -79,17 +78,6 @@ function seedMemberFixtures(ws: MemberWorkspace, prefix: string) {
   return { checking, dining, shopping };
 }
 
-function expectRuleError(fn: () => unknown, code: 'VALIDATION' | 'NOT_FOUND') {
-  try {
-    fn();
-    expect.unreachable(`Expected RuleError(${code})`);
-  } catch (err) {
-    expect(err).toBeInstanceOf(RuleError);
-    expect((err as RuleError).code).toBe(code);
-    return err as RuleError;
-  }
-}
-
 describe('Categorization Rules module (ruleEngine)', () => {
   let sqlite: Database.Database;
   let db: AppDatabase;
@@ -112,11 +100,6 @@ describe('Categorization Rules module (ruleEngine)', () => {
 
   afterEach(() => {
     sqlite.close();
-  });
-
-  it('maps RuleError codes to HTTP status codes', () => {
-    expect(ruleErrorStatus(new RuleError('VALIDATION', 'bad regex'))).toBe(400);
-    expect(ruleErrorStatus(new RuleError('NOT_FOUND', 'missing'))).toBe(404);
   });
 
   describe('Rule CRUD, hydration, ordering & member isolation', () => {
@@ -190,7 +173,7 @@ describe('Categorization Rules module (ruleEngine)', () => {
 
     it('enforces category ownership on create and update, and rejects missing/foreign rules', () => {
       // Non-existent category on create
-      expectRuleError(
+      expectDomainError(
         () =>
           createRule(wsA, {
             matchField: 'payee',
@@ -205,7 +188,7 @@ describe('Categorization Rules module (ruleEngine)', () => {
       );
 
       // Foreign member category on create
-      expectRuleError(
+      expectDomainError(
         () =>
           createRule(wsA, {
             matchField: 'payee',
@@ -230,17 +213,17 @@ describe('Categorization Rules module (ruleEngine)', () => {
       });
 
       // Foreign member cannot update or delete
-      expectRuleError(() => updateRule(wsB, rule.id, { priority: 5 }), 'NOT_FOUND');
-      expectRuleError(() => deleteRule(wsB, rule.id), 'NOT_FOUND');
-      expectRuleError(() => updateRule(wsA, 'missing-id', { priority: 5 }), 'NOT_FOUND');
-      expectRuleError(() => deleteRule(wsA, 'missing-id'), 'NOT_FOUND');
+      expectDomainError(() => updateRule(wsB, rule.id, { priority: 5 }), 'NOT_FOUND');
+      expectDomainError(() => deleteRule(wsB, rule.id), 'NOT_FOUND');
+      expectDomainError(() => updateRule(wsA, 'missing-id', { priority: 5 }), 'NOT_FOUND');
+      expectDomainError(() => deleteRule(wsA, 'missing-id'), 'NOT_FOUND');
 
       // Foreign or missing category on update
-      expectRuleError(
+      expectDomainError(
         () => updateRule(wsA, rule.id, { assignCategoryId: fixturesB.dining.id }),
         'NOT_FOUND',
       );
-      expectRuleError(
+      expectDomainError(
         () => updateRule(wsA, rule.id, { assignCategoryId: 'no-such-cat' }),
         'NOT_FOUND',
       );
@@ -258,7 +241,7 @@ describe('Categorization Rules module (ruleEngine)', () => {
 
     it('enforces safe-regex validation on create and partial update (effective matchType and pattern)', () => {
       // Unsafe ReDoS regex on create
-      expectRuleError(
+      expectDomainError(
         () =>
           createRule(wsA, {
             matchField: 'payee',
@@ -273,7 +256,7 @@ describe('Categorization Rules module (ruleEngine)', () => {
       );
 
       // Malformed regex on create
-      expectRuleError(
+      expectDomainError(
         () =>
           createRule(wsA, {
             matchField: 'payee',
@@ -297,7 +280,7 @@ describe('Categorization Rules module (ruleEngine)', () => {
         priority: 0,
         isActive: true,
       });
-      expectRuleError(
+      expectDomainError(
         () => updateRule(wsA, containsRule.id, { matchType: 'regex' }),
         'VALIDATION',
       );
@@ -312,11 +295,11 @@ describe('Categorization Rules module (ruleEngine)', () => {
         priority: 0,
         isActive: true,
       });
-      expectRuleError(
+      expectDomainError(
         () => updateRule(wsA, regexRule.id, { pattern: '(a+)+$' }),
         'VALIDATION',
       );
-      expectRuleError(
+      expectDomainError(
         () => updateRule(wsA, regexRule.id, { pattern: '[unclosed' }),
         'VALIDATION',
       );

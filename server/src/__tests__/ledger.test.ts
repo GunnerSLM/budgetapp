@@ -3,13 +3,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type Database from 'better-sqlite3';
 import { createDatabase, type AppDatabase } from '../db/index.js';
 import { accounts, categories, categoryGroups, members } from '../db/schema.js';
+import { expectDomainError } from './helpers/expectDomainError.js';
 import {
   createAccount,
   createTransaction,
   deleteAccount,
   deleteTransaction,
   getTransaction,
-  LedgerError,
   listTransactions,
   updateAccount,
   updateTransaction,
@@ -83,17 +83,6 @@ function seedMemberFixtures(ws: MemberWorkspace, prefix: string) {
   });
 
   return { checking, savings, groceries, household };
-}
-
-function expectLedgerError(fn: () => unknown, code: LedgerError['code']): LedgerError {
-  try {
-    fn();
-  } catch (err) {
-    expect(err).toBeInstanceOf(LedgerError);
-    expect((err as LedgerError).code).toBe(code);
-    return err as LedgerError;
-  }
-  throw new Error(`Expected LedgerError(${code}), but no error was thrown`);
 }
 
 describe('Ledger module (MemberWorkspace seam)', () => {
@@ -264,7 +253,7 @@ describe('Ledger module (MemberWorkspace seam)', () => {
     expect('id' in split && split.splits).toHaveLength(2);
 
     // Split validation failures: sum mismatch, single split, zero split, wrong-sign split
-    expectLedgerError(
+    expectDomainError(
       () =>
         createTransaction(wsA, {
           kind: 'standard',
@@ -279,7 +268,7 @@ describe('Ledger module (MemberWorkspace seam)', () => {
         }),
       'VALIDATION',
     );
-    expectLedgerError(
+    expectDomainError(
       () =>
         createTransaction(wsA, {
           kind: 'standard',
@@ -291,7 +280,7 @@ describe('Ledger module (MemberWorkspace seam)', () => {
         }),
       'VALIDATION',
     );
-    expectLedgerError(
+    expectDomainError(
       () =>
         createTransaction(wsA, {
           kind: 'standard',
@@ -306,7 +295,7 @@ describe('Ledger module (MemberWorkspace seam)', () => {
         }),
       'VALIDATION',
     );
-    expectLedgerError(
+    expectDomainError(
       () =>
         createTransaction(wsA, {
           kind: 'standard',
@@ -323,7 +312,7 @@ describe('Ledger module (MemberWorkspace seam)', () => {
     );
 
     // Self-transfer rejected
-    expectLedgerError(
+    expectDomainError(
       () =>
         createTransaction(wsA, {
           kind: 'transfer',
@@ -336,7 +325,7 @@ describe('Ledger module (MemberWorkspace seam)', () => {
     );
 
     // Cross-Member FK rejections
-    expectLedgerError(
+    expectDomainError(
       () =>
         createTransaction(wsA, {
           kind: 'standard',
@@ -347,7 +336,7 @@ describe('Ledger module (MemberWorkspace seam)', () => {
         }),
       'NOT_FOUND',
     );
-    expectLedgerError(
+    expectDomainError(
       () =>
         createTransaction(wsA, {
           kind: 'standard',
@@ -359,7 +348,7 @@ describe('Ledger module (MemberWorkspace seam)', () => {
         }),
       'NOT_FOUND',
     );
-    expectLedgerError(
+    expectDomainError(
       () =>
         createTransaction(wsA, {
           kind: 'standard',
@@ -374,7 +363,7 @@ describe('Ledger module (MemberWorkspace seam)', () => {
         }),
       'NOT_FOUND',
     );
-    expectLedgerError(
+    expectDomainError(
       () =>
         createTransaction(wsA, {
           kind: 'transfer',
@@ -413,15 +402,15 @@ describe('Ledger module (MemberWorkspace seam)', () => {
     expect(peer.notes).toBe('Updated note');
 
     // Reject self-transfer, category, and splits on transfer
-    expectLedgerError(
+    expectDomainError(
       () => updateTransaction(wsA, transfer.transaction.id, { accountId: a.savings.id }),
       'VALIDATION',
     );
-    expectLedgerError(
+    expectDomainError(
       () => updateTransaction(wsA, transfer.transaction.id, { categoryId: a.groceries.id }),
       'VALIDATION',
     );
-    expectLedgerError(
+    expectDomainError(
       () =>
         updateTransaction(wsA, transfer.transaction.id, {
           splits: [
@@ -454,7 +443,7 @@ describe('Ledger module (MemberWorkspace seam)', () => {
     expect(asSplit.splits).toHaveLength(2);
 
     // Changing amount without updated splits is rejected
-    expectLedgerError(() => updateTransaction(wsA, std.id, { amountCents: -5000 }), 'VALIDATION');
+    expectDomainError(() => updateTransaction(wsA, std.id, { amountCents: -5000 }), 'VALIDATION');
 
     // Editing notes preserves splits and keeps categoryId null
     const editedNotes = updateTransaction(wsA, std.id, { notes: 'Receipt saved' });
@@ -471,7 +460,7 @@ describe('Ledger module (MemberWorkspace seam)', () => {
     expect(backToStd.categoryId).toBe(a.household.id);
 
     // Cross-Member update rejected
-    expectLedgerError(() => updateTransaction(wsB, std.id, { payee: 'Hacked' }), 'NOT_FOUND');
+    expectDomainError(() => updateTransaction(wsB, std.id, { payee: 'Hacked' }), 'NOT_FOUND');
   });
 
   it('deletes transfer pairs atomically and cleans up surviving transfer peers when deleting an Account', () => {
@@ -490,8 +479,8 @@ describe('Ledger module (MemberWorkspace seam)', () => {
       id: transfer1.transaction.id,
       deletedPeerId: transfer1.peerTransaction.id,
     });
-    expectLedgerError(() => getTransaction(wsA, transfer1.transaction.id), 'NOT_FOUND');
-    expectLedgerError(() => getTransaction(wsA, transfer1.peerTransaction.id), 'NOT_FOUND');
+    expectDomainError(() => getTransaction(wsA, transfer1.transaction.id), 'NOT_FOUND');
+    expectDomainError(() => getTransaction(wsA, transfer1.peerTransaction.id), 'NOT_FOUND');
 
     // Create another transfer, then delete the source Account
     const transfer2 = createTransaction(wsA, {
@@ -503,7 +492,7 @@ describe('Ledger module (MemberWorkspace seam)', () => {
     }) as TransferCreationResult;
 
     // Member B cannot delete Member A's account
-    expectLedgerError(() => deleteAccount(wsB, a.checking.id), 'NOT_FOUND');
+    expectDomainError(() => deleteAccount(wsB, a.checking.id), 'NOT_FOUND');
 
     const accDel = deleteAccount(wsA, a.checking.id);
     expect(accDel).toEqual({ deleted: true, id: a.checking.id });
@@ -520,8 +509,8 @@ describe('Ledger module (MemberWorkspace seam)', () => {
     expect(allRemaining.filter((t) => t.isTransfer && !t.transferPeerId)).toEqual([]);
 
     // Nonexistent delete throws NOT_FOUND
-    expectLedgerError(() => deleteTransaction(wsA, crypto.randomUUID()), 'NOT_FOUND');
-    expectLedgerError(() => deleteAccount(wsA, crypto.randomUUID()), 'NOT_FOUND');
+    expectDomainError(() => deleteTransaction(wsA, crypto.randomUUID()), 'NOT_FOUND');
+    expectDomainError(() => deleteAccount(wsA, crypto.randomUUID()), 'NOT_FOUND');
   });
 
   it('creates an income Account Split as independent transactions in allocation order', () => {
@@ -618,7 +607,7 @@ describe('Ledger module (MemberWorkspace seam)', () => {
     const beforeCount = listTransactions(wsA).total;
 
     // Fewer than 2 allocations
-    expectLedgerError(
+    expectDomainError(
       () =>
         createTransaction(wsA, {
           kind: 'account_split',
@@ -631,7 +620,7 @@ describe('Ledger module (MemberWorkspace seam)', () => {
     );
 
     // Duplicate accounts
-    expectLedgerError(
+    expectDomainError(
       () =>
         createTransaction(wsA, {
           kind: 'account_split',
@@ -647,7 +636,7 @@ describe('Ledger module (MemberWorkspace seam)', () => {
     );
 
     // Zero allocation amount
-    expectLedgerError(
+    expectDomainError(
       () =>
         createTransaction(wsA, {
           kind: 'account_split',
@@ -663,7 +652,7 @@ describe('Ledger module (MemberWorkspace seam)', () => {
     );
 
     // Opposite-sign allocation amount
-    expectLedgerError(
+    expectDomainError(
       () =>
         createTransaction(wsA, {
           kind: 'account_split',
@@ -679,7 +668,7 @@ describe('Ledger module (MemberWorkspace seam)', () => {
     );
 
     // Sum mismatch
-    expectLedgerError(
+    expectDomainError(
       () =>
         createTransaction(wsA, {
           kind: 'account_split',
@@ -695,7 +684,7 @@ describe('Ledger module (MemberWorkspace seam)', () => {
     );
 
     // Cross-Member account (first valid, second belongs to Member B)
-    expectLedgerError(
+    expectDomainError(
       () =>
         createTransaction(wsA, {
           kind: 'account_split',
@@ -711,7 +700,7 @@ describe('Ledger module (MemberWorkspace seam)', () => {
     );
 
     // Cross-Member category
-    expectLedgerError(
+    expectDomainError(
       () =>
         createTransaction(wsA, {
           kind: 'account_split',
@@ -783,8 +772,8 @@ describe('Ledger module (MemberWorkspace seam)', () => {
     expect(updated.balanceCents).toBe(10000 - 15000);
 
     // Nonexistent and cross-Member Account updates fail with NOT_FOUND
-    expectLedgerError(() => updateAccount(wsA, crypto.randomUUID(), { name: 'Ghost' }), 'NOT_FOUND');
-    expectLedgerError(() => updateAccount(wsB, created.id, { name: 'Hijacked' }), 'NOT_FOUND');
+    expectDomainError(() => updateAccount(wsA, crypto.randomUUID(), { name: 'Ghost' }), 'NOT_FOUND');
+    expectDomainError(() => updateAccount(wsB, created.id, { name: 'Hijacked' }), 'NOT_FOUND');
     expect(wsA.getAccountWithBalance(created.id)?.name).toBe('Rewards Card');
   });
 });

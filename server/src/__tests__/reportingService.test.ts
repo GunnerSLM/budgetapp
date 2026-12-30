@@ -10,9 +10,8 @@ import {
 } from '../services/budgetService.js';
 import { createTransaction } from '../services/ledgerService.js';
 import { createMemberWorkspace, type MemberWorkspace } from '../services/memberWorkspace.js';
+import { expectDomainError } from './helpers/expectDomainError.js';
 import {
-  ReportingError,
-  reportingErrorStatus,
   computeOverview,
   computeTrends,
 } from '../services/reportingService.js';
@@ -43,17 +42,6 @@ function createAccount(ws: MemberWorkspace, name: string, openingBalanceCents = 
   });
 }
 
-function expectReportingError(fn: () => unknown, code: ReportingError['code']): ReportingError {
-  try {
-    fn();
-  } catch (err) {
-    expect(err).toBeInstanceOf(ReportingError);
-    expect((err as ReportingError).code).toBe(code);
-    return err as ReportingError;
-  }
-  throw new Error(`Expected ReportingError(${code}), but no error was thrown`);
-}
-
 describe('Reporting & Cashflow module (MemberWorkspace seam)', () => {
   let sqlite: Database.Database;
   let db: AppDatabase;
@@ -76,16 +64,14 @@ describe('Reporting & Cashflow module (MemberWorkspace seam)', () => {
     sqlite.close();
   });
 
-  it('validates month parameters with ReportingError', () => {
-    expect(reportingErrorStatus(new ReportingError('VALIDATION', 'bad'))).toBe(400);
-
-    expectReportingError(() => computeOverview(wsA, '2026-13'), 'VALIDATION');
-    expectReportingError(() => computeOverview(wsA, 'not-a-month'), 'VALIDATION');
-    expectReportingError(() => computeOverview(wsA, ''), 'VALIDATION');
-    expectReportingError(() => computeTrends(wsA, 6, '2026-00'), 'VALIDATION');
-    expectReportingError(() => computeTrends(wsA, 3, '2026-06'), 'VALIDATION');
-    expectReportingError(() => computeTrends(wsA, '9', '2026-06'), 'VALIDATION');
-    expectReportingError(() => computeTrends(wsA, '', '2026-06'), 'VALIDATION');
+  it('validates month parameters with DomainError', () => {
+    expectDomainError(() => computeOverview(wsA, '2026-13'), 'VALIDATION');
+    expectDomainError(() => computeOverview(wsA, 'not-a-month'), 'VALIDATION');
+    expectDomainError(() => computeOverview(wsA, ''), 'VALIDATION');
+    expectDomainError(() => computeTrends(wsA, 6, '2026-00'), 'VALIDATION');
+    expectDomainError(() => computeTrends(wsA, 3, '2026-06'), 'VALIDATION');
+    expectDomainError(() => computeTrends(wsA, '9', '2026-06'), 'VALIDATION');
+    expectDomainError(() => computeTrends(wsA, '', '2026-06'), 'VALIDATION');
 
     expect(computeTrends(wsA, '6', '2026-06').months).toBe(6);
     expect(computeTrends(wsA, '12', '2026-06').months).toBe(12);
@@ -989,5 +975,124 @@ describe('Reporting & Cashflow module (MemberWorkspace seam)', () => {
         isArchived: false,
       },
     ]);
+  });
+
+  it('reconciles Overview, Effective Budget, Trends, and MemberWorkspace Cashflow identically including rollovers, splits, transfers, uncategorized, and archived entities', () => {
+    const checking = createAccount(wsA, 'Checking');
+    const archivedCard = createAccount(wsA, 'Archived Card');
+    wsA.updateById(accounts, archivedCard.id, { isArchived: true });
+
+    const incGrp = createCategoryGroup(wsA, { name: 'Income', kind: 'income', sortOrder: 0 });
+    const expGrp = createCategoryGroup(wsA, { name: 'Living', kind: 'expense', sortOrder: 1 });
+
+    const salary = createCategory(wsA, {
+      groupId: incGrp.id,
+      name: 'Salary',
+      defaultMonthlyLimitCents: 400000,
+      rolloverEnabled: false,
+      sortOrder: 0,
+    });
+    const groceries = createCategory(wsA, {
+      groupId: expGrp.id,
+      name: 'Groceries',
+      defaultMonthlyLimitCents: 50000,
+      rolloverEnabled: true,
+      rolloverStartMonth: '2026-05',
+      sortOrder: 0,
+    });
+    const archivedCat = createCategory(wsA, {
+      groupId: expGrp.id,
+      name: 'Old Membership',
+      defaultMonthlyLimitCents: 10000,
+      rolloverEnabled: false,
+      sortOrder: 1,
+    });
+    updateCategory(wsA, archivedCat.id, { isArchived: true });
+
+    // 2026-05: Groceries spent 30000 of 50000 limit => 20000 rollover into 2026-06
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: checking.id,
+      date: '2026-05-10',
+      payee: 'May Market',
+      amountCents: -30000,
+      categoryId: groceries.id,
+    });
+
+    // 2026-06: Salary +450000, Split (-18000 groceries, -7000 archivedCat on archivedCard),
+    // Uncategorized expense -4000, Uncategorized income +2000, Transfer 25000 (excluded)
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: checking.id,
+      date: '2026-06-01',
+      payee: 'Employer',
+      amountCents: 450000,
+      categoryId: salary.id,
+    });
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: archivedCard.id,
+      date: '2026-06-05',
+      payee: 'Warehouse Club',
+      amountCents: -25000,
+      categoryId: null,
+      splits: [
+        { categoryId: groceries.id, amountCents: -18000, memo: null },
+        { categoryId: archivedCat.id, amountCents: -7000, memo: null },
+      ],
+    });
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: checking.id,
+      date: '2026-06-08',
+      payee: 'Cash Expense',
+      amountCents: -4000,
+      categoryId: null,
+    });
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: checking.id,
+      date: '2026-06-09',
+      payee: 'Cash Rebate',
+      amountCents: 2000,
+      categoryId: null,
+    });
+    createTransaction(wsA, {
+      kind: 'transfer',
+      fromAccountId: checking.id,
+      toAccountId: archivedCard.id,
+      date: '2026-06-12',
+      payee: 'Transfer',
+      amountCents: 25000,
+    });
+
+    const cashflow = wsA.loadMonthlyCashflow('2026-06', '2026-06');
+    const budget = computeMonthlyBudget(wsA, '2026-06');
+    const budgetWithSingleMonthCashflow = computeMonthlyBudget(wsA, '2026-06', { cashflow });
+    const overview = computeOverview(wsA, '2026-06');
+    const trends = computeTrends(wsA, 6, '2026-06');
+    const juneTrends = trends.monthlyCashflow.find((p) => p.month === '2026-06')!;
+    const juneCashflow = cashflow.getMonthTotals('2026-06');
+
+    // Expected 2026-06 totals: income = 450000 + 2000 = 452000, spent = 18000 + 7000 + 4000 = 29000, net = 423000
+    expect(juneCashflow.incomeCents).toBe(452000);
+    expect(juneCashflow.spentCents).toBe(29000);
+    expect(juneCashflow.netCents).toBe(423000);
+
+    // Budget, Overview, Trends, and Workspace Cashflow all agree identically
+    expect(budget.summary.totalIncomeCents).toBe(juneCashflow.incomeCents);
+    expect(budget.summary.totalSpentCents).toBe(juneCashflow.spentCents);
+    expect(overview.summary.incomeCents).toBe(juneCashflow.incomeCents);
+    expect(overview.summary.spentCents).toBe(juneCashflow.spentCents);
+    expect(overview.summary.netCashflowCents).toBe(juneCashflow.netCents);
+    expect(juneTrends.incomeCents).toBe(juneCashflow.incomeCents);
+    expect(juneTrends.spentCents).toBe(juneCashflow.spentCents);
+    expect(juneTrends.netCents).toBe(juneCashflow.netCents);
+
+    // Rollover carryover (+20000) is preserved even when a narrower single-month cashflow is passed
+    expect(budget.summary.totalCarryoverCents).toBe(20000);
+    expect(budget.summary.totalEffectiveBudgetCents).toBe(70000);
+    expect(budgetWithSingleMonthCashflow).toEqual(budget);
+    expect(overview.summary.effectiveBudgetCents).toBe(70000);
   });
 });
