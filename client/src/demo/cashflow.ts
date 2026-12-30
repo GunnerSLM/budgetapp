@@ -1,6 +1,19 @@
 import { listMonthsInclusive } from '@budgetapp/shared';
 import type { DemoState } from './types';
 
+export const FALLBACK_COLORS = [
+  '#3D7A5A',
+  '#C4513B',
+  '#C88A2E',
+  '#4A7C9B',
+  '#8B6D9C',
+  '#5C8D73',
+  '#B86B52',
+  '#6E7F80',
+] as const;
+
+export const UNCATEGORIZED_COLOR = '#C88A2E';
+
 interface MonthlyCashflowTotals {
   month: string;
   incomeCents: number;

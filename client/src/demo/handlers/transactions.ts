@@ -10,7 +10,7 @@ import type { DemoRouteHandler, DemoState, DemoTransactionRecord } from '../type
 
 function validateDemoSplits(splits: readonly TransactionSplitInput[], parentAmountCents: number): void {
   if (splits.length < 2) {
-    throw new ApiError('A split transaction must have at least 2 splits', 400);
+    throw new ApiError('A Category Split must have at least 2 splits', 400);
   }
 
   const expectedSign = Math.sign(parentAmountCents);
@@ -383,7 +383,7 @@ export const transactionHandlers: DemoRouteHandler[] = [
       if (data.splits !== undefined) {
         if (data.splits.length === 1) {
           throw new ApiError(
-            'A split transaction must have at least 2 splits (or clear splits)',
+            'A Category Split must have at least 2 splits (or clear splits)',
             400,
           );
         }
@@ -401,7 +401,7 @@ export const transactionHandlers: DemoRouteHandler[] = [
           const existingSum = existing.splits.reduce((acc, s) => acc + s.amountCents, 0);
           if (existingSum !== data.amountCents) {
             throw new ApiError(
-              'Amount changed on a split transaction; please provide updated splits.',
+              'Amount changed on a Category Split; please provide updated splits.',
               400,
             );
           }

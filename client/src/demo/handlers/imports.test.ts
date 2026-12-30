@@ -43,7 +43,7 @@ function createTestEngine(storage = createMemoryStorage()) {
 }
 
 describe('demo Imports: Import Profiles CRUD', () => {
-  it('lists seeded profiles alphabetically, creates, updates, deletes, validates account references, and persists in storage', async () => {
+  it('lists seeded profiles alphabetically, creates, deletes, validates account references, and persists in storage', async () => {
     const { storage, engine } = createTestEngine();
 
     // Seed includes Primary Checking CSV
@@ -109,27 +109,13 @@ describe('demo Imports: Import Profiles CRUD', () => {
       'Primary Checking CSV',
     ]);
 
-    // Update profile (and empty PATCH no-op)
-    const updated = await engine.request<ImportProfileDetail>(`/import-profiles/${created.id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ name: 'Amex Export', skipRows: 2 }),
-    });
-    expect(updated.name).toBe('Amex Export');
-    expect(updated.skipRows).toBe(2);
-
-    const noop = await engine.request<ImportProfileDetail>(`/import-profiles/${created.id}`, {
-      method: 'PATCH',
-      body: JSON.stringify({}),
-    });
-    expect(noop.name).toBe('Amex Export');
-
     // Persisted across engine reload with same storage
     const reloaded = createDemoEngine({
       storage,
       now: () => new Date(2026, 1, 15),
     });
     const persisted = await reloaded.request<ImportProfileDetail[]>('/import-profiles');
-    expect(persisted.some((p) => p.id === created.id && p.name === 'Amex Export')).toBe(true);
+    expect(persisted.some((p) => p.id === created.id && p.name === 'Amex Split Columns')).toBe(true);
 
     // Delete profile
     const deleted = await engine.request<{ deleted: true; id: string }>(
@@ -380,26 +366,57 @@ describe('demo Imports: CSV preview, dry-run, dedup, rule & recurring matching',
     expect(preview.rows[3].duplicateReason).toBe('Possible duplicate row in file');
     expect(preview.rows[2].importHash).not.toBe(preview.rows[3].importHash);
 
-    // externalId duplicate detection (in-file duplicate FITID)
-    const ofx = `
-      <OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKTRANLIST>
-        <STMTTRN><DTPOSTED>20260222<TRNAMT>-19.50<FITID>EXT-101<NAME>City Parking</STMTTRN>
-        <STMTTRN><DTPOSTED>20260222<TRNAMT>-19.50<FITID>EXT-101<NAME>City Parking</STMTTRN>
-      </BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>
-    `;
-    const ofxPreview = await engine.request<ImportPreviewResponse>('/imports/preview', {
+    // externalId duplicate detection (in-file duplicate External ID via CSV column)
+    const extIdCsv = [
+      'Date,Description,Amount,External ID',
+      '2026-02-22,City Parking,-19.50,EXT-101',
+      '2026-02-22,City Parking,-19.50,EXT-101',
+    ].join('\n');
+    const extIdPreview = await engine.request<ImportPreviewResponse>('/imports/preview', {
       method: 'POST',
       body: JSON.stringify({
         accountId: 'acc-credit',
-        fileName: 'statement.ofx',
-        content: ofx,
+        fileName: 'ext-id.csv',
+        content: extIdCsv,
       }),
     });
-    expect(ofxPreview.fileType).toBe('ofx');
-    expect(ofxPreview.rows[0].isDuplicate).toBe(false);
-    expect(ofxPreview.rows[0].externalId).toBe('EXT-101');
-    expect(ofxPreview.rows[1].isDuplicate).toBe(true);
-    expect(ofxPreview.rows[1].duplicateReason).toBe('Duplicate OFX ID in file');
+    expect(extIdPreview.fileType).toBe('csv');
+    expect(extIdPreview.rows[0].isDuplicate).toBe(false);
+    expect(extIdPreview.rows[0].externalId).toBe('EXT-101');
+    expect(extIdPreview.rows[1].isDuplicate).toBe(true);
+    expect(extIdPreview.rows[1].duplicateReason).toBe('Duplicate external ID in file');
+  });
+
+  it('rejects OFX/QFX files with 400 in demo mode', async () => {
+    const { engine } = createTestEngine();
+
+    const ofx = `
+      <OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKTRANLIST>
+        <STMTTRN><DTPOSTED>20260222<TRNAMT>-19.50<FITID>EXT-101<NAME>City Parking</STMTTRN>
+      </BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>
+    `;
+
+    await expect(
+      engine.request('/imports/preview', {
+        method: 'POST',
+        body: JSON.stringify({
+          accountId: 'acc-credit',
+          fileName: 'statement.ofx',
+          content: ofx,
+        }),
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+
+    await expect(
+      engine.request('/imports/preview', {
+        method: 'POST',
+        body: JSON.stringify({
+          accountId: 'acc-credit',
+          fileName: 'statement.qfx',
+          content: 'Date,Description,Amount\n2026-02-22,Test,-10.00',
+        }),
+      }),
+    ).rejects.toMatchObject({ status: 400 });
   });
 });
 
@@ -497,18 +514,17 @@ describe('demo Imports: atomic commit & cross-view reconciliation', () => {
     const internetRec = recurringAfter.find((r) => r.id === 'rec-internet')!;
     expect(internetRec.nextDueDate).toBe('2026-03-18');
 
-    // Re-previewing committed externalId is detected as already imported
-    const ofxRetry = await engine.request<ImportPreviewResponse>('/imports/preview', {
+    // Re-previewing committed externalId via CSV is detected as already imported
+    const extIdRetry = await engine.request<ImportPreviewResponse>('/imports/preview', {
       method: 'POST',
       body: JSON.stringify({
         accountId: 'acc-credit',
-        fileName: 'retry.ofx',
-        content:
-          '<OFX><STMTTRN><DTPOSTED>20260222<TRNAMT>-25.00<FITID>EXT-999<NAME>City Parking Garage</STMTTRN></OFX>',
+        fileName: 'retry.csv',
+        content: 'Date,Description,Amount,External ID\n2026-02-25,Different Payee Name,-99.00,EXT-999',
       }),
     });
-    expect(ofxRetry.rows[0].isDuplicate).toBe(true);
-    expect(ofxRetry.rows[0].duplicateReason).toBe('Already imported (OFX ID match)');
+    expect(extIdRetry.rows[0].isDuplicate).toBe(true);
+    expect(extIdRetry.rows[0].duplicateReason).toBe('Already imported (external ID match)');
   });
 
   it('bundled demo sample CSV previews rule categorization, duplicate detection, recurring matching, and commits cleanly', async () => {

@@ -4,7 +4,6 @@ import {
   importPreviewRequestSchema,
   isValidIsoDate,
   parseCurrencyToCents,
-  updateImportProfileSchema,
   type CsvColumnMapping,
   type ImportCommitRequest,
   type ImportPreviewRequest,
@@ -166,13 +165,6 @@ function parseFlexibleDate(raw: string, format = 'auto'): string | null {
     return validate(y, first, second);
   }
 
-  // OFX YYYYMMDD...
-  const compact = s.match(/^(\d{4})(\d{2})(\d{2})/);
-  if (compact) {
-    const [, y, m, d] = compact;
-    return validate(y, m, d);
-  }
-
   return null;
 }
 
@@ -211,54 +203,6 @@ interface RawParsedTx {
   externalId: string | null;
 }
 
-function parseOfxTransactions(content: string): {
-  items: RawParsedTx[];
-  errors: string[];
-} {
-  const items: RawParsedTx[] = [];
-  const errors: string[] = [];
-
-  const blocks = content.match(/<STMTTRN>[\s\S]*?(?:<\/STMTTRN>|(?=<STMTTRN>|<\/BANKTRANLIST>))/gi);
-  if (!blocks || blocks.length === 0) {
-    errors.push('No <STMTTRN> transaction blocks found in OFX/QFX file.');
-    return { items, errors };
-  }
-
-  const extractTag = (block: string, tag: string): string | null => {
-    const re = new RegExp(`<${tag}>([^<\\r\\n]+)`, 'i');
-    const match = block.match(re);
-    return match ? match[1].trim() : null;
-  };
-
-  blocks.forEach((block, idx) => {
-    const rawDate = extractTag(block, 'DTPOSTED');
-    const rawAmt = extractTag(block, 'TRNAMT');
-    const name = extractTag(block, 'NAME');
-    const memo = extractTag(block, 'MEMO');
-    const fitid = extractTag(block, 'FITID');
-
-    const date = rawDate ? parseFlexibleDate(rawDate) : null;
-    const amountCents = rawAmt ? parseCurrencyToCents(rawAmt) : null;
-    const payee = name || memo || 'Unknown Payee';
-    const notes = name && memo && name !== memo ? memo : null;
-
-    if (!date || amountCents === null || amountCents === 0) {
-      errors.push(`Skipped OFX entry #${idx + 1}: invalid date or amount.`);
-      return;
-    }
-
-    items.push({
-      date,
-      payee,
-      notes,
-      amountCents,
-      externalId: fitid,
-    });
-  });
-
-  return { items, errors };
-}
-
 function previewDemoImport(state: DemoState, input: ImportPreviewRequest): ImportPreviewResponse {
   assertAccountExists(state, input.accountId);
 
@@ -268,81 +212,83 @@ function previewDemoImport(state: DemoState, input: ImportPreviewRequest): Impor
     lowerName.endsWith('.qfx') ||
     /<OFX>|<STMTTRN>/i.test(input.content);
 
-  const fileType: 'csv' | 'ofx' = isOfx ? 'ofx' : 'csv';
-  let detectedHeaders: string[] = [];
-  let suggestedMapping: CsvColumnMapping | null = null;
+  if (isOfx) {
+    throw new ApiError(
+      'OFX/QFX import is not supported in Demo Mode. Please upload a CSV file or load the sample CSV.',
+      400,
+    );
+  }
+
   const rawItems: RawParsedTx[] = [];
   const parseErrors: string[] = [];
 
-  if (fileType === 'ofx') {
-    const parsed = parseOfxTransactions(input.content);
-    rawItems.push(...parsed.items);
-    parseErrors.push(...parsed.errors);
-  } else {
-    const matrix = parseCsvMatrix(input.content);
-    const skipRows = input.mapping?.skipRows ?? 0;
-    const effectiveMatrix = matrix.slice(skipRows);
+  const matrix = parseCsvMatrix(input.content);
+  const skipRows = input.mapping?.skipRows ?? 0;
+  const effectiveMatrix = matrix.slice(skipRows);
 
-    if (effectiveMatrix.length === 0) {
-      return {
-        fileType: 'csv',
-        detectedHeaders: [],
-        suggestedMapping: null,
-        rows: [],
-        parseErrors: ['CSV file appears to be empty.'],
-      };
-    }
+  if (effectiveMatrix.length === 0) {
+    return {
+      fileType: 'csv',
+      detectedHeaders: [],
+      suggestedMapping: null,
+      rows: [],
+      parseErrors: ['CSV file appears to be empty.'],
+    };
+  }
 
-    detectedHeaders = effectiveMatrix[0];
-    suggestedMapping = suggestCsvMapping(detectedHeaders);
-    const mapping = input.mapping ?? suggestedMapping;
+  const detectedHeaders = effectiveMatrix[0];
+  const suggestedMapping = suggestCsvMapping(detectedHeaders);
+  const mapping = input.mapping ?? suggestedMapping;
 
-    if (mapping) {
-      const idxOf = (col?: string | null) =>
-        col ? detectedHeaders.findIndex((h) => h === col) : -1;
+  if (mapping) {
+    const idxOf = (col?: string | null) =>
+      col ? detectedHeaders.findIndex((h) => h === col) : -1;
 
-      const dateIdx = idxOf(mapping.dateColumn);
-      const payeeIdx = idxOf(mapping.payeeColumn);
-      const amountIdx = idxOf(mapping.amountColumn);
-      const inflowIdx = idxOf(mapping.inflowColumn);
-      const outflowIdx = idxOf(mapping.outflowColumn);
+    const dateIdx = idxOf(mapping.dateColumn);
+    const payeeIdx = idxOf(mapping.payeeColumn);
+    const amountIdx = idxOf(mapping.amountColumn);
+    const inflowIdx = idxOf(mapping.inflowColumn);
+    const outflowIdx = idxOf(mapping.outflowColumn);
+    const externalIdIdx = detectedHeaders.findIndex((h) =>
+      /^(external[\s_-]?id|fitid|transaction[\s_-]?id)$/i.test(h.trim()),
+    );
 
-      for (let i = 1; i < effectiveMatrix.length; i++) {
-        const r = effectiveMatrix[i];
-        const rawDate = dateIdx >= 0 ? (r[dateIdx] ?? '') : '';
-        const rawPayee = payeeIdx >= 0 ? (r[payeeIdx] ?? '') : '';
+    for (let i = 1; i < effectiveMatrix.length; i++) {
+      const r = effectiveMatrix[i];
+      const rawDate = dateIdx >= 0 ? (r[dateIdx] ?? '') : '';
+      const rawPayee = payeeIdx >= 0 ? (r[payeeIdx] ?? '') : '';
+      const rawExternalId = externalIdIdx >= 0 ? (r[externalIdIdx] ?? '').trim() : '';
 
-        const date = parseFlexibleDate(rawDate, mapping.dateFormat);
-        let amountCents: number | null = null;
+      const date = parseFlexibleDate(rawDate, mapping.dateFormat);
+      let amountCents: number | null = null;
 
-        if (amountIdx >= 0 && r[amountIdx]) {
-          amountCents = parseCurrencyToCents(r[amountIdx]);
-        } else {
-          const inflow = inflowIdx >= 0 && r[inflowIdx] ? parseCurrencyToCents(r[inflowIdx]) : 0;
-          const outflow =
-            outflowIdx >= 0 && r[outflowIdx] ? parseCurrencyToCents(r[outflowIdx]) : 0;
-          if ((inflow ?? 0) !== 0 || (outflow ?? 0) !== 0) {
-            amountCents = Math.abs(inflow ?? 0) - Math.abs(outflow ?? 0);
-          }
+      if (amountIdx >= 0 && r[amountIdx]) {
+        amountCents = parseCurrencyToCents(r[amountIdx]);
+      } else {
+        const inflow = inflowIdx >= 0 && r[inflowIdx] ? parseCurrencyToCents(r[inflowIdx]) : 0;
+        const outflow =
+          outflowIdx >= 0 && r[outflowIdx] ? parseCurrencyToCents(r[outflowIdx]) : 0;
+        if ((inflow ?? 0) !== 0 || (outflow ?? 0) !== 0) {
+          amountCents = Math.abs(inflow ?? 0) - Math.abs(outflow ?? 0);
         }
-
-        if (amountCents !== null && mapping.invertSign) {
-          amountCents = -amountCents;
-        }
-
-        if (!date || amountCents === null || amountCents === 0 || !rawPayee.trim()) {
-          parseErrors.push(`Row ${i + 1 + skipRows}: could not parse date, payee, or amount.`);
-          continue;
-        }
-
-        rawItems.push({
-          date,
-          payee: rawPayee.trim(),
-          notes: null,
-          amountCents,
-          externalId: null,
-        });
       }
+
+      if (amountCents !== null && mapping.invertSign) {
+        amountCents = -amountCents;
+      }
+
+      if (!date || amountCents === null || amountCents === 0 || !rawPayee.trim()) {
+        parseErrors.push(`Row ${i + 1 + skipRows}: could not parse date, payee, or amount.`);
+        continue;
+      }
+
+      rawItems.push({
+        date,
+        payee: rawPayee.trim(),
+        notes: null,
+        amountCents,
+        externalId: rawExternalId || null,
+      });
     }
   }
 
@@ -448,10 +394,10 @@ function previewDemoImport(state: DemoState, input: ImportPreviewRequest): Impor
 
     if (item.externalId && existingExternalIds.has(item.externalId)) {
       isDuplicate = true;
-      duplicateReason = 'Already imported (OFX ID match)';
+      duplicateReason = 'Already imported (external ID match)';
     } else if (item.externalId && seenExternalIdsInBatch.has(item.externalId)) {
       isDuplicate = true;
-      duplicateReason = 'Duplicate OFX ID in file';
+      duplicateReason = 'Duplicate external ID in file';
     } else if (
       existingImportHashes.has(hash) ||
       existingImportHashes.has(normalizedHash) ||
@@ -492,7 +438,7 @@ function previewDemoImport(state: DemoState, input: ImportPreviewRequest): Impor
   });
 
   return {
-    fileType,
+    fileType: 'csv',
     detectedHeaders,
     suggestedMapping,
     rows,
@@ -537,37 +483,6 @@ export const importHandlers: DemoRouteHandler[] = [
       state.importProfiles.push(created);
       ctx.store.save();
       return toImportProfileDetail(created);
-    },
-  },
-  {
-    method: 'PATCH',
-    pattern: /^\/import-profiles\/([^/]+)$/,
-    handle(ctx, req, match) {
-      const id = decodeURIComponent(match[1]);
-      const input = ctx.parseBody(updateImportProfileSchema, req.body);
-      const state = ctx.store.getState();
-      const existing = state.importProfiles.find((p) => p.id === id);
-      if (!existing) {
-        throw new ApiError('Import profile not found', 404);
-      }
-
-      if (input.accountId) {
-        assertAccountExists(state, input.accountId);
-      }
-
-      if (input.name !== undefined) existing.name = input.name;
-      if (input.accountId !== undefined) existing.accountId = input.accountId;
-      if (input.dateColumn !== undefined) existing.dateColumn = input.dateColumn;
-      if (input.dateFormat !== undefined) existing.dateFormat = input.dateFormat;
-      if (input.payeeColumn !== undefined) existing.payeeColumn = input.payeeColumn;
-      if (input.amountColumn !== undefined) existing.amountColumn = input.amountColumn;
-      if (input.inflowColumn !== undefined) existing.inflowColumn = input.inflowColumn;
-      if (input.outflowColumn !== undefined) existing.outflowColumn = input.outflowColumn;
-      if (input.invertSign !== undefined) existing.invertSign = input.invertSign;
-      if (input.skipRows !== undefined) existing.skipRows = input.skipRows;
-
-      ctx.store.save();
-      return toImportProfileDetail(existing);
     },
   },
   {

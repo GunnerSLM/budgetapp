@@ -8,20 +8,8 @@ import {
   type TrendsResponse,
 } from '@budgetapp/shared';
 import { ApiError } from '../../lib/api';
-import { loadDemoMonthlyCashflow } from '../cashflow';
+import { FALLBACK_COLORS, UNCATEGORIZED_COLOR, loadDemoMonthlyCashflow } from '../cashflow';
 import type { DemoRouteHandler, DemoState } from '../types';
-
-const FALLBACK_COLORS = [
-  '#3D7A5A',
-  '#C4513B',
-  '#C88A2E',
-  '#4A7C9B',
-  '#8B6D9C',
-  '#5C8D73',
-  '#B86B52',
-  '#6E7F80',
-];
-const UNCATEGORIZED_COLOR = '#C88A2E';
 
 function parseTrendsMonths(raw: string | null): 6 | 12 {
   if (raw === null || raw === '' || raw === '6') return 6;

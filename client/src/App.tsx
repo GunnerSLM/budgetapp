@@ -199,7 +199,7 @@ export function App() {
     <ToastProvider>
       <div style={demoMode ? DEMO_BAR_STYLE : undefined}>
         {DemoTopBar && (
-          <Suspense fallback={<div className="h-10 border-b border-[#e4dfd6] bg-[#faf8f5]" />}>
+          <Suspense fallback={<div className="h-10 border-b border-demo-bar-border bg-demo-bar-bg" />}>
             <DemoTopBar />
           </Suspense>
         )}

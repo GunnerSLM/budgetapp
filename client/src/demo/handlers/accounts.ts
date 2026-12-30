@@ -6,41 +6,20 @@ import {
 import { ApiError } from '../../lib/api';
 import type { DemoAccountRecord, DemoRouteHandler, DemoState } from '../types';
 
-function computeAccountWithBalance(
-  state: DemoState,
-  acc: DemoAccountRecord,
-): AccountWithBalance {
-  let sumCents = 0;
-  let lastDate: string | null = null;
-  let count = 0;
-
-  for (const tx of state.transactions) {
-    if (tx.accountId !== acc.id) continue;
-    sumCents += tx.amountCents;
-    count += 1;
-    if (!lastDate || tx.date > lastDate) {
-      lastDate = tx.date;
-    }
-  }
-
-  return {
-    ...acc,
-    balanceCents: acc.openingBalanceCents + sumCents,
-    lastTransactionDate: lastDate,
-    transactionCount: count,
-  };
+interface AccountTxAgg {
+  sumCents: number;
+  lastDate: string | null;
+  count: number;
 }
 
-function computeAccountsWithBalances(
+function aggregateAccountTransactions(
   state: DemoState,
-  includeArchived: boolean,
-): AccountWithBalance[] {
-  const txAgg = new Map<
-    string,
-    { sumCents: number; lastDate: string | null; count: number }
-  >();
+  accountId?: string,
+): Map<string, AccountTxAgg> {
+  const txAgg = new Map<string, AccountTxAgg>();
 
   for (const tx of state.transactions) {
+    if (accountId !== undefined && tx.accountId !== accountId) continue;
     const entry = txAgg.get(tx.accountId);
     if (entry) {
       entry.sumCents += tx.amountCents;
@@ -57,17 +36,37 @@ function computeAccountsWithBalances(
     }
   }
 
+  return txAgg;
+}
+
+function toAccountWithBalance(
+  acc: DemoAccountRecord,
+  agg: AccountTxAgg | undefined,
+): AccountWithBalance {
+  return {
+    ...acc,
+    balanceCents: acc.openingBalanceCents + (agg?.sumCents ?? 0),
+    lastTransactionDate: agg?.lastDate ?? null,
+    transactionCount: agg?.count ?? 0,
+  };
+}
+
+function computeAccountWithBalance(
+  state: DemoState,
+  acc: DemoAccountRecord,
+): AccountWithBalance {
+  return toAccountWithBalance(acc, aggregateAccountTransactions(state, acc.id).get(acc.id));
+}
+
+function computeAccountsWithBalances(
+  state: DemoState,
+  includeArchived: boolean,
+): AccountWithBalance[] {
+  const txAgg = aggregateAccountTransactions(state);
+
   return state.accounts
     .filter((acc) => includeArchived || !acc.isArchived)
-    .map((acc) => {
-      const agg = txAgg.get(acc.id);
-      return {
-        ...acc,
-        balanceCents: acc.openingBalanceCents + (agg?.sumCents ?? 0),
-        lastTransactionDate: agg?.lastDate ?? null,
-        transactionCount: agg?.count ?? 0,
-      };
-    })
+    .map((acc) => toAccountWithBalance(acc, txAgg.get(acc.id)))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 

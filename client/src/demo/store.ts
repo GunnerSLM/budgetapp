@@ -1,4 +1,5 @@
 import { ApiError } from '../lib/api';
+import { formatLocalYearMonth } from './dates';
 import { generateDemoSeed } from './seed';
 import type { DemoBodySchema, DemoState, DemoStore, StorageLike } from './types';
 
@@ -117,10 +118,7 @@ export function createDemoStore(options?: {
       return nowFn();
     },
     currentMonth(): string {
-      const d = nowFn();
-      const year = d.getFullYear();
-      const month = String(d.getMonth() + 1).padStart(2, '0');
-      return `${year}-${month}`;
+      return formatLocalYearMonth(nowFn());
     },
     nowIso(): string {
       return nowFn().toISOString();

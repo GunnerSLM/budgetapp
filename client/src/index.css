@@ -14,6 +14,17 @@
   --color-amber-soft: var(--accent-amber-soft);
   --color-terracotta: var(--accent-terracotta);
   --color-terracotta-soft: var(--accent-terracotta-soft);
+  --color-demo-bar-bg: var(--demo-bar-bg);
+  --color-demo-bar-border: var(--demo-bar-border);
+  --color-demo-bar-ink: var(--demo-bar-ink);
+  --color-demo-bar-ink-muted: var(--demo-bar-ink-muted);
+  --color-demo-bar-hover: var(--demo-bar-hover);
+  --color-demo-bar-badge-bg: var(--demo-bar-badge-bg);
+  --color-demo-bar-badge-border: var(--demo-bar-badge-border);
+  --color-demo-bar-badge-ink: var(--demo-bar-badge-ink);
+  --color-demo-bar-btn-bg: var(--demo-bar-btn-bg);
+  --color-demo-bar-btn-border: var(--demo-bar-btn-border);
+  --color-demo-bar-btn-hover: var(--demo-bar-btn-hover);
 }
 
 :root {
@@ -29,6 +40,19 @@
   --accent-amber-soft: #fdf4e5;
   --accent-terracotta: #c4513b;
   --accent-terracotta-soft: #fbece9;
+
+  /* Light-locked Project Demo top bar palette (intentionally not overridden in .dark) */
+  --demo-bar-bg: #faf8f5;
+  --demo-bar-border: #e4dfd6;
+  --demo-bar-ink: #1f1e1c;
+  --demo-bar-ink-muted: #5c574f;
+  --demo-bar-hover: #efeae0;
+  --demo-bar-badge-bg: #eaf3ee;
+  --demo-bar-badge-border: #d6e4dc;
+  --demo-bar-badge-ink: #2f6248;
+  --demo-bar-btn-bg: #ffffff;
+  --demo-bar-btn-border: #ded8ce;
+  --demo-bar-btn-hover: #f4f0e8;
 }
 
 .dark {
