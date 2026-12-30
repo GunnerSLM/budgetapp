@@ -1,18 +1,50 @@
 import {
   addMonths,
   listMonthsInclusive,
+  setMonthlyBudgetSchema,
+  yearMonthSchema,
   type MonthlyBudgetCategory,
   type MonthlyBudgetGroup,
   type MonthlyBudgetResponse,
 } from '@budgetapp/shared';
+import { ApiError } from '../../lib/api';
 import { loadDemoMonthlyCashflow, type DemoMonthlyCashflow } from '../cashflow';
-import type { DemoRouteHandler, DemoState } from '../types';
+import type { DemoCategoryRecord, DemoRouteHandler, DemoState } from '../types';
+
+function assertValidMonth(month: string): void {
+  if (!yearMonthSchema.safeParse(month).success) {
+    throw new ApiError('Invalid month format. Expected YYYY-MM.', 400);
+  }
+}
+
+function assertValidMonthAndCategory(
+  state: DemoState,
+  month: string,
+  categoryId: string,
+): DemoCategoryRecord {
+  assertValidMonth(month);
+  const category = state.categories.find((c) => c.id === categoryId);
+  if (!category) {
+    throw new ApiError('Category not found', 404);
+  }
+  return category;
+}
+
+function removeMonthlyOverride(state: DemoState, month: string, categoryId: string): void {
+  const idx = state.monthlyBudgets.findIndex(
+    (b) => b.categoryId === categoryId && b.month === month,
+  );
+  if (idx !== -1) {
+    state.monthlyBudgets.splice(idx, 1);
+  }
+}
 
 export function computeDemoMonthlyBudget(
   state: DemoState,
   month: string,
   options?: { cashflow?: DemoMonthlyCashflow },
 ): MonthlyBudgetResponse {
+  assertValidMonth(month);
   const groups = [...state.categoryGroups].sort(
     (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name),
   );
@@ -162,6 +194,59 @@ export function computeDemoMonthlyBudget(
   };
 }
 
-// Budget HTTP routes (GET /budgets/:month, PUT/DELETE /budgets/:month/categories/:categoryId)
-// are plugged in by #59.
-export const budgetHandlers: DemoRouteHandler[] = [];
+export const budgetHandlers: DemoRouteHandler[] = [
+  {
+    method: 'GET',
+    pattern: /^\/budgets\/([^/]+)$/,
+    handle(ctx, _req, match) {
+      const month = decodeURIComponent(match[1]);
+      return computeDemoMonthlyBudget(ctx.store.getState(), month);
+    },
+  },
+  {
+    method: 'PUT',
+    pattern: /^\/budgets\/([^/]+)\/categories\/([^/]+)$/,
+    handle(ctx, req, match) {
+      const input = ctx.parseBody(setMonthlyBudgetSchema, req.body);
+      const month = decodeURIComponent(match[1]);
+      const categoryId = decodeURIComponent(match[2]);
+      const state = ctx.store.getState();
+      const category = assertValidMonthAndCategory(state, month, categoryId);
+
+      if (input.applyToDefault) {
+        category.defaultMonthlyLimitCents = input.limitCents;
+        removeMonthlyOverride(state, month, categoryId);
+      } else {
+        const existing = state.monthlyBudgets.find(
+          (b) => b.categoryId === categoryId && b.month === month,
+        );
+        if (existing) {
+          existing.limitCents = input.limitCents;
+        } else {
+          state.monthlyBudgets.push({
+            categoryId,
+            month,
+            limitCents: input.limitCents,
+          });
+        }
+      }
+
+      ctx.store.save();
+      return computeDemoMonthlyBudget(state, month);
+    },
+  },
+  {
+    method: 'DELETE',
+    pattern: /^\/budgets\/([^/]+)\/categories\/([^/]+)$/,
+    handle(ctx, _req, match) {
+      const month = decodeURIComponent(match[1]);
+      const categoryId = decodeURIComponent(match[2]);
+      const state = ctx.store.getState();
+      assertValidMonthAndCategory(state, month, categoryId);
+
+      removeMonthlyOverride(state, month, categoryId);
+      ctx.store.save();
+      return computeDemoMonthlyBudget(state, month);
+    },
+  },
+];
