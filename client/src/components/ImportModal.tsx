@@ -17,6 +17,7 @@ import {
   usePreviewImport,
   useSettings,
 } from '../hooks/useApi';
+import { isDemoMode } from '../lib/demoMode';
 import {
   buildAnalyzePreviewRequest,
   buildImportCommitRequest,
@@ -82,6 +83,23 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
     if (!open || accounts.length === 0) return;
     dispatch({ type: 'backfill_account', accounts });
   }, [open, accounts]);
+
+  const demoMode = isDemoMode();
+
+  const handleLoadSampleCsv = async () => {
+    if (!demoMode) return;
+    dispatch({ type: 'set_error', error: null });
+    try {
+      const { buildDemoSampleCsv } = await import('../demo/sampleCsv');
+      const sample = buildDemoSampleCsv();
+      if (accounts.some((a) => a.id === sample.recommendedAccountId)) {
+        dispatch({ type: 'set_account', accountId: sample.recommendedAccountId });
+      }
+      dispatch({ type: 'set_file', fileName: sample.fileName, content: sample.content });
+    } catch {
+      dispatch({ type: 'set_error', error: 'Failed to load sample CSV.' });
+    }
+  };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -224,6 +242,26 @@ export function ImportModal({ open, onClose }: { open: boolean; onClose: () => v
                   />
                 </label>
               </div>
+
+              {demoMode && (
+                <div className="flex flex-col gap-2 rounded-xl border border-border-soft bg-surface-subtle/60 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="text-xs text-ink-muted">
+                    No bank file handy? Try a sample statement with rules, a duplicate, and a
+                    recurring match.
+                  </div>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    data-demo-sample-csv="true"
+                    onClick={handleLoadSampleCsv}
+                    className="shrink-0 min-h-[40px] sm:min-h-0"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-sage" />
+                    Load Sample CSV
+                  </Button>
+                </div>
+              )}
             </div>
           ) : step === 'mapping' && preview ? (
             <div className="space-y-5 max-w-2xl mx-auto min-w-0">

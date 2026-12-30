@@ -130,7 +130,7 @@ function getActiveRulesOrdered(state: DemoState): CompiledRule[] {
   return compileRules(active);
 }
 
-function matchDemoRuleCandidates(
+export function matchDemoRuleCandidates(
   state: DemoState,
   candidates: readonly RuleMatchCandidate[],
 ): RuleMatchResult[] {
