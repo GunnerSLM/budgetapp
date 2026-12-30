@@ -1,6 +1,6 @@
 # Coding Standards
 
-Judgement-call standards for BudgetApp code and reviews. Mechanical rules (ESM `.js` extensions, route-boundary Drizzle/schema import bans, client HTTP transport/overlay/confirm/download guardrails, `Admin` vocabulary bans, `knip` unused-export/dead-code checks, TypeScript types, unit/integration tests) are enforced by `npm run check`, `server/src/__tests__/architecture.test.ts`, and `client/src/architecture.test.ts` and are omitted here.
+Judgement-call standards for BudgetApp code and reviews. Mechanical rules (ESM `.js` extensions, route-boundary Drizzle/schema import bans, client HTTP transport/overlay/confirm/download/hex-utility/static-demo-import guardrails, `Admin` vocabulary bans, `knip` unused-export/dead-code checks, TypeScript types, unit/integration tests) are enforced by `npm run check`, `server/src/__tests__/architecture.test.ts`, and `client/src/architecture.test.ts` and are omitted here.
 
 ## Domain Vocabulary
 

@@ -136,4 +136,38 @@ describe('client architecture guardrails', () => {
       'Use triggerBrowserDownload from lib/browserDownload.ts instead of inline URL.createObjectURL',
     ).toEqual([]);
   });
+
+  it('bans hardcoded Tailwind arbitrary #hex color utilities in favor of semantic theme tokens', () => {
+    const hexUtilityPattern = /\b(?:bg|text|border|ring|fill|stroke|from|to|via)-\[#[0-9a-fA-F]{3,8}\]/;
+    const offenders: string[] = [];
+    for (const file of sourceFiles) {
+      const rel = path.relative(SRC_DIR, file).split(path.sep).join('/');
+      const content = fs.readFileSync(file, 'utf8');
+      const match = content.match(hexUtilityPattern);
+      if (match) {
+        offenders.push(`${rel}: ${match[0]}`);
+      }
+    }
+    expect(
+      offenders,
+      'Define semantic CSS/theme tokens in index.css instead of arbitrary Tailwind #hex color utilities',
+    ).toEqual([]);
+  });
+
+  it('keeps client/src/demo/ behind dynamic imports outside demo/ so production builds stay demo-free', () => {
+    const staticDemoImportPattern = /(?:^|\n)\s*import\s+(?!type\b)[^;\n]*\bfrom\s+['"](?:\.\.?\/)+demo(?:\/|['"])/;
+    const offenders: string[] = [];
+    for (const file of sourceFiles) {
+      const rel = path.relative(SRC_DIR, file).split(path.sep).join('/');
+      if (rel.startsWith('demo/')) continue;
+      const content = fs.readFileSync(file, 'utf8');
+      if (staticDemoImportPattern.test(content)) {
+        offenders.push(rel);
+      }
+    }
+    expect(
+      offenders,
+      'Gate demo modules behind isDemoMode() + dynamic import() so standard production bundles exclude demo code',
+    ).toEqual([]);
+  });
 });
