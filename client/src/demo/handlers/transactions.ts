@@ -1,6 +1,38 @@
-import type { TransactionDetail } from '@budgetapp/shared';
+import {
+  createTransactionSchema,
+  findAccountSplitAllocationIssues,
+  updateTransactionSchema,
+  type TransactionDetail,
+  type TransactionSplitInput,
+} from '@budgetapp/shared';
 import { ApiError } from '../../lib/api';
 import type { DemoRouteHandler, DemoState, DemoTransactionRecord } from '../types';
+
+function validateDemoSplits(splits: readonly TransactionSplitInput[], parentAmountCents: number): void {
+  if (splits.length < 2) {
+    throw new ApiError('A split transaction must have at least 2 splits', 400);
+  }
+
+  const expectedSign = Math.sign(parentAmountCents);
+  let sum = 0;
+
+  for (const s of splits) {
+    if (!Number.isInteger(s.amountCents) || s.amountCents === 0) {
+      throw new ApiError('Split amount cannot be zero', 400);
+    }
+    if (Math.sign(s.amountCents) !== expectedSign) {
+      throw new ApiError('Split amounts must match the sign of the transaction amount', 400);
+    }
+    sum += s.amountCents;
+  }
+
+  if (sum !== parentAmountCents) {
+    throw new ApiError(
+      `Split amounts (${sum}) must sum to transaction amount (${parentAmountCents})`,
+      400,
+    );
+  }
+}
 
 export function hydrateDemoTransactions(
   state: DemoState,
@@ -60,13 +92,20 @@ export function listDemoTransactions(
   state: DemoState,
   filters: DemoTransactionListFilters = {},
 ): { transactions: TransactionDetail[]; total: number } {
-  const limit = Math.max(1, Math.min(500, filters.limit ?? 100));
-  const offset = Math.max(0, filters.offset ?? 0);
+  const rawLimit = filters.limit ?? 100;
+  const limit = Math.max(
+    1,
+    Math.min(Number.isFinite(rawLimit) && rawLimit > 0 ? Math.trunc(rawLimit) : 100, 500),
+  );
+  const rawOffset = filters.offset ?? 0;
+  const offset = Math.max(Number.isFinite(rawOffset) ? Math.trunc(rawOffset) : 0, 0);
   const searchLower = filters.search?.trim().toLowerCase() ?? '';
+  const validMonth =
+    filters.month && /^\d{4}-\d{2}$/.test(filters.month) ? filters.month : undefined;
 
   const filtered = state.transactions
     .filter((tx) => {
-      if (filters.month && !tx.date.startsWith(filters.month)) return false;
+      if (validMonth && !tx.date.startsWith(validMonth)) return false;
       if (filters.startDate && tx.date < filters.startDate) return false;
       if (filters.endDate && tx.date > filters.endDate) return false;
       if (filters.accountId && tx.accountId !== filters.accountId) return false;
@@ -130,6 +169,300 @@ export const transactionHandlers: DemoRouteHandler[] = [
         throw new ApiError('Transaction not found', 404);
       }
       return hydrateDemoTransactions(state, [tx])[0];
+    },
+  },
+  {
+    method: 'POST',
+    pattern: /^\/transactions$/,
+    handle(ctx, req) {
+      const input = ctx.parseBody(createTransactionSchema, req.body);
+      const state = ctx.store.getState();
+      const now = ctx.store.nowIso();
+
+      if (input.kind === 'transfer') {
+        const { fromAccountId, toAccountId, date, amountCents, payee, notes } = input;
+        if (fromAccountId === toAccountId) {
+          throw new ApiError('Source and destination accounts must be different', 400);
+        }
+        const fromAccount = state.accounts.find((a) => a.id === fromAccountId);
+        const toAccount = state.accounts.find((a) => a.id === toAccountId);
+        if (!fromAccount || !toAccount) {
+          throw new ApiError('Source or destination account not found', 404);
+        }
+
+        const fromTxId = ctx.store.nextId('tx');
+        const toTxId = ctx.store.nextId('tx');
+        const customPayee = payee?.trim();
+
+        const fromRecord: DemoTransactionRecord = {
+          id: fromTxId,
+          accountId: fromAccountId,
+          date,
+          payee: customPayee || `Transfer to ${toAccount.name}`,
+          notes: notes ?? null,
+          amountCents: -amountCents,
+          categoryId: null,
+          isTransfer: true,
+          transferPeerId: toTxId,
+          recurringItemId: null,
+          externalId: null,
+          importHash: null,
+          createdAt: now,
+          updatedAt: now,
+          splits: [],
+        };
+        const toRecord: DemoTransactionRecord = {
+          id: toTxId,
+          accountId: toAccountId,
+          date,
+          payee: customPayee || `Transfer from ${fromAccount.name}`,
+          notes: notes ?? null,
+          amountCents,
+          categoryId: null,
+          isTransfer: true,
+          transferPeerId: fromTxId,
+          recurringItemId: null,
+          externalId: null,
+          importHash: null,
+          createdAt: now,
+          updatedAt: now,
+          splits: [],
+        };
+
+        state.transactions.push(fromRecord, toRecord);
+        ctx.store.save();
+
+        const [fromCreated, toCreated] = hydrateDemoTransactions(state, [fromRecord, toRecord]);
+        return { transaction: fromCreated, peerTransaction: toCreated };
+      }
+
+      if (input.kind === 'account_split') {
+        const { date, payee, notes, amountCents, categoryId, allocations } = input;
+        const [firstIssue] = findAccountSplitAllocationIssues(allocations, amountCents);
+        if (firstIssue) {
+          throw new ApiError(firstIssue.message, 400);
+        }
+
+        const accountIds = new Set(state.accounts.map((a) => a.id));
+        if (allocations.some((a) => !accountIds.has(a.accountId))) {
+          throw new ApiError('One or more accounts were not found', 404);
+        }
+        if (categoryId && !state.categories.some((c) => c.id === categoryId)) {
+          throw new ApiError('Category not found', 404);
+        }
+
+        const createdRecords: DemoTransactionRecord[] = allocations.map((allocation) => ({
+          id: ctx.store.nextId('tx'),
+          accountId: allocation.accountId,
+          date,
+          payee,
+          notes: notes ?? null,
+          amountCents: allocation.amountCents,
+          categoryId: categoryId ?? null,
+          isTransfer: false,
+          transferPeerId: null,
+          recurringItemId: null,
+          externalId: null,
+          importHash: null,
+          createdAt: now,
+          updatedAt: now,
+          splits: [],
+        }));
+
+        state.transactions.push(...createdRecords);
+        ctx.store.save();
+        return { transactions: hydrateDemoTransactions(state, createdRecords) };
+      }
+
+      const { accountId, date, payee, notes, amountCents, categoryId, splits } = input;
+      const hasSplits = Boolean(splits && splits.length > 0);
+      if (hasSplits && splits) {
+        validateDemoSplits(splits, amountCents);
+      }
+
+      if (!state.accounts.some((a) => a.id === accountId)) {
+        throw new ApiError('Account not found', 404);
+      }
+      if (hasSplits && splits) {
+        const categoryIds = new Set(state.categories.map((c) => c.id));
+        if (splits.some((s) => !categoryIds.has(s.categoryId))) {
+          throw new ApiError('One or more split categories were not found', 404);
+        }
+      } else if (categoryId && !state.categories.some((c) => c.id === categoryId)) {
+        throw new ApiError('Category not found', 404);
+      }
+
+      const id = ctx.store.nextId('tx');
+      const record: DemoTransactionRecord = {
+        id,
+        accountId,
+        date,
+        payee,
+        notes: notes ?? null,
+        amountCents,
+        categoryId: hasSplits ? null : (categoryId ?? null),
+        isTransfer: false,
+        transferPeerId: null,
+        recurringItemId: null,
+        externalId: null,
+        importHash: null,
+        createdAt: now,
+        updatedAt: now,
+        splits:
+          hasSplits && splits
+            ? splits.map((s) => ({
+                id: ctx.store.nextId('split'),
+                transactionId: id,
+                categoryId: s.categoryId,
+                amountCents: s.amountCents,
+                memo: s.memo ?? null,
+              }))
+            : [],
+      };
+      state.transactions.push(record);
+      ctx.store.save();
+      return hydrateDemoTransactions(state, [record])[0];
+    },
+  },
+  {
+    method: 'PATCH',
+    pattern: /^\/transactions\/([^/]+)$/,
+    handle(ctx, req, match) {
+      const id = decodeURIComponent(match[1]);
+      const data = ctx.parseBody(updateTransactionSchema, req.body);
+      const state = ctx.store.getState();
+      const existing = state.transactions.find((t) => t.id === id);
+      if (!existing) {
+        throw new ApiError('Transaction not found', 404);
+      }
+
+      if (!Object.values(data).some((v) => v !== undefined)) {
+        return hydrateDemoTransactions(state, [existing])[0];
+      }
+
+      if (data.accountId !== undefined && !state.accounts.some((a) => a.id === data.accountId)) {
+        throw new ApiError('Account not found', 404);
+      }
+
+      const now = ctx.store.nowIso();
+
+      if (existing.isTransfer) {
+        if (data.categoryId !== undefined && data.categoryId !== null) {
+          throw new ApiError('Cannot assign a category to a transfer transaction', 400);
+        }
+        if (data.splits !== undefined && data.splits.length > 0) {
+          throw new ApiError('Cannot add splits to a transfer transaction', 400);
+        }
+
+        const peer = existing.transferPeerId
+          ? state.transactions.find((t) => t.id === existing.transferPeerId)
+          : undefined;
+        if (peer && data.accountId !== undefined && data.accountId === peer.accountId) {
+          throw new ApiError('Source and destination accounts must be different', 400);
+        }
+
+        existing.accountId = data.accountId ?? existing.accountId;
+        existing.date = data.date ?? existing.date;
+        existing.payee = data.payee ?? existing.payee;
+        if (data.notes !== undefined) existing.notes = data.notes;
+        existing.amountCents = data.amountCents ?? existing.amountCents;
+        existing.updatedAt = now;
+
+        if (peer) {
+          if (data.date !== undefined) peer.date = data.date;
+          if (data.notes !== undefined) peer.notes = data.notes;
+          if (data.amountCents !== undefined) peer.amountCents = -data.amountCents;
+          peer.updatedAt = now;
+        }
+
+        ctx.store.save();
+        return hydrateDemoTransactions(state, [existing])[0];
+      }
+
+      const effectiveAmount = data.amountCents ?? existing.amountCents;
+      if (data.splits !== undefined) {
+        if (data.splits.length === 1) {
+          throw new ApiError(
+            'A split transaction must have at least 2 splits (or clear splits)',
+            400,
+          );
+        }
+        if (data.splits.length >= 2) {
+          validateDemoSplits(data.splits, effectiveAmount);
+          const categoryIds = new Set(state.categories.map((c) => c.id));
+          if (data.splits.some((s) => !categoryIds.has(s.categoryId))) {
+            throw new ApiError('One or more split categories were not found', 404);
+          }
+        } else if (data.categoryId && !state.categories.some((c) => c.id === data.categoryId)) {
+          throw new ApiError('Category not found', 404);
+        }
+      } else {
+        if (existing.splits.length > 0 && data.amountCents !== undefined) {
+          const existingSum = existing.splits.reduce((acc, s) => acc + s.amountCents, 0);
+          if (existingSum !== data.amountCents) {
+            throw new ApiError(
+              'Amount changed on a split transaction; please provide updated splits.',
+              400,
+            );
+          }
+        }
+        if (data.categoryId && !state.categories.some((c) => c.id === data.categoryId)) {
+          throw new ApiError('Category not found', 404);
+        }
+      }
+
+      const hasNewSplits = data.splits !== undefined && data.splits.length >= 2;
+      const clearedSplits = data.splits !== undefined && data.splits.length === 0;
+      const keepsExistingSplits = data.splits === undefined && existing.splits.length > 0;
+
+      const nextCategoryId =
+        hasNewSplits || keepsExistingSplits
+          ? null
+          : data.categoryId !== undefined
+            ? data.categoryId
+            : clearedSplits
+              ? (data.categoryId ?? null)
+              : existing.categoryId;
+
+      existing.accountId = data.accountId ?? existing.accountId;
+      existing.date = data.date ?? existing.date;
+      existing.payee = data.payee ?? existing.payee;
+      if (data.notes !== undefined) existing.notes = data.notes;
+      existing.amountCents = effectiveAmount;
+      existing.categoryId = nextCategoryId;
+      existing.updatedAt = now;
+
+      if (data.splits !== undefined) {
+        existing.splits = data.splits.map((s) => ({
+          id: ctx.store.nextId('split'),
+          transactionId: id,
+          categoryId: s.categoryId,
+          amountCents: s.amountCents,
+          memo: s.memo ?? null,
+        }));
+      }
+
+      ctx.store.save();
+      return hydrateDemoTransactions(state, [existing])[0];
+    },
+  },
+  {
+    method: 'DELETE',
+    pattern: /^\/transactions\/([^/]+)$/,
+    handle(ctx, _req, match) {
+      const id = decodeURIComponent(match[1]);
+      const state = ctx.store.getState();
+      const existing = state.transactions.find((t) => t.id === id);
+      if (!existing) {
+        throw new ApiError('Transaction not found', 404);
+      }
+
+      const deletedPeerId = existing.isTransfer ? (existing.transferPeerId ?? null) : null;
+      const idsToDelete = new Set<string>(deletedPeerId ? [id, deletedPeerId] : [id]);
+      state.transactions = state.transactions.filter((t) => !idsToDelete.has(t.id));
+      ctx.store.save();
+
+      return { deleted: true as const, id, deletedPeerId };
     },
   },
 ];
