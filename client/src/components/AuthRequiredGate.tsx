@@ -5,6 +5,7 @@ import { ExternalLink, RefreshCw, ShieldAlert } from 'lucide-react';
 import { queryKeys, useMe } from '../hooks/useApi';
 import { isUnauthorizedError, type ApiError } from '../lib/api';
 import { buildPublicAuthUrl, findUnauthorizedQueryError } from '../lib/authRedirect';
+import { isDemoMode } from '../lib/demoMode';
 import { Button, Card } from './ui';
 
 function AuthRequiredScreen({
@@ -77,7 +78,7 @@ function AuthRequiredScreen({
   );
 }
 
-export function AuthRequiredGate({ children }: { children: React.ReactNode }) {
+function LiveAuthRequiredGate({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
   const location = useLocation();
   const meQuery = useMe();
@@ -129,4 +130,11 @@ export function AuthRequiredGate({ children }: { children: React.ReactNode }) {
   }
 
   return <>{children}</>;
+}
+
+export function AuthRequiredGate({ children }: { children: React.ReactNode }) {
+  if (isDemoMode()) {
+    return <>{children}</>;
+  }
+  return <LiveAuthRequiredGate>{children}</LiveAuthRequiredGate>;
 }

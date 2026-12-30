@@ -23,7 +23,11 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 );
 
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+if (
+  import.meta.env.PROD &&
+  import.meta.env.VITE_DEMO_MODE !== 'true' &&
+  'serviceWorker' in navigator
+) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {
       // Ignore registration failures (e.g. insecure HTTP origin or browser restrictions)

@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useState, type CSSProperties } from 'react';
+import { BrowserRouter, HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Sidebar } from './components/Sidebar';
 import { QuickAddModal } from './components/QuickAddModal';
 import { ToastProvider } from './components/ToastProvider';
@@ -10,6 +10,12 @@ import { useSettings, useUpdateSettings } from './hooks/useApi';
 import { syncThemeColorMeta } from './lib/themeColor';
 
 const THEME_STORAGE_KEY = 'budgetapp-theme';
+const DEMO_BAR_STYLE = { '--demo-bar-h': '40px' } as CSSProperties;
+
+const DemoTopBar =
+  import.meta.env.VITE_DEMO_MODE === 'true'
+    ? lazy(() => import('./components/DemoTopBar').then((m) => ({ default: m.DemoTopBar })))
+    : null;
 
 const OverviewPage = lazy(() =>
   import('./pages/OverviewPage').then((m) => ({ default: m.OverviewPage })),
@@ -133,8 +139,10 @@ function AppShell() {
     setQuickAddOpen(true);
   };
 
+  const demoMode = import.meta.env.VITE_DEMO_MODE === 'true';
+
   return (
-    <div className="flex min-h-screen flex-col md:flex-row bg-canvas text-ink">
+    <div className="flex min-h-[calc(100vh-var(--demo-bar-h,0px))] flex-col md:flex-row bg-canvas text-ink">
       <Sidebar
         onOpenQuickAdd={() => openQuickAdd('expense')}
         isDark={isDark}
@@ -164,7 +172,9 @@ function AppShell() {
                   element={<TrendsPage onOpenQuickAdd={() => openQuickAdd('expense')} />}
                 />
                 <Route path="/settings" element={<SettingsPage />} />
-                <Route path="/owner/data" element={<DatabaseInspectorPage />} />
+                {!demoMode && (
+                  <Route path="/owner/data" element={<DatabaseInspectorPage />} />
+                )}
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </Suspense>
@@ -182,13 +192,23 @@ function AppShell() {
 }
 
 export function App() {
+  const demoMode = import.meta.env.VITE_DEMO_MODE === 'true';
+  const Router = demoMode ? HashRouter : BrowserRouter;
+
   return (
     <ToastProvider>
-      <BrowserRouter>
-        <AuthRequiredGate>
-          <AppShell />
-        </AuthRequiredGate>
-      </BrowserRouter>
+      <div style={demoMode ? DEMO_BAR_STYLE : undefined}>
+        {DemoTopBar && (
+          <Suspense fallback={<div className="h-10 border-b border-[#e4dfd6] bg-[#faf8f5]" />}>
+            <DemoTopBar />
+          </Suspense>
+        )}
+        <Router>
+          <AuthRequiredGate>
+            <AppShell />
+          </AuthRequiredGate>
+        </Router>
+      </div>
     </ToastProvider>
   );
 }

@@ -233,4 +233,26 @@ describe('HTTP transport seam', () => {
       expect((caught as ApiError).publicUrl).toBe('https://budget.example.com');
     });
   });
+
+  describe('demo mode transport seam', () => {
+    it('routes request() and downloadFile() to the in-browser demo engine without calling fetch', async () => {
+      vi.stubEnv('VITE_DEMO_MODE', 'true');
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
+
+      try {
+        const me = await request<{ role: string }>('/api/me');
+        expect(me.role).toBe('member');
+        expect(fetchMock).not.toHaveBeenCalled();
+
+        await expect(downloadFile('/api/owner/backup', 'budget.db')).rejects.toMatchObject({
+          name: 'ApiError',
+          status: 403,
+        });
+        expect(fetchMock).not.toHaveBeenCalled();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+  });
 });
