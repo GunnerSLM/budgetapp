@@ -1,4 +1,5 @@
 import { useSearchParams } from 'react-router-dom';
+import { isDemoMode } from '../lib/demoMode';
 import { CategoriesTab } from './settings/CategoriesTab';
 import { HouseholdTab } from './settings/HouseholdTab';
 import { PreferencesTab } from './settings/PreferencesTab';
@@ -15,15 +16,23 @@ const SETTINGS_TABS: readonly [SettingsTab, string][] = [
   ['household', 'Household'],
 ];
 
-const VALID_TABS = new Set<string>(SETTINGS_TABS.map(([id]) => id));
+const DEMO_SETTINGS_TABS: readonly [SettingsTab, string][] = SETTINGS_TABS.filter(
+  ([id]) => id !== 'household',
+);
 
-function resolveSettingsTab(tabParam: string | null): SettingsTab {
-  return tabParam && VALID_TABS.has(tabParam) ? (tabParam as SettingsTab) : 'categories';
+const VALID_TABS = new Set<string>(SETTINGS_TABS.map(([id]) => id));
+const VALID_DEMO_TABS = new Set<string>(DEMO_SETTINGS_TABS.map(([id]) => id));
+
+function resolveSettingsTab(tabParam: string | null, demoMode: boolean): SettingsTab {
+  const valid = demoMode ? VALID_DEMO_TABS : VALID_TABS;
+  return tabParam && valid.has(tabParam) ? (tabParam as SettingsTab) : 'categories';
 }
 
 export function SettingsPage() {
+  const demoMode = isDemoMode();
+  const visibleTabs = demoMode ? DEMO_SETTINGS_TABS : SETTINGS_TABS;
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = resolveSettingsTab(searchParams.get('tab'));
+  const tab = resolveSettingsTab(searchParams.get('tab'), demoMode);
 
   const setTab = (nextTab: SettingsTab) => {
     setSearchParams((prev) => {
@@ -38,8 +47,9 @@ export function SettingsPage() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight text-ink">Settings</h1>
         <p className="text-sm text-ink-muted mt-0.5">
-          Manage categories, auto-categorization rules, recurring bills, household members, and
-          preferences.
+          {demoMode
+            ? 'Manage categories, auto-categorization rules, recurring bills, and preferences.'
+            : 'Manage categories, auto-categorization rules, recurring bills, household members, and preferences.'}
         </p>
       </div>
 
@@ -48,7 +58,7 @@ export function SettingsPage() {
         aria-label="Settings sections"
         className="flex w-full max-w-full gap-1 overflow-x-auto rounded-2xl border border-border-soft bg-surface p-1 sm:inline-flex sm:w-auto sm:flex-wrap"
       >
-        {SETTINGS_TABS.map(([id, label]) => (
+        {visibleTabs.map(([id, label]) => (
           <button
             key={id}
             id={`settings-tab-${id}`}
@@ -75,7 +85,7 @@ export function SettingsPage() {
         {tab === 'rules' && <RulesTab />}
         {tab === 'recurring' && <RecurringTab />}
         {tab === 'preferences' && <PreferencesTab />}
-        {tab === 'household' && <HouseholdTab />}
+        {!demoMode && tab === 'household' && <HouseholdTab />}
       </div>
     </div>
   );

@@ -2,7 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   AccountWithBalance,
   CategorizationRuleDetail,
@@ -154,6 +154,9 @@ function registeredQueryKeys(qc: QueryClient): string[] {
 }
 
 describe('SettingsPage tab routing and isolation', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
   it('defaults to Categories for missing or unknown ?tab= and avoids eager queries for inactive tabs', () => {
     for (const url of ['/settings', '/settings?tab=nonexistent']) {
       const { html, qc } = renderSettings(url, (client) => {
@@ -284,5 +287,31 @@ describe('SettingsPage tab routing and isolation', () => {
     expect(registered).not.toContain(JSON.stringify(queryKeys.rules));
     expect(registered).not.toContain(JSON.stringify(queryKeys.recurring));
     expect(registered).not.toContain(JSON.stringify(queryKeys.importProfiles));
+  });
+
+  it('omits the Household tab and Owner controls in demo mode and falls back from ?tab=household to Categories', () => {
+    vi.stubEnv('VITE_DEMO_MODE', 'true');
+
+    const { html, qc } = renderSettings('/settings?tab=household', (client) => {
+      client.setQueryData(queryKeys.me, ownerMember);
+      client.setQueryData(queryKeys.settings, sampleSettings);
+      client.setQueryData(queryKeys.categories.list(false), sampleGroups);
+      client.setQueryData(queryKeys.owner.members, [ownerMember, regularMember]);
+    });
+
+    expect(html).not.toContain('settings-tab-household');
+    expect(html).not.toContain('>Household<');
+    expect(html).not.toContain('Household Members');
+    expect(html).not.toContain('Download database backup');
+    expect(html).not.toContain('/owner/data');
+
+    expect(html).toMatch(
+      /<button\b[^>]*id="settings-tab-categories"[^>]*role="tab"[^>]*aria-selected="true"[^>]*aria-controls="settings-panel-categories"[^>]*>Categories<\/button>/,
+    );
+    expect(html).toContain('aria-labelledby="settings-tab-categories"');
+    expect(html).toContain('Groceries');
+
+    const registered = registeredQueryKeys(qc);
+    expect(registered).toContain(JSON.stringify(queryKeys.categories.list(false)));
   });
 });

@@ -40,7 +40,16 @@ async function parseApiError(res: Response): Promise<ApiError> {
   return new ApiError(message, res.status, publicUrl);
 }
 
+function stripApiPrefix(url: string): string {
+  return url.replace(/^\/api(?=\/|\?|$)/, '') || '/';
+}
+
 export async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  if (import.meta.env.VITE_DEMO_MODE === 'true') {
+    const { demoRequest } = await import('../demo/transport');
+    return demoRequest<T>(stripApiPrefix(url), init);
+  }
+
   const res = await fetch(url, {
     ...init,
     headers: {
@@ -60,6 +69,11 @@ export async function downloadFile(
   url: string,
   fallbackFilename: string,
 ): Promise<{ blob: Blob; filename: string }> {
+  if (import.meta.env.VITE_DEMO_MODE === 'true') {
+    const { demoDownloadFile } = await import('../demo/transport');
+    return demoDownloadFile(stripApiPrefix(url), fallbackFilename);
+  }
+
   const res = await fetch(url);
   if (!res.ok) {
     throw await parseApiError(res);

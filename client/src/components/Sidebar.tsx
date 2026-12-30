@@ -105,6 +105,7 @@ function SidebarContent({
         </NavLink>
         <button
           type="button"
+          data-theme-toggle=""
           onClick={onToggleTheme}
           className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium text-ink-muted hover:bg-surface-subtle/60 hover:text-ink transition-colors cursor-pointer"
         >
@@ -152,6 +153,7 @@ function MoreSheet({
       <div className="mt-3 border-t border-border-soft pt-3">
         <button
           type="button"
+          data-theme-toggle=""
           onClick={onToggleTheme}
           className="flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium text-ink hover:bg-surface-subtle transition-colors cursor-pointer"
         >
@@ -205,7 +207,7 @@ export function Sidebar({
   return (
     <>
       {/* Compact mobile top bar */}
-      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-border-soft bg-surface/95 px-4 pt-[calc(0.625rem+env(safe-area-inset-top))] pb-2.5 backdrop-blur-md md:hidden">
+      <header className="sticky top-[var(--demo-bar-h,0px)] z-30 flex items-center justify-between border-b border-border-soft bg-surface/95 px-4 pt-[calc(0.625rem+env(safe-area-inset-top))] pb-2.5 backdrop-blur-md md:hidden">
         <div className="flex items-center gap-2 min-w-0">
           <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sage-soft text-sage">
             <Leaf className="h-4 w-4" />
@@ -297,7 +299,7 @@ export function Sidebar({
       />
 
       {/* Desktop persistent sidebar */}
-      <aside className="hidden md:flex md:sticky md:top-0 md:h-screen w-60 shrink-0 flex-col border-r border-border-soft bg-surface/80 px-4 py-5">
+      <aside className="hidden md:flex md:sticky md:top-[var(--demo-bar-h,0px)] md:h-[calc(100vh-var(--demo-bar-h,0px))] w-60 shrink-0 flex-col border-r border-border-soft bg-surface/80 px-4 py-5">
         <SidebarContent
           onOpenQuickAdd={onOpenQuickAdd}
           isDark={isDark}
