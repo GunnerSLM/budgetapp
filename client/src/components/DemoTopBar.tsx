@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowUpRight, RotateCcw } from 'lucide-react';
 import { useToast } from './ToastProvider';
@@ -10,13 +10,29 @@ export function DemoTopBar() {
   const { showToast } = useToast();
   const [isResetting, setIsResetting] = useState(false);
 
+  const performDemoReset = async () => {
+    const { resetDemoState } = await import('../demo/transport');
+    resetDemoState();
+    await queryClient.resetQueries();
+  };
+
+  // Reset ephemeral demo state silently when the browser restores the page from bfcache
+  useEffect(() => {
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      void performDemoReset().catch(() => {
+        // Ignore transient reset errors on bfcache restore
+      });
+    };
+    window.addEventListener('pageshow', onPageShow);
+    return () => window.removeEventListener('pageshow', onPageShow);
+  }, [queryClient]);
+
   const handleResetDemo = async () => {
     if (isResetting) return;
     setIsResetting(true);
     try {
-      const { resetDemoState } = await import('../demo/transport');
-      resetDemoState();
-      await queryClient.resetQueries();
+      await performDemoReset();
       showToast('Demo data reset to fresh 12-month sample.', 'success');
     } catch {
       showToast('Could not reset demo data.', 'error');

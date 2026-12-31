@@ -17,6 +17,7 @@ data/
 shared/dist
 server/dist
 client/dist
+client/dist-demo
 **/.vite
 **/*.tsbuildinfo
 .turbo

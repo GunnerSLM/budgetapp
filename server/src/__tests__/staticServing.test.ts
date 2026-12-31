@@ -111,4 +111,15 @@ describe('Static asset serving and SPA fallback', () => {
     expect((await appMissing.request('/')).status).toBe(404);
     expect((await appMissing.request('/api/health')).status).toBe(200);
   });
+
+  it('refuses to start static serving when clientDistDir contains a demo build', () => {
+    fs.writeFileSync(
+      path.join(tmpDir, 'index.html'),
+      '<!doctype html><html><head><meta name="budgetapp-build" content="demo" /></head><body><div id="root"></div></body></html>',
+    );
+
+    expect(() => createApp(db, { clientDistDir: tmpDir })).toThrow(
+      /Refusing to serve a demo build/,
+    );
+  });
 });

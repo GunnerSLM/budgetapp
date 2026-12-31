@@ -12,6 +12,24 @@ import { syncThemeColorMeta } from './lib/themeColor';
 const THEME_STORAGE_KEY = 'budgetapp-theme';
 const DEMO_BAR_STYLE = { '--demo-bar-h': '40px' } as CSSProperties;
 
+function readCachedTheme(demoMode: boolean): string {
+  if (demoMode) return 'light';
+  try {
+    return window.localStorage.getItem(THEME_STORAGE_KEY) || 'system';
+  } catch {
+    return 'system';
+  }
+}
+
+function writeCachedTheme(demoMode: boolean, pref: string): void {
+  if (demoMode) return;
+  try {
+    window.localStorage.setItem(THEME_STORAGE_KEY, pref);
+  } catch {
+    // ignore storage restrictions
+  }
+}
+
 const DemoTopBar =
   import.meta.env.VITE_DEMO_MODE === 'true'
     ? lazy(() => import('./components/DemoTopBar').then((m) => ({ default: m.DemoTopBar })))
@@ -47,25 +65,15 @@ function AppShell() {
   const [quickAddMode, setQuickAddMode] = useState<'expense' | 'income' | 'transfer'>('expense');
   const [isDark, setIsDark] = useState(() => document.documentElement.classList.contains('dark'));
 
-  // Sync theme with settings / system preference and cache in localStorage to prevent FOUC
+  const demoMode = import.meta.env.VITE_DEMO_MODE === 'true';
+
+  // Sync theme with settings / system preference and cache in localStorage (non-demo only) to prevent FOUC
   useEffect(() => {
     const pref = settings?.theme;
     if (pref) {
-      try {
-        window.localStorage.setItem(THEME_STORAGE_KEY, pref);
-      } catch {
-        // ignore storage restrictions
-      }
+      writeCachedTheme(demoMode, pref);
     }
-    const effectivePref =
-      pref ??
-      (() => {
-        try {
-          return window.localStorage.getItem(THEME_STORAGE_KEY) || 'system';
-        } catch {
-          return 'system';
-        }
-      })();
+    const effectivePref = pref ?? readCachedTheme(demoMode);
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     const compute = () => (effectivePref === 'system' ? media.matches : effectivePref === 'dark');
     const apply = () => {
@@ -77,7 +85,7 @@ function AppShell() {
     apply();
     media.addEventListener('change', apply);
     return () => media.removeEventListener('change', apply);
-  }, [settings?.theme]);
+  }, [demoMode, settings?.theme]);
 
   // Global 'n' keyboard shortcut for Quick-Add
   useEffect(() => {
@@ -107,16 +115,12 @@ function AppShell() {
 
   const handleToggleTheme = () => {
     const prevDark = isDark;
-    const prevTheme = settings?.theme ?? 'system';
+    const prevTheme = settings?.theme ?? (demoMode ? 'light' : 'system');
     const next = prevDark ? 'light' : 'dark';
     setIsDark(!prevDark);
     document.documentElement.classList.toggle('dark', !prevDark);
     syncThemeColorMeta(!prevDark);
-    try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, next);
-    } catch {
-      // ignore
-    }
+    writeCachedTheme(demoMode, next);
     updateSettings.mutate(
       { theme: next },
       {
@@ -124,11 +128,7 @@ function AppShell() {
           setIsDark(prevDark);
           document.documentElement.classList.toggle('dark', prevDark);
           syncThemeColorMeta(prevDark);
-          try {
-            window.localStorage.setItem(THEME_STORAGE_KEY, prevTheme);
-          } catch {
-            // ignore
-          }
+          writeCachedTheme(demoMode, prevTheme);
         },
       },
     );
@@ -138,8 +138,6 @@ function AppShell() {
     setQuickAddMode(mode);
     setQuickAddOpen(true);
   };
-
-  const demoMode = import.meta.env.VITE_DEMO_MODE === 'true';
 
   return (
     <div className="flex min-h-[calc(100vh-var(--demo-bar-h,0px))] flex-col md:flex-row bg-canvas text-ink">

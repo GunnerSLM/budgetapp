@@ -47,6 +47,9 @@ const DOMAIN_ERROR_STATUS: Record<DomainErrorCode, 400 | 404 | 409> = {
   CONFLICT: 409,
 };
 
+const DEMO_BUILD_META_RE =
+  /<meta\s+name=["']budgetapp-build["']\s+content=["']demo["']\s*\/?>/i;
+
 function isApiPath(reqPath: string): boolean {
   return reqPath === '/api' || reqPath.startsWith('/api/');
 }
@@ -109,6 +112,13 @@ export function createApp(db: AppDatabase, options: CreateAppOptions = {}) {
     const indexHtmlPath = path.join(resolvedDistDir, 'index.html');
 
     if (fs.existsSync(indexHtmlPath)) {
+      const initialIndexHtml = fs.readFileSync(indexHtmlPath, 'utf-8');
+      if (DEMO_BUILD_META_RE.test(initialIndexHtml)) {
+        throw new Error(
+          `Refusing to serve a demo build from ${resolvedDistDir}. Run "npm run build" to build the self-hosted client into client/dist.`,
+        );
+      }
+
       const staticRoot = path.relative(process.cwd(), resolvedDistDir) || '.';
       const staticMiddleware = serveStatic({ root: staticRoot });
 

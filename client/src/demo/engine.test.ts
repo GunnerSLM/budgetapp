@@ -112,6 +112,50 @@ describe('demo engine foundation (session, owner guards, storage, seed)', () => 
     expect(settings.currencyCode).toBe('USD');
   });
 
+  it('defaults to ephemeral in-memory state and never reads or writes globalThis.localStorage', async () => {
+    const fakeLocalStorage = createMemoryStorage();
+    fakeLocalStorage.setItem(
+      DEMO_STORAGE_KEY,
+      JSON.stringify({ version: 1, settings: { theme: 'dark', currencyCode: 'EUR' } }),
+    );
+    const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: fakeLocalStorage,
+      configurable: true,
+      writable: true,
+    });
+
+    try {
+      const now = () => new Date(2026, 1, 15);
+      const engine1 = createDemoEngine({ now });
+      const initial = await engine1.request<Settings>('/settings');
+      expect(initial.currencyCode).toBe('USD');
+      expect(initial.theme).toBe('light');
+
+      await engine1.request<Settings>('/settings', {
+        method: 'PATCH',
+        body: JSON.stringify({ theme: 'dark', currencyCode: 'EUR' }),
+      });
+
+      // Second engine starts fresh rather than inheriting mutations from engine1 or localStorage
+      const engine2 = createDemoEngine({ now });
+      const fresh = await engine2.request<Settings>('/settings');
+      expect(fresh.currencyCode).toBe('USD');
+      expect(fresh.theme).toBe('light');
+
+      // globalThis.localStorage was never overwritten by engine1 or engine2
+      expect(fakeLocalStorage.data.get(DEMO_STORAGE_KEY)).toBe(
+        JSON.stringify({ version: 1, settings: { theme: 'dark', currencyCode: 'EUR' } }),
+      );
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(globalThis, 'localStorage', originalDescriptor);
+      } else {
+        delete (globalThis as Record<string, unknown>).localStorage;
+      }
+    }
+  });
+
   it('seeds 12 consecutive months across year boundaries with realistic accounts, categories, transfers, splits, uncategorized items, and recurring bills', async () => {
     const storage = createMemoryStorage();
     // February 2026 crosses year boundary: 2025-03 through 2026-02

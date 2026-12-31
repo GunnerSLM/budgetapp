@@ -8,7 +8,15 @@ function demoHtmlPlugin(): Plugin {
     transformIndexHtml(html) {
       return html
         .replace(/^\s*<link\s+rel="manifest"[^>]*>\s*\r?\n?/gm, '')
-        .replace(/href="\/icons\//g, 'href="./icons/');
+        .replace(/href="\/icons\//g, 'href="./icons/')
+        .replace(
+          /\s*<script>\s*\(function\s*\(\)\s*\{[\s\S]*?budgetapp-theme[\s\S]*?\}\)\(\);\s*<\/script>/,
+          '',
+        )
+        .replace(
+          /<\/head>/i,
+          '    <meta name="budgetapp-build" content="demo" />\n  </head>',
+        );
     },
   };
 }
@@ -20,6 +28,7 @@ export default defineConfig(({ mode }) => {
     base: isDemo ? './' : '/',
     plugins: [react(), tailwindcss(), ...(isDemo ? [demoHtmlPlugin()] : [])],
     build: {
+      outDir: isDemo ? 'dist-demo' : 'dist',
       rollupOptions: {
         output: {
           manualChunks: {

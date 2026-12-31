@@ -24,7 +24,7 @@ function isValidDemoState(value: unknown): value is DemoState {
   );
 }
 
-function createNoopStorage(): StorageLike {
+function createInMemoryStorage(): StorageLike {
   const mem = new Map<string, string>();
   return {
     getItem: (key) => (mem.has(key) ? mem.get(key)! : null),
@@ -35,17 +35,6 @@ function createNoopStorage(): StorageLike {
       mem.delete(key);
     },
   };
-}
-
-function getDefaultStorage(): StorageLike {
-  try {
-    if (typeof globalThis !== 'undefined' && 'localStorage' in globalThis && globalThis.localStorage) {
-      return globalThis.localStorage;
-    }
-  } catch {
-    // Fallback to in-memory storage when localStorage is unavailable or blocked
-  }
-  return createNoopStorage();
 }
 
 export function parseDemoBody<T>(schema: DemoBodySchema<T>, body: unknown): T {
@@ -62,7 +51,8 @@ export function createDemoStore(options?: {
   storage?: StorageLike;
   now?: () => Date;
 }): DemoStore {
-  const storage = options?.storage ?? getDefaultStorage();
+  // Demo state is strictly ephemeral per visit (no browser storage persistence).
+  const storage = options?.storage ?? createInMemoryStorage();
   const nowFn = options?.now ?? (() => new Date());
   let idCounter = 1;
   let state: DemoState | null = null;
