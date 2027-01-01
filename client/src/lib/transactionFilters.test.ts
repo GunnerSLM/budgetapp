@@ -3,7 +3,9 @@ import type { TransactionDetail } from '@budgetapp/shared';
 import {
   buildTransactionsHref,
   clearTransactionFilters,
+  countActiveSecondaryFilters,
   formatDateRangeChipLabel,
+  formatSecondaryFilterToggleLabel,
   groupTransactionsByDate,
   parseTransactionFilters,
   serializeTransactionsCsv,
@@ -382,5 +384,34 @@ describe('transactionFilters', () => {
     expect(formatDateRangeChipLabel('2026-01-01', '', 'en-US')).toBe('From Jan 1, 2026');
     expect(formatDateRangeChipLabel('', '2026-06-30', 'en-US')).toBe('Through Jun 30, 2026');
     expect(formatDateRangeChipLabel('', '', 'en-US')).toBe('');
+  });
+
+  describe('secondary filter counts and toggle label', () => {
+    it('counts active secondary filters while excluding search', () => {
+      expect(countActiveSecondaryFilters({})).toBe(0);
+      expect(countActiveSecondaryFilters({ search: 'coffee' })).toBe(0);
+      expect(
+        countActiveSecondaryFilters({
+          search: 'coffee',
+          accountId: 'acc-1',
+          categoryId: 'cat-1',
+          month: '2026-06',
+          uncategorizedOnly: true,
+        }),
+      ).toBe(4);
+      expect(
+        countActiveSecondaryFilters({
+          startDate: '2026-01-01',
+          endDate: '2026-06-30',
+          transfersOnly: true,
+        }),
+      ).toBe(2);
+    });
+
+    it('formats the mobile Filters toggle label with active count when non-zero', () => {
+      expect(formatSecondaryFilterToggleLabel(0)).toBe('Filters');
+      expect(formatSecondaryFilterToggleLabel(1)).toBe('Filters (1)');
+      expect(formatSecondaryFilterToggleLabel(3)).toBe('Filters (3)');
+    });
   });
 });

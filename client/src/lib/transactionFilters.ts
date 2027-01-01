@@ -277,3 +277,17 @@ export function formatDateRangeChipLabel(
   }
   return '';
 }
+
+export function countActiveSecondaryFilters(filters: TransactionFilterFields): number {
+  let count = 0;
+  if (filters.accountId?.trim()) count += 1;
+  if (filters.categoryId?.trim()) count += 1;
+  if (filters.month?.trim() || filters.startDate?.trim() || filters.endDate?.trim()) count += 1;
+  if (filters.uncategorizedOnly) count += 1;
+  if (filters.transfersOnly) count += 1;
+  return count;
+}
+
+export function formatSecondaryFilterToggleLabel(activeCount: number): string {
+  return activeCount > 0 ? `Filters (${activeCount})` : 'Filters';
+}

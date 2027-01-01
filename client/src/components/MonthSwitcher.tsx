@@ -1,5 +1,8 @@
+import { useEffect } from 'react';
+import { useLocation } from 'react-router-dom';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { addMonths, currentYearMonth, formatYearMonth } from '@budgetapp/shared';
+import { hasOpenOverlay, resolveKeyboardShortcut } from '../lib/keyboardShortcuts';
 
 export function MonthSwitcher({
   month,
@@ -10,7 +13,26 @@ export function MonthSwitcher({
   onChange: (nextMonth: string) => void;
   locale?: string;
 }) {
+  const location = useLocation();
   const isCurrent = month === currentYearMonth();
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const action = resolveKeyboardShortcut(e, {
+        pathname: location.pathname,
+        hasOpenOverlay: hasOpenOverlay(),
+      });
+      if (action === 'prev-month') {
+        e.preventDefault();
+        onChange(addMonths(month, -1));
+      } else if (action === 'next-month') {
+        e.preventDefault();
+        onChange(addMonths(month, 1));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [location.pathname, month, onChange]);
 
   return (
     <div className="flex w-full flex-wrap items-center gap-1.5 sm:inline-flex sm:w-auto">

@@ -1,12 +1,14 @@
 import { lazy, Suspense, useEffect, useState, type CSSProperties } from 'react';
-import { BrowserRouter, HashRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Sidebar } from './components/Sidebar';
 import { QuickAddModal } from './components/QuickAddModal';
+import { ShortcutsModal } from './components/ShortcutsModal';
 import { ToastProvider } from './components/ToastProvider';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthRequiredGate } from './components/AuthRequiredGate';
 import { PageSkeleton } from './components/Skeletons';
-import { useSettings, useUpdateSettings } from './hooks/useApi';
+import { useMe, useSettings, useUpdateSettings } from './hooks/useApi';
+import { hasOpenOverlay, resolveKeyboardShortcut } from './lib/keyboardShortcuts';
 import { syncThemeColorMeta } from './lib/themeColor';
 
 const THEME_STORAGE_KEY = 'budgetapp-theme';
@@ -58,11 +60,14 @@ const DatabaseInspectorPage = lazy(() =>
 );
 
 function AppShell() {
+  const location = useLocation();
+  const { data: me } = useMe();
   const { data: settings } = useSettings();
   const updateSettings = useUpdateSettings();
 
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [quickAddMode, setQuickAddMode] = useState<'expense' | 'income' | 'transfer'>('expense');
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [isDark, setIsDark] = useState(() => document.documentElement.classList.contains('dark'));
 
   const demoMode = import.meta.env.VITE_DEMO_MODE === 'true';
@@ -87,31 +92,25 @@ function AppShell() {
     return () => media.removeEventListener('change', apply);
   }, [demoMode, settings?.theme]);
 
-  // Global 'n' keyboard shortcut for Quick-Add
+  // Global keyboard shortcuts ('n' for Quick-Add, '?' for Shortcuts help)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-      if (e.key.toLowerCase() === 'n' && !quickAddOpen) {
-        // Don't hijack if another modal/drawer overlay is already open
-        if (document.querySelector('[data-overlay-open="true"]')) return;
+      const action = resolveKeyboardShortcut(e, {
+        pathname: location.pathname,
+        hasOpenOverlay: hasOpenOverlay(),
+      });
+      if (action === 'quick-add' && !quickAddOpen) {
         e.preventDefault();
         setQuickAddMode('expense');
         setQuickAddOpen(true);
+      } else if (action === 'open-shortcuts-help' && !shortcutsOpen) {
+        e.preventDefault();
+        setShortcutsOpen(true);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [quickAddOpen]);
+  }, [location.pathname, quickAddOpen, shortcutsOpen]);
 
   const handleToggleTheme = () => {
     const prevDark = isDark;
@@ -142,6 +141,7 @@ function AppShell() {
   return (
     <div className="flex min-h-[calc(100vh-var(--demo-bar-h,0px))] flex-col md:flex-row bg-canvas text-ink">
       <Sidebar
+        member={me}
         onOpenQuickAdd={() => openQuickAdd('expense')}
         isDark={isDark}
         onToggleTheme={handleToggleTheme}
@@ -185,6 +185,7 @@ function AppShell() {
         onClose={() => setQuickAddOpen(false)}
         initialMode={quickAddMode}
       />
+      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>
   );
 }
