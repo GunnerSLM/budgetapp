@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Archive,
   ArchiveRestore,
@@ -27,6 +28,7 @@ import { AccountModal } from '../components/AccountModal';
 import { Badge, Button, Card, ConfirmDialog, QueryErrorState } from '../components/ui';
 import { PageSkeleton } from '../components/Skeletons';
 import { useToast } from '../components/ToastProvider';
+import { buildTransactionsHref } from '../lib/transactionFilters';
 
 const TYPE_META: Record<AccountType, { label: string; icon: typeof Landmark }> = {
   checking: { label: 'Checking', icon: Landmark },
@@ -107,10 +109,11 @@ export function AccountsPage({ onOpenTransfer }: { onOpenTransfer: () => void })
   const renderAccountCard = (account: AccountWithBalance) => {
     const meta = TYPE_META[account.type];
     const Icon = meta.icon;
+    const transactionsHref = buildTransactionsHref({ accountId: account.id });
     return (
       <Card
         key={account.id}
-        className={`p-4 sm:p-5 transition-colors hover:border-sage/40 ${account.isArchived ? 'opacity-65' : ''}`}
+        className={`relative p-4 sm:p-5 transition-colors hover:border-sage/40 hover:bg-surface-subtle/30 ${account.isArchived ? 'opacity-65' : ''}`}
       >
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
@@ -119,7 +122,14 @@ export function AccountsPage({ onOpenTransfer }: { onOpenTransfer: () => void })
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <h3 className="text-sm font-semibold text-ink break-words">{account.name}</h3>
+                <h3 className="text-sm font-semibold text-ink break-words">
+                  <Link
+                    to={transactionsHref}
+                    className="rounded-sm after:absolute after:inset-0 after:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage focus-visible:ring-offset-2"
+                  >
+                    {account.name}
+                  </Link>
+                </h3>
                 {account.isArchived && <Badge>Archived</Badge>}
               </div>
               <p className="text-xs text-ink-muted mt-0.5">
@@ -149,10 +159,16 @@ export function AccountsPage({ onOpenTransfer }: { onOpenTransfer: () => void })
           <span className="tabular-nums">
             Opening: {formatCents(account.openingBalanceCents, currency, locale)}
           </span>
-          <div className="flex items-center gap-1">
+          <div
+            className="relative z-10 flex items-center gap-1"
+            onClick={(e) => e.stopPropagation()}
+          >
             <button
               type="button"
-              onClick={() => openEdit(account)}
+              onClick={(e) => {
+                e.stopPropagation();
+                openEdit(account);
+              }}
               className="inline-flex h-11 w-11 items-center justify-center rounded-xl hover:bg-surface-subtle hover:text-ink cursor-pointer sm:h-auto sm:w-auto sm:rounded-lg sm:p-1.5"
               title="Edit account"
               aria-label={`Edit ${account.name}`}
@@ -161,7 +177,10 @@ export function AccountsPage({ onOpenTransfer }: { onOpenTransfer: () => void })
             </button>
             <button
               type="button"
-              onClick={() => handleToggleArchive(account)}
+              onClick={(e) => {
+                e.stopPropagation();
+                void handleToggleArchive(account);
+              }}
               className="inline-flex h-11 w-11 items-center justify-center rounded-xl hover:bg-surface-subtle hover:text-ink cursor-pointer sm:h-auto sm:w-auto sm:rounded-lg sm:p-1.5"
               title={account.isArchived ? 'Restore account' : 'Archive account'}
               aria-label={account.isArchived ? `Restore ${account.name}` : `Archive ${account.name}`}
@@ -174,7 +193,10 @@ export function AccountsPage({ onOpenTransfer }: { onOpenTransfer: () => void })
             </button>
             <button
               type="button"
-              onClick={() => setPendingDelete(account)}
+              onClick={(e) => {
+                e.stopPropagation();
+                setPendingDelete(account);
+              }}
               className="inline-flex h-11 w-11 items-center justify-center rounded-xl hover:bg-terracotta-soft hover:text-terracotta cursor-pointer sm:h-auto sm:w-auto sm:rounded-lg sm:p-1.5"
               title="Delete account"
               aria-label={`Delete ${account.name}`}
