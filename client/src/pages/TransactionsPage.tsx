@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeftRight,
   Download,
   Plus,
   ReceiptText,
   Search,
+  SlidersHorizontal,
   Split,
   Upload,
   X,
@@ -23,13 +24,16 @@ import {
 } from '../hooks/useApi';
 import {
   clearTransactionFilters,
+  countActiveSecondaryFilters,
   formatDateRangeChipLabel,
+  formatSecondaryFilterToggleLabel,
   groupTransactionsByDate,
   parseTransactionFilters,
   serializeTransactionsCsv,
   updateTransactionFilterParams,
 } from '../lib/transactionFilters';
 import { triggerBrowserDownload } from '../lib/browserDownload';
+import { hasOpenOverlay, resolveKeyboardShortcut } from '../lib/keyboardShortcuts';
 import { TransactionDrawer } from '../components/TransactionDrawer';
 import { ImportModal } from '../components/ImportModal';
 import { CategorySelect } from '../components/CategorySelect';
@@ -41,7 +45,9 @@ function downloadCsvFile(csv: string, filename: string) {
 }
 
 export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const filters = useMemo(() => parseTransactionFilters(searchParams), [searchParams]);
   const {
     month,
@@ -58,6 +64,8 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
   const [debouncedSearch, setDebouncedSearch] = useState(urlSearch);
   const [selectedTx, setSelectedTx] = useState<TransactionDetail | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const secondaryFiltersId = useId();
 
   const patchFilters = (patch: Parameters<typeof updateTransactionFilterParams>[1]) => {
     setSearchParams((prev) => updateTransactionFilterParams(prev, patch), { replace: true });
@@ -68,6 +76,23 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
     setSearchInput(urlSearch);
     setDebouncedSearch(urlSearch);
   }, [urlSearch]);
+
+  // '/' keyboard shortcut focuses the Transactions search input
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const action = resolveKeyboardShortcut(e, {
+        pathname: location.pathname,
+        hasOpenOverlay: hasOpenOverlay(),
+      });
+      if (action === 'focus-transactions-search') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [location.pathname]);
 
   // Debounce search input (250ms) before querying API and updating URL
   useEffect(() => {
@@ -116,6 +141,8 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
   const groupedByDate = useMemo(() => groupTransactionsByDate(transactions), [transactions]);
 
   const dateRangeChipLabel = formatDateRangeChipLabel(startDate, endDate, locale);
+  const activeSecondaryFilterCount = countActiveSecondaryFilters(filters);
+  const filterToggleLabel = formatSecondaryFilterToggleLabel(activeSecondaryFilterCount);
 
   const hasFilters = filters.hasActiveFilters || Boolean(searchInput.trim());
 
@@ -160,63 +187,88 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
             <Upload className="h-4 w-4" />
             Import CSV / OFX
           </Button>
-          <Button
-            className="min-h-[44px] w-full sm:min-h-0 sm:w-auto"
-            onClick={onOpenQuickAdd}
-          >
-            <Plus className="h-4 w-4" />
-            Add Transaction
-          </Button>
+          <span data-desktop-header-add="" className="hidden md:inline-flex">
+            <Button onClick={onOpenQuickAdd}>
+              <Plus className="h-4 w-4" />
+              Add Transaction
+            </Button>
+          </span>
         </div>
       </div>
 
       {/* Filter bar */}
       <Card className="p-3.5 sm:p-4 space-y-3">
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3 lg:grid-cols-[1.5fr_1fr_1fr_150px]">
-          <div className="relative min-w-0">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
-            <Input
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Search payee or notes..."
-              className="min-h-[44px] pl-9 sm:min-h-0"
-              aria-label="Search payee or notes"
-            />
+          <div className="flex items-center gap-2 min-w-0 sm:block">
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
+              <Input
+                ref={searchInputRef}
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Search payee or notes..."
+                className="min-h-[44px] pl-9 sm:min-h-0"
+                aria-label="Search payee or notes"
+              />
+            </div>
+
+            <button
+              type="button"
+              aria-expanded={mobileFiltersOpen}
+              aria-controls={`${secondaryFiltersId}-controls ${secondaryFiltersId}-pills`}
+              onClick={() => setMobileFiltersOpen((open) => !open)}
+              className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition-colors cursor-pointer sm:hidden ${
+                activeSecondaryFilterCount > 0 || mobileFiltersOpen
+                  ? 'border-sage/40 bg-sage-soft text-sage'
+                  : 'border-border-soft bg-surface text-ink hover:bg-surface-subtle'
+              }`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>{filterToggleLabel}</span>
+            </button>
           </div>
 
-          <Select
-            value={accountId}
-            onChange={(e) => patchFilters({ accountId: e.target.value || null })}
-            className="min-h-[44px] min-w-0 sm:min-h-0"
-            aria-label="Filter by account"
+          <div
+            id={`${secondaryFiltersId}-controls`}
+            className={mobileFiltersOpen ? 'contents' : 'hidden sm:contents'}
           >
-            <option value="">All accounts</option>
-            {accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </Select>
+            <Select
+              value={accountId}
+              onChange={(e) => patchFilters({ accountId: e.target.value || null })}
+              className="min-h-[44px] min-w-0 sm:min-h-0"
+              aria-label="Filter by account"
+            >
+              <option value="">All accounts</option>
+              {accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </Select>
 
-          <CategorySelect
-            groups={categoryGroups}
-            emptyLabel="All categories"
-            value={categoryId}
-            onChange={(e) => patchFilters({ categoryId: e.target.value || null })}
-            className="min-h-[44px] min-w-0 sm:min-h-0"
-            aria-label="Filter by category"
-          />
+            <CategorySelect
+              groups={categoryGroups}
+              emptyLabel="All categories"
+              value={categoryId}
+              onChange={(e) => patchFilters({ categoryId: e.target.value || null })}
+              className="min-h-[44px] min-w-0 sm:min-h-0"
+              aria-label="Filter by category"
+            />
 
-          <Input
-            type="month"
-            value={month}
-            onChange={(e) => patchFilters({ month: e.target.value || null })}
-            className="min-h-[44px] min-w-0 sm:min-h-0"
-            aria-label="Filter by month"
-          />
+            <Input
+              type="month"
+              value={month}
+              onChange={(e) => patchFilters({ month: e.target.value || null })}
+              className="min-h-[44px] min-w-0 sm:min-h-0"
+              aria-label="Filter by month"
+            />
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div
+          id={`${secondaryFiltersId}-pills`}
+          className={`${mobileFiltersOpen ? 'flex' : 'hidden sm:flex'} flex-wrap items-center gap-2`}
+        >
           <button
             type="button"
             aria-pressed={uncategorizedOnly}
