@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { and, eq, gte, inArray, isNotNull, isNull, lte, sql, type SQL } from 'drizzle-orm';
 import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
-import { listMonthsInclusive, type AccountWithBalance } from '@budgetapp/shared';
+import { listMonthsInclusive, type AccountWithBalance, type TransactionsSummary } from '@budgetapp/shared';
 import type { AppDatabase } from '../db/index.js';
 import {
   accounts,
@@ -182,12 +182,16 @@ export interface MemberWorkspace {
   replaceSplitsForTransaction(txId: string, splits: SplitInsertInput[]): void;
   hasSplitReferencingCategories(categoryIds: string[]): boolean;
 
-  // Monthly cashflow & uncategorized queries
+  // Monthly cashflow, filtered transaction summary & uncategorized queries
   loadMonthlyCashflow(
     startMonth: string,
     endMonth: string,
     options?: LoadMonthlyCashflowOptions,
   ): MonthlyCashflow;
+  summarizeTransactions(
+    where: SQL | undefined,
+    options?: { transfersOnly?: boolean; categoryId?: string },
+  ): TransactionsSummary;
   countUncategorizedTransactionsForMonth(month: string): number;
   listUncategorizedTransactions(): (typeof transactions.$inferSelect)[];
 }
@@ -752,6 +756,83 @@ export function createMemberWorkspace(db: DbHandle, memberId: string): MemberWor
           }
           return results;
         },
+      };
+    },
+
+    summarizeTransactions(
+      where: SQL | undefined,
+      options?: { transfersOnly?: boolean; categoryId?: string },
+    ): TransactionsSummary {
+      if (options?.transfersOnly) {
+        const transferWhere = scopedWhere(
+          transactions,
+          where ? and(where, eq(transactions.isTransfer, true)) : eq(transactions.isTransfer, true),
+        );
+        const transferRows = db
+          .select({
+            id: transactions.id,
+            amountCents: transactions.amountCents,
+            transferPeerId: transactions.transferPeerId,
+          })
+          .from(transactions)
+          .where(transferWhere)
+          .all();
+
+        const matchedIds = new Set(transferRows.map((r) => r.id));
+        let transferVolumeCents = 0;
+        for (const r of transferRows) {
+          if (r.transferPeerId && matchedIds.has(r.transferPeerId) && r.id > r.transferPeerId) {
+            continue;
+          }
+          transferVolumeCents += Math.abs(r.amountCents);
+        }
+
+        return {
+          mode: 'transfers',
+          count: transferRows.length,
+          inflowCents: 0,
+          outflowCents: 0,
+          netCents: 0,
+          transferVolumeCents,
+        };
+      }
+
+      const cashflowWhere = scopedWhere(
+        transactions,
+        where ? and(where, eq(transactions.isTransfer, false)) : eq(transactions.isTransfer, false),
+      );
+
+      const effectiveAmountExpr = options?.categoryId
+        ? sql<number>`CASE
+            WHEN ${transactions.categoryId} = ${options.categoryId} THEN ${transactions.amountCents}
+            ELSE COALESCE((
+              SELECT SUM(${transactionSplits.amountCents})
+              FROM ${transactionSplits}
+              WHERE ${transactionSplits.transactionId} = ${transactions.id}
+                AND ${transactionSplits.categoryId} = ${options.categoryId}
+            ), 0)
+          END`
+        : transactions.amountCents;
+
+      const agg = db
+        .select({
+          count: sql<number>`COUNT(*)`,
+          inflowCents: sql<number>`COALESCE(SUM(CASE WHEN (${effectiveAmountExpr}) > 0 THEN (${effectiveAmountExpr}) ELSE 0 END), 0)`,
+          outflowCents: sql<number>`COALESCE(SUM(CASE WHEN (${effectiveAmountExpr}) < 0 THEN -(${effectiveAmountExpr}) ELSE 0 END), 0)`,
+        })
+        .from(transactions)
+        .where(cashflowWhere)
+        .get();
+
+      const inflowCents = Number(agg?.inflowCents ?? 0);
+      const outflowCents = Number(agg?.outflowCents ?? 0);
+      return {
+        mode: 'cashflow',
+        count: Number(agg?.count ?? 0),
+        inflowCents,
+        outflowCents,
+        netCents: inflowCents - outflowCents,
+        transferVolumeCents: 0,
       };
     },
 

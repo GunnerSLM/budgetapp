@@ -1,11 +1,15 @@
 import crypto from 'node:crypto';
 import { and, desc, eq, gte, inArray, isNotNull, lte, or, sql, type SQL } from 'drizzle-orm';
 import {
+  buildTransactionsCsvFilename,
   findAccountSplitAllocationIssues,
+  serializeTransactionsCsv,
+  TRANSACTION_EXPORT_MAX_ROWS,
   type AccountSplitAllocationInput,
   type AccountWithBalance,
   type CreateAccountInput,
   type CreateTransactionInput,
+  type ListTransactionsResponse,
   type TransactionDetail,
   type TransactionSplit,
   type TransactionSplitInput,
@@ -33,9 +37,14 @@ export interface ListTransactionsFilter {
   offset?: number;
 }
 
-export interface ListTransactionsResult {
-  transactions: TransactionDetail[];
-  total: number;
+export type ListTransactionsResult = ListTransactionsResponse;
+
+export interface ExportTransactionsCsvResult {
+  csv: string;
+  filename: string;
+  exportedCount: number;
+  totalCount: number;
+  truncated: boolean;
 }
 
 export interface TransferCreationResult {
@@ -160,18 +169,7 @@ export function hydrateTransactions(
   });
 }
 
-export function listTransactions(
-  workspace: MemberWorkspace,
-  filter: ListTransactionsFilter = {},
-): ListTransactionsResult {
-  const rawLimit = filter.limit ?? 100;
-  const limit = Math.max(
-    1,
-    Math.min(Number.isFinite(rawLimit) && rawLimit > 0 ? Math.trunc(rawLimit) : 100, 500),
-  );
-  const rawOffset = filter.offset ?? 0;
-  const offset = Math.max(Number.isFinite(rawOffset) ? Math.trunc(rawOffset) : 0, 0);
-
+function buildTransactionFilterWhere(filter: ListTransactionsFilter): SQL | undefined {
   const conditions: (SQL | undefined)[] = [];
 
   if (filter.month && /^\d{4}-\d{2}$/.test(filter.month)) {
@@ -220,9 +218,28 @@ export function listTransactions(
     );
   }
 
-  const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+  return conditions.length > 0 ? and(...conditions) : undefined;
+}
+
+export function listTransactions(
+  workspace: MemberWorkspace,
+  filter: ListTransactionsFilter = {},
+): ListTransactionsResult {
+  const rawLimit = filter.limit ?? 100;
+  const limit = Math.max(
+    1,
+    Math.min(Number.isFinite(rawLimit) && rawLimit > 0 ? Math.trunc(rawLimit) : 100, 500),
+  );
+  const rawOffset = filter.offset ?? 0;
+  const offset = Math.max(Number.isFinite(rawOffset) ? Math.trunc(rawOffset) : 0, 0);
+
+  const whereClause = buildTransactionFilterWhere(filter);
 
   const total = workspace.count(transactions, whereClause);
+  const summary = workspace.summarizeTransactions(whereClause, {
+    transfersOnly: filter.transfersOnly,
+    categoryId: filter.categoryId,
+  });
   const rows = workspace.findAll(transactions, {
     where: whereClause,
     orderBy: [desc(transactions.date), desc(transactions.createdAt)],
@@ -233,6 +250,38 @@ export function listTransactions(
   return {
     transactions: hydrateTransactions(workspace, rows),
     total,
+    summary,
+  };
+}
+
+export function exportTransactionsCsv(
+  workspace: MemberWorkspace,
+  filter: Omit<ListTransactionsFilter, 'limit' | 'offset'> = {},
+  maxRows = TRANSACTION_EXPORT_MAX_ROWS,
+): ExportTransactionsCsvResult {
+  const safeCap = Math.max(
+    1,
+    Math.min(
+      Number.isFinite(maxRows) && maxRows > 0 ? Math.trunc(maxRows) : TRANSACTION_EXPORT_MAX_ROWS,
+      TRANSACTION_EXPORT_MAX_ROWS,
+    ),
+  );
+  const whereClause = buildTransactionFilterWhere(filter);
+  const totalCount = workspace.count(transactions, whereClause);
+  const rows = workspace.findAll(transactions, {
+    where: whereClause,
+    orderBy: [desc(transactions.date), desc(transactions.createdAt)],
+    limit: safeCap,
+    offset: 0,
+  });
+  const hydrated = hydrateTransactions(workspace, rows);
+
+  return {
+    csv: serializeTransactionsCsv(hydrated),
+    filename: buildTransactionsCsvFilename(filter.month),
+    exportedCount: hydrated.length,
+    totalCount,
+    truncated: totalCount > hydrated.length,
   };
 }
 

@@ -9,6 +9,7 @@ import {
   createTransaction,
   deleteAccount,
   deleteTransaction,
+  exportTransactionsCsv,
   getTransaction,
   listTransactions,
   updateAccount,
@@ -775,5 +776,179 @@ describe('Ledger module (MemberWorkspace seam)', () => {
     expectDomainError(() => updateAccount(wsA, crypto.randomUUID(), { name: 'Ghost' }), 'NOT_FOUND');
     expectDomainError(() => updateAccount(wsB, created.id, { name: 'Hijacked' }), 'NOT_FOUND');
     expect(wsA.getAccountWithBalance(created.id)?.name).toBe('Rewards Card');
+  });
+
+  it('computes filtered Cashflow and Transfers summaries across all matching rows regardless of pagination', () => {
+    // Income on Checking: +2500.00
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: a.checking.id,
+      date: '2026-03-01',
+      payee: 'Acme Payroll',
+      amountCents: 250000,
+      categoryId: null,
+    });
+    // Expense on Checking: -45.00 (Groceries)
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: a.checking.id,
+      date: '2026-03-05',
+      payee: 'Corner Market',
+      amountCents: -4500,
+      categoryId: a.groceries.id,
+    });
+    // Category Split on Checking: -100.00 (-60.00 Groceries, -40.00 Household)
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: a.checking.id,
+      date: '2026-03-06',
+      payee: 'Superstore',
+      amountCents: -10000,
+      splits: [
+        { categoryId: a.groceries.id, amountCents: -6000 },
+        { categoryId: a.household.id, amountCents: -4000 },
+      ],
+    });
+    // Expense on Savings: -20.00 (Household)
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: a.savings.id,
+      date: '2026-03-07',
+      payee: 'Hardware Shop',
+      amountCents: -2000,
+      categoryId: a.household.id,
+    });
+    // Transfer Checking -> Savings: $500.00 (2 linked rows: -50000 and +50000)
+    createTransaction(wsA, {
+      kind: 'transfer',
+      fromAccountId: a.checking.id,
+      toAccountId: a.savings.id,
+      date: '2026-03-08',
+      amountCents: 50000,
+    });
+    // Another month expense (should be excluded by month filter)
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: a.checking.id,
+      date: '2026-04-01',
+      payee: 'April Coffee',
+      amountCents: -900,
+      categoryId: a.groceries.id,
+    });
+    // Member B transaction in March (must never bleed into Member A's summary)
+    createTransaction(wsB, {
+      kind: 'standard',
+      accountId: b.checking.id,
+      date: '2026-03-05',
+      payee: 'Member B Salary',
+      amountCents: 999900,
+      categoryId: null,
+    });
+
+    // 1. Paginated (limit: 1) March Cashflow across all Accounts excludes Transfers
+    const marchPage1 = listTransactions(wsA, { month: '2026-03', limit: 1, offset: 0 });
+    expect(marchPage1.transactions).toHaveLength(1);
+    expect(marchPage1.total).toBe(6); // 4 non-transfer + 2 transfer legs
+    expect(marchPage1.summary).toEqual({
+      mode: 'cashflow',
+      count: 4,
+      inflowCents: 250000,
+      outflowCents: 16500, // 4500 + 10000 + 2000
+      netCents: 233500,
+      transferVolumeCents: 0,
+    });
+
+    // 2. Single-Account filter still excludes Transfers from Cashflow
+    const checkingOnly = listTransactions(wsA, {
+      month: '2026-03',
+      accountId: a.checking.id,
+      limit: 1,
+    });
+    expect(checkingOnly.total).toBe(4); // 3 non-transfer + 1 transfer leg
+    expect(checkingOnly.summary).toEqual({
+      mode: 'cashflow',
+      count: 3,
+      inflowCents: 250000,
+      outflowCents: 14500, // 4500 + 10000
+      netCents: 235500,
+      transferVolumeCents: 0,
+    });
+
+    // 3. Category filter attributes only the matching Category Split portion
+    const groceriesOnly = listTransactions(wsA, {
+      month: '2026-03',
+      categoryId: a.groceries.id,
+    });
+    expect(groceriesOnly.total).toBe(2);
+    expect(groceriesOnly.summary).toEqual({
+      mode: 'cashflow',
+      count: 2,
+      inflowCents: 0,
+      outflowCents: 10500, // 4500 direct + 6000 split portion
+      netCents: -10500,
+      transferVolumeCents: 0,
+    });
+
+    // 4. Transfers-only filter (All Accounts) deduplicates paired legs for transfer volume
+    const transfersAll = listTransactions(wsA, {
+      month: '2026-03',
+      transfersOnly: true,
+      limit: 1,
+    });
+    expect(transfersAll.transactions).toHaveLength(1);
+    expect(transfersAll.total).toBe(2);
+    expect(transfersAll.summary).toEqual({
+      mode: 'transfers',
+      count: 2,
+      inflowCents: 0,
+      outflowCents: 0,
+      netCents: 0,
+      transferVolumeCents: 50000,
+    });
+
+    // 5. Transfers-only filter (single Account) counts the matching leg's volume
+    const transfersChecking = listTransactions(wsA, {
+      month: '2026-03',
+      accountId: a.checking.id,
+      transfersOnly: true,
+    });
+    expect(transfersChecking.total).toBe(1);
+    expect(transfersChecking.summary).toEqual({
+      mode: 'transfers',
+      count: 1,
+      inflowCents: 0,
+      outflowCents: 0,
+      netCents: 0,
+      transferVolumeCents: 50000,
+    });
+  });
+
+  it('exports all filtered transactions as CSV and enforces the safe row cap', () => {
+    for (let i = 1; i <= 4; i++) {
+      createTransaction(wsA, {
+        kind: 'standard',
+        accountId: a.checking.id,
+        date: `2026-03-0${i}`,
+        payee: `Item ${i}`,
+        amountCents: -1000 * i,
+        categoryId: a.groceries.id,
+      });
+    }
+
+    const full = exportTransactionsCsv(wsA, { month: '2026-03' });
+    expect(full.exportedCount).toBe(4);
+    expect(full.totalCount).toBe(4);
+    expect(full.truncated).toBe(false);
+    expect(full.filename).toBe('budgetapp-transactions-2026-03.csv');
+    expect(full.csv.split('\r\n')).toHaveLength(5); // header + 4 rows
+
+    const capped = exportTransactionsCsv(wsA, { month: '2026-03' }, 2);
+    expect(capped.exportedCount).toBe(2);
+    expect(capped.totalCount).toBe(4);
+    expect(capped.truncated).toBe(true);
+    expect(capped.csv.split('\r\n')).toHaveLength(3); // header + 2 newest rows
+    expect(capped.csv).toContain('Item 4');
+    expect(capped.csv).toContain('Item 3');
+    expect(capped.csv).not.toContain('Item 1');
   });
 });

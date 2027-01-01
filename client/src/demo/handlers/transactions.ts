@@ -1,9 +1,14 @@
 import {
+  buildTransactionsCsvFilename,
   createTransactionSchema,
   findAccountSplitAllocationIssues,
+  serializeTransactionsCsv,
+  TRANSACTION_EXPORT_MAX_ROWS,
   updateTransactionSchema,
+  type ListTransactionsResponse,
   type TransactionDetail,
   type TransactionSplitInput,
+  type TransactionsSummary,
 } from '@budgetapp/shared';
 import { ApiError } from '../../lib/api';
 import type { DemoRouteHandler, DemoState, DemoTransactionRecord } from '../types';
@@ -88,22 +93,30 @@ export interface DemoTransactionListFilters {
   offset?: number;
 }
 
-export function listDemoTransactions(
+export function parseDemoTransactionFilterQuery(
+  query: URLSearchParams,
+): Omit<DemoTransactionListFilters, 'limit' | 'offset'> {
+  return {
+    month: query.get('month') ?? undefined,
+    startDate: query.get('startDate') ?? undefined,
+    endDate: query.get('endDate') ?? undefined,
+    accountId: query.get('accountId') ?? undefined,
+    categoryId: query.get('categoryId') ?? undefined,
+    search: query.get('search') ?? undefined,
+    uncategorizedOnly: query.get('uncategorizedOnly') === 'true',
+    transfersOnly: query.get('transfersOnly') === 'true',
+  };
+}
+
+function filterDemoTransactions(
   state: DemoState,
-  filters: DemoTransactionListFilters = {},
-): { transactions: TransactionDetail[]; total: number } {
-  const rawLimit = filters.limit ?? 100;
-  const limit = Math.max(
-    1,
-    Math.min(Number.isFinite(rawLimit) && rawLimit > 0 ? Math.trunc(rawLimit) : 100, 500),
-  );
-  const rawOffset = filters.offset ?? 0;
-  const offset = Math.max(Number.isFinite(rawOffset) ? Math.trunc(rawOffset) : 0, 0);
+  filters: Omit<DemoTransactionListFilters, 'limit' | 'offset'>,
+): DemoTransactionRecord[] {
   const searchLower = filters.search?.trim().toLowerCase() ?? '';
   const validMonth =
     filters.month && /^\d{4}-\d{2}$/.test(filters.month) ? filters.month : undefined;
 
-  const filtered = state.transactions
+  return state.transactions
     .filter((tx) => {
       if (validMonth && !tx.date.startsWith(validMonth)) return false;
       if (filters.startDate && tx.date < filters.startDate) return false;
@@ -126,11 +139,109 @@ export function listDemoTransactions(
       return true;
     })
     .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
+}
 
+function summarizeDemoTransactions(
+  filtered: readonly DemoTransactionRecord[],
+  filters: Omit<DemoTransactionListFilters, 'limit' | 'offset'>,
+): TransactionsSummary {
+  if (filters.transfersOnly) {
+    const transfers = filtered.filter((tx) => tx.isTransfer);
+    const matchedIds = new Set(transfers.map((tx) => tx.id));
+    let transferVolumeCents = 0;
+    for (const tx of transfers) {
+      if (tx.transferPeerId && matchedIds.has(tx.transferPeerId) && tx.id > tx.transferPeerId) {
+        continue;
+      }
+      transferVolumeCents += Math.abs(tx.amountCents);
+    }
+    return {
+      mode: 'transfers',
+      count: transfers.length,
+      inflowCents: 0,
+      outflowCents: 0,
+      netCents: 0,
+      transferVolumeCents,
+    };
+  }
+
+  let count = 0;
+  let inflowCents = 0;
+  let outflowCents = 0;
+
+  for (const tx of filtered) {
+    if (tx.isTransfer) continue;
+    count += 1;
+    const effectiveAmount = filters.categoryId
+      ? tx.categoryId === filters.categoryId
+        ? tx.amountCents
+        : tx.splits
+            .filter((s) => s.categoryId === filters.categoryId)
+            .reduce((sum, s) => sum + s.amountCents, 0)
+      : tx.amountCents;
+
+    if (effectiveAmount > 0) inflowCents += effectiveAmount;
+    else if (effectiveAmount < 0) outflowCents += -effectiveAmount;
+  }
+
+  return {
+    mode: 'cashflow',
+    count,
+    inflowCents,
+    outflowCents,
+    netCents: inflowCents - outflowCents,
+    transferVolumeCents: 0,
+  };
+}
+
+export function listDemoTransactions(
+  state: DemoState,
+  filters: DemoTransactionListFilters = {},
+): ListTransactionsResponse {
+  const rawLimit = filters.limit ?? 100;
+  const limit = Math.max(
+    1,
+    Math.min(Number.isFinite(rawLimit) && rawLimit > 0 ? Math.trunc(rawLimit) : 100, 500),
+  );
+  const rawOffset = filters.offset ?? 0;
+  const offset = Math.max(Number.isFinite(rawOffset) ? Math.trunc(rawOffset) : 0, 0);
+
+  const filtered = filterDemoTransactions(state, filters);
   const page = filtered.slice(offset, offset + limit);
   return {
     transactions: hydrateDemoTransactions(state, page),
     total: filtered.length,
+    summary: summarizeDemoTransactions(filtered, filters),
+  };
+}
+
+export function exportDemoTransactionsCsv(
+  state: DemoState,
+  filters: Omit<DemoTransactionListFilters, 'limit' | 'offset'> = {},
+  maxRows = TRANSACTION_EXPORT_MAX_ROWS,
+): {
+  csv: string;
+  filename: string;
+  exportedCount: number;
+  totalCount: number;
+  truncated: boolean;
+} {
+  const safeCap = Math.max(
+    1,
+    Math.min(
+      Number.isFinite(maxRows) && maxRows > 0 ? Math.trunc(maxRows) : TRANSACTION_EXPORT_MAX_ROWS,
+      TRANSACTION_EXPORT_MAX_ROWS,
+    ),
+  );
+  const filtered = filterDemoTransactions(state, filters);
+  const capped = filtered.slice(0, safeCap);
+  const hydrated = hydrateDemoTransactions(state, capped);
+  return {
+    csv: serializeTransactionsCsv(hydrated),
+    filename: buildTransactionsCsvFilename(filters.month),
+    exportedCount: hydrated.length,
+    totalCount: filtered.length,
+    truncated: filtered.length > hydrated.length,
   };
 }
 
@@ -145,14 +256,7 @@ export const transactionHandlers: DemoRouteHandler[] = [
       const parsedOffset = offsetParam ? Number.parseInt(offsetParam, 10) : undefined;
 
       return listDemoTransactions(ctx.store.getState(), {
-        month: req.query.get('month') ?? undefined,
-        startDate: req.query.get('startDate') ?? undefined,
-        endDate: req.query.get('endDate') ?? undefined,
-        accountId: req.query.get('accountId') ?? undefined,
-        categoryId: req.query.get('categoryId') ?? undefined,
-        search: req.query.get('search') ?? undefined,
-        uncategorizedOnly: req.query.get('uncategorizedOnly') === 'true',
-        transfersOnly: req.query.get('transfersOnly') === 'true',
+        ...parseDemoTransactionFilterQuery(req.query),
         limit: Number.isFinite(parsedLimit) ? parsedLimit : undefined,
         offset: Number.isFinite(parsedOffset) ? parsedOffset : undefined,
       });

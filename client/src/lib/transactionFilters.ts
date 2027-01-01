@@ -1,9 +1,10 @@
 import {
-  centsToInputString,
   isoDateSchema,
   isValidYearMonth,
-  type TransactionDetail,
+  serializeTransactionsCsv,
 } from '@budgetapp/shared';
+
+export { serializeTransactionsCsv };
 
 export interface TransactionFilterFields {
   month?: string;
@@ -212,43 +213,6 @@ export function groupTransactionsByDate<T extends { date: string }>(
     else map.set(tx.date, [tx]);
   }
   return Array.from(map.entries()).map(([date, items]) => ({ date, items }));
-}
-
-const CSV_HEADER = ['Date', 'Account', 'Payee', 'Category', 'Amount', 'Type', 'Notes'] as const;
-
-function escapeCsvCell(val: string): string {
-  if (/[",\r\n]/.test(val)) {
-    return `"${val.replace(/"/g, '""')}"`;
-  }
-  return val;
-}
-
-export function serializeTransactionsCsv(rows: readonly TransactionDetail[]): string {
-  const lines = [
-    CSV_HEADER.join(','),
-    ...rows.map((tx) => {
-      const category = tx.isTransfer
-        ? `Transfer${tx.transferPeerAccountName ? ` (${tx.transferPeerAccountName})` : ''}`
-        : tx.splits.length >= 2
-          ? tx.splits
-              .map((s) => `${s.categoryName ?? 'Split'}: ${centsToInputString(s.amountCents)}`)
-              .join('; ')
-          : tx.categoryName ?? 'Uncategorized';
-      const type = tx.isTransfer ? 'Transfer' : tx.amountCents > 0 ? 'Income' : 'Expense';
-      return [
-        tx.date,
-        tx.accountName ?? '',
-        tx.payee,
-        category,
-        centsToInputString(tx.amountCents),
-        type,
-        tx.notes ?? '',
-      ]
-        .map(escapeCsvCell)
-        .join(',');
-    }),
-  ];
-  return lines.join('\r\n');
 }
 
 function formatShortIsoDate(isoDate: string, locale: string): string {

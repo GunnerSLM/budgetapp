@@ -593,4 +593,132 @@ describe('BudgetApp Phase 1 API', () => {
     expect(byUncat.json.total).toBe(1);
     expect(byUncat.json.transactions[0].payee).toBe('Uncat Inside');
   });
+
+  it('returns filtered summary on GET /api/transactions and exports full filtered CSV on GET /api/transactions/export', async () => {
+    const { json: checking } = await req('/api/accounts', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Checking',
+        type: 'checking',
+        openingBalanceCents: 100000,
+        openingBalanceDate: '2026-01-01',
+      }),
+    });
+    const { json: savings } = await req('/api/accounts', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Savings',
+        type: 'savings',
+        openingBalanceCents: 50000,
+        openingBalanceDate: '2026-01-01',
+      }),
+    });
+    const { json: groups } = await req('/api/categories');
+    const groceries = groups
+      .flatMap((g: { categories: { id: string; name: string }[] }) => g.categories)
+      .find((c: { name: string }) => c.name === 'Groceries');
+
+    // Create 3 non-transfer transactions in 2026-06 + 1 transfer + 1 transaction in 2026-05
+    await req('/api/transactions', {
+      method: 'POST',
+      body: JSON.stringify({
+        kind: 'standard',
+        accountId: checking.id,
+        date: '2026-06-01',
+        payee: 'Payroll',
+        amountCents: 200000,
+        categoryId: null,
+      }),
+    });
+    await req('/api/transactions', {
+      method: 'POST',
+      body: JSON.stringify({
+        kind: 'standard',
+        accountId: checking.id,
+        date: '2026-06-05',
+        payee: 'Corner Market',
+        amountCents: -4500,
+        categoryId: groceries.id,
+      }),
+    });
+    await req('/api/transactions', {
+      method: 'POST',
+      body: JSON.stringify({
+        kind: 'standard',
+        accountId: checking.id,
+        date: '2026-06-10',
+        payee: 'Fresh Foods',
+        amountCents: -5500,
+        categoryId: groceries.id,
+      }),
+    });
+    await req('/api/transactions', {
+      method: 'POST',
+      body: JSON.stringify({
+        kind: 'transfer',
+        fromAccountId: checking.id,
+        toAccountId: savings.id,
+        date: '2026-06-12',
+        amountCents: 50000,
+      }),
+    });
+    await req('/api/transactions', {
+      method: 'POST',
+      body: JSON.stringify({
+        kind: 'standard',
+        accountId: checking.id,
+        date: '2026-05-20',
+        payee: 'May Groceries',
+        amountCents: -3000,
+        categoryId: groceries.id,
+      }),
+    });
+
+    // Paginated GET /api/transactions returns full-filter Cashflow summary (excluding Transfer)
+    const paged = await req('/api/transactions?month=2026-06&limit=1&offset=0');
+    expect(paged.status).toBe(200);
+    expect(paged.json.transactions).toHaveLength(1);
+    expect(paged.json.total).toBe(5);
+    expect(paged.json.summary).toEqual({
+      mode: 'cashflow',
+      count: 3,
+      inflowCents: 200000,
+      outflowCents: 10000,
+      netCents: 190000,
+      transferVolumeCents: 0,
+    });
+
+    // Transfers-only GET /api/transactions switches to neutral transfer summary
+    const transfers = await req('/api/transactions?month=2026-06&transfersOnly=true');
+    expect(transfers.status).toBe(200);
+    expect(transfers.json.summary).toEqual({
+      mode: 'transfers',
+      count: 2,
+      inflowCents: 0,
+      outflowCents: 0,
+      netCents: 0,
+      transferVolumeCents: 50000,
+    });
+
+    // GET /api/transactions/export returns all matching rows for active filters (not paginated)
+    const exportRes = await app.request(
+      `/api/transactions/export?month=2026-06&categoryId=${groceries.id}`,
+    );
+    expect(exportRes.status).toBe(200);
+    expect(exportRes.headers.get('content-type')).toContain('text/csv');
+    expect(exportRes.headers.get('content-disposition')).toContain(
+      'filename="budgetapp-transactions-2026-06.csv"',
+    );
+    expect(exportRes.headers.get('x-export-count')).toBe('2');
+    expect(exportRes.headers.get('x-export-total')).toBe('2');
+    expect(exportRes.headers.get('x-export-truncated')).toBe('false');
+
+    const csv = await exportRes.text();
+    const lines = csv.split('\r\n');
+    expect(lines).toEqual([
+      'Date,Account,Payee,Category,Amount,Type,Notes',
+      '2026-06-10,Checking,Fresh Foods,Groceries,-55.00,Expense,',
+      '2026-06-05,Checking,Corner Market,Groceries,-45.00,Expense,',
+    ]);
+  });
 });
