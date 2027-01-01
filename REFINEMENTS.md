@@ -224,3 +224,65 @@ Actionable backlog of bugs, security/reliability hardening, UX/accessibility imp
 - [x] **Emit build artifacts for `@budgetapp/shared` and `@budgetapp/server` if deploying to production**
   - **Files:** `package.json`, `shared/package.json`, `shared/tsconfig.json`, `server/package.json`, `server/tsconfig.build.json`, `server/src/app.ts`
   - **Done:** `@budgetapp/shared` emits JS + `.d.ts` to `shared/dist/`, `@budgetapp/server` emits JS to `server/dist/`, Hono serves `client/dist/` with SPA fallback for non-`/api/*` routes, and root `npm start` runs the compiled Node server.
+
+---
+
+## 6. UI/UX Upgrade Roadmap
+
+Prioritized UI/UX upgrades scoped desktop-first with mobile parity (touch gestures deferred). All backend additions must keep `client/src/demo/handlers/` in sync for Demo Mode.
+
+### Wave 1 — Daily Workflow Speed & Cross-Navigation
+
+- [ ] **Inline quick-categorization on `/transactions`**
+  - **Behavior:** Clicking an `Uncategorized` or category pill on a single-category transaction row opens an inline category picker popover filtered to the row's sign (expense categories for outflows, income categories for inflows).
+  - **Invariants:** **Transfers** are non-categorizable (no picker). Clicking a **Category Split** badge opens `TransactionDrawer` so splits are never silently flattened.
+
+- [ ] **Bulk selection & bulk actions on `/transactions`**
+  - **Selection:** Scoped to currently loaded rows ("Select all N loaded"). On desktop, checkboxes appear on rows; on `< sm` mobile, checkboxes are tucked behind a `"Select"` mode toggle to keep narrow rows uncluttered.
+  - **Actions:** Sticky bulk action bar supporting `Categorize`, `Change Account`, and `Delete`.
+    - **Bulk Categorize:** Automatically skips **Transfers** and **Category Splits** (reporting skipped counts in a toast). Disabled with an inline hint (*"Select only expenses or only income to bulk-categorize"*) when categorizable rows contain mixed expense + income signs.
+    - **Bulk Change Account:** Automatically skips **Transfers** (preventing self-transfer collisions) and reports skipped counts.
+    - **Bulk Delete:** Opens `ConfirmDialog` explicitly stating how many paired **Transfer** peers will also be deleted.
+  - **API & Demo Mode:** Add atomic bulk mutation endpoint(s) in `server/src/routes/transactions.ts` + `ledgerService.ts` (and matching schemas in `shared/src/schemas.ts` and handlers in `client/src/demo/handlers/`).
+
+- [ ] **Filtered Cashflow summary strip & full-filter CSV export**
+  - **Summary strip:** Display `Inflow · Outflow · Net` above the Transactions list using server-computed totals across *all* rows matching the active filters (not just loaded pages). Strictly **Cashflow**-aligned: exclude **Transfers** by default; when the `Transfers` filter is active, show a neutral count + total transfer volume instead.
+  - **Export CSV:** Export all rows matching the active filters (up to a safe cap) rather than only the currently loaded infinite-scroll pages.
+  - **API & Demo Mode:** Return filtered summary totals from `GET /api/transactions` (or a dedicated summary/export endpoint) and mirror in Demo Mode.
+
+- [ ] **Quick-Add speed: Payee autocomplete & "Save & Add Another"**
+  - **Payee autocomplete:** Suggest the **Member**'s recent distinct payees as they type in `QuickAddModal`. Selecting a suggestion auto-fills Category *only if currently empty/untouched* (using that payee's most recent non-split, non-transfer transaction).
+  - **Save & Add Another:** Add a secondary submit action that keeps `Date`, `Account`, and `Mode` (Expense/Income/Transfer) sticky while clearing `Amount`, `Payee`, `Category`, `Splits`, and `Notes`.
+  - **API & Demo Mode:** Add a lightweight payee-suggestions endpoint (or query) scoped to `MemberWorkspace` and mirror in Demo Mode.
+
+- [ ] **Consistent action feedback toasts**
+  - Surface concise success toasts via `ToastProvider` on transaction create, update, bulk-edit, and delete (currently silent). Keep `ConfirmDialog` for destructive deletes (no soft-delete Undo).
+
+- [ ] **Clickable cross-navigation drilldowns**
+  - Make **Account** cards on `/accounts` link to `/transactions?accountId=...`.
+  - Make **Budget** category rows on `/budget` and **Budget Snapshot** rows on `/` link to `/transactions?categoryId=...&month=...`.
+  - Ensure inline limit inputs and action buttons stop click propagation so row navigation never collides with editing.
+
+- [ ] **Sidebar Member/Owner orientation & expanded keyboard shortcuts**
+  - **Sidebar:** Replace the outdated `"Local personal ledger"` subtitle with the signed-in **Member**'s display name, and add a subtle **Owner** link to `/owner/data` when `role === 'owner'` (hidden in Demo Mode).
+  - **Shortcuts:** Add `/` (focus search on `/transactions`), `[` / `]` (previous/next month on `/` and `/budget`), and `?` (shortcuts help modal), all guarded by `data-overlay-open` and editable-element checks.
+
+- [ ] **Mobile layout parity polish**
+  - On `< sm` `/transactions`, keep the Search input visible and collapse secondary filters (`Account`, `Category`, `Month`, pills) behind a `Filters (N)` toggle.
+  - On `< md`, hide redundant page-header `+ Add Transaction` buttons (the bottom tab bar already provides the center `+` FAB).
+
+### Parked — Wave 2 (Visual & Control Polish)
+
+- [ ] Searchable category combobox (with color dots) replacing native `<select>` across forms and filters; consistent month picker control.
+- [ ] Expose `Category.icon` and drag-and-drop / button reordering (`sortOrder`) for **Category Groups** and categories.
+- [ ] Add `Show archived categories` toggle and unarchive flow in `Settings → Categories`.
+- [ ] Guided 3-step first-run onboarding checklist for new **Members** (add **Account** → review starter budget → import or log a transaction).
+- [ ] Richer **Owner** visibility in `Settings → Household` (last backup timestamp, per-**Member** account/transaction counts).
+
+### Parked — Wave 3 (Insights, Charts & Mobile Gestures)
+
+- [ ] Day-of-month burn-rate pacing tick on `BudgetProgressBar` for the current month.
+- [ ] Clickable chart drilldowns in `TrendsPage` (click a month bar or category point → filtered Transactions).
+- [ ] Additional Trends ranges (`3M`, `YTD`), **Net Balance** over time chart, and **Budget vs. Actual** historical comparison.
+- [ ] Overdue / due-soon / logged status badges and quick `+ Add recurring` CTA on Overview's Upcoming Bills card.
+- [ ] Mobile touch gestures (swipe-to-dismiss bottom sheets, swipe actions on transaction rows).
