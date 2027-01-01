@@ -304,7 +304,11 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
                   overview.budgetSnapshot.map((cat) => {
                     const isOver = cat.remainingCents < 0;
                     return (
-                      <div key={cat.id} className="px-4 py-3.5 sm:px-5 space-y-2">
+                      <Link
+                        key={cat.id}
+                        to={buildTransactionsHref({ categoryId: cat.id, month })}
+                        className="block px-4 py-3.5 sm:px-5 space-y-2 transition-colors hover:bg-surface-subtle/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sage"
+                      >
                         <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-2 text-sm">
                           <div className="flex items-center gap-2 min-w-0">
                             <span
@@ -342,7 +346,7 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
                           limitCents={cat.effectiveLimitCents}
                           heightClass="h-1.5"
                         />
-                      </div>
+                      </Link>
                     );
                   })
                 )}

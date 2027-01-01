@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Check, FolderPlus, Pencil, Plus, RefreshCw, RotateCcw, X } from 'lucide-react';
 import {
   centsToInputString,
@@ -27,6 +27,7 @@ import { Badge, Button, Card, DEFAULT_CATEGORY_COLOR, QueryErrorState } from '..
 import { PageSkeleton } from '../components/Skeletons';
 import { useToast } from '../components/ToastProvider';
 import { buildBudgetAllocationItems } from '../lib/donutChart';
+import { buildTransactionsHref } from '../lib/transactionFilters';
 
 export function BudgetPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -319,18 +320,32 @@ export function BudgetPage() {
                   {group.categories.map((cat) => {
                     const isEditing = editingLimitCatId === cat.id;
                     const isOver = cat.remainingCents < 0;
+                    const transactionsHref = buildTransactionsHref({
+                      categoryId: cat.id,
+                      month,
+                    });
 
                     return (
-                      <div key={cat.id} className="px-4 py-3.5 sm:px-5 sm:py-4 space-y-2.5">
+                      <div
+                        key={cat.id}
+                        className={`relative px-4 py-3.5 sm:px-5 sm:py-4 space-y-2.5 transition-colors ${
+                          isEditing ? '' : 'hover:bg-surface-subtle/40'
+                        }`}
+                      >
                         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3">
                           <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 min-w-0">
                             <span
                               className="h-2.5 w-2.5 shrink-0 rounded-full"
                               style={{ backgroundColor: cat.color ?? DEFAULT_CATEGORY_COLOR }}
                             />
-                            <span className="text-sm font-medium text-ink break-words sm:truncate">
+                            <Link
+                              to={transactionsHref}
+                              className={`text-sm font-medium text-ink break-words sm:truncate rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage focus-visible:ring-offset-2 ${
+                                isEditing ? '' : "after:absolute after:inset-0 after:content-['']"
+                              }`}
+                            >
                               {cat.name}
-                            </span>
+                            </Link>
 
                             {cat.rolloverEnabled && (
                               <Badge tone="sage" className="tabular-nums">
@@ -346,9 +361,12 @@ export function BudgetPage() {
                                 <Badge tone="neutral">Custom limit</Badge>
                                 <button
                                   type="button"
-                                  onClick={() => handleClearOverride(cat.id)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleClearOverride(cat.id);
+                                  }}
                                   disabled={clearOverride.isPending}
-                                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer disabled:opacity-50 sm:h-auto sm:w-auto sm:p-1"
+                                  className="relative z-10 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-subtle hover:text-ink cursor-pointer disabled:opacity-50 sm:h-auto sm:w-auto sm:p-1"
                                   title="Reset to default monthly limit"
                                   aria-label={`Reset ${cat.name} to default monthly limit`}
                                 >
@@ -359,8 +377,11 @@ export function BudgetPage() {
 
                             <button
                               type="button"
-                              onClick={() => openEditCategory(cat)}
-                              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-muted/70 hover:bg-surface-subtle hover:text-ink cursor-pointer sm:h-auto sm:w-auto sm:p-1"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openEditCategory(cat);
+                              }}
+                              className="relative z-10 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-muted/70 hover:bg-surface-subtle hover:text-ink cursor-pointer sm:h-auto sm:w-auto sm:p-1"
                               title="Edit category settings"
                               aria-label={`Edit ${cat.name} category`}
                             >
@@ -372,11 +393,12 @@ export function BudgetPage() {
                           <div className="flex items-center justify-between gap-3 text-sm tabular-nums sm:justify-end sm:gap-4">
                             {isEditing ? (
                               <form
+                                onClick={(e) => e.stopPropagation()}
                                 onSubmit={(e: React.FormEvent) => {
                                   e.preventDefault();
                                   commitInlineEdit(cat.id);
                                 }}
-                                className="flex w-full flex-wrap items-center gap-2 sm:w-auto"
+                                className="relative z-10 flex w-full flex-wrap items-center gap-2 sm:w-auto"
                               >
                                 <input
                                   inputMode="decimal"
@@ -407,7 +429,10 @@ export function BudgetPage() {
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={cancelInlineEdit}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    cancelInlineEdit();
+                                  }}
                                   className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-subtle cursor-pointer sm:h-auto sm:w-auto sm:p-1.5"
                                   title="Cancel"
                                   aria-label="Cancel editing limit"
@@ -424,8 +449,11 @@ export function BudgetPage() {
                                   <span className="text-ink-muted">/</span>
                                   <button
                                     type="button"
-                                    onClick={() => startInlineEdit(cat)}
-                                    className="inline-flex min-h-[44px] items-center rounded-lg px-2.5 py-1.5 text-ink-muted hover:bg-surface-subtle hover:text-ink transition-colors cursor-pointer underline decoration-dotted underline-offset-4 sm:min-h-0 sm:px-1.5 sm:py-0.5"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      startInlineEdit(cat);
+                                    }}
+                                    className="relative z-10 inline-flex min-h-[44px] items-center rounded-lg px-2.5 py-1.5 text-ink-muted hover:bg-surface-subtle hover:text-ink transition-colors cursor-pointer underline decoration-dotted underline-offset-4 sm:min-h-0 sm:px-1.5 sm:py-0.5"
                                     title="Click to edit monthly limit"
                                   >
                                     {formatCents(cat.limitCents, currency, locale)}
@@ -469,9 +497,10 @@ export function BudgetPage() {
               </div>
               <div className="divide-y divide-border-soft">
                 {incomeGroups.flatMap((g) => g.categories).map((cat) => (
-                  <div
+                  <Link
                     key={cat.id}
-                    className="flex items-center justify-between gap-3 px-4 py-3 text-sm sm:px-5"
+                    to={buildTransactionsHref({ categoryId: cat.id, month })}
+                    className="flex items-center justify-between gap-3 px-4 py-3 text-sm transition-colors hover:bg-surface-subtle/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-sage sm:px-5"
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
                       <span
@@ -483,7 +512,7 @@ export function BudgetPage() {
                     <span className="shrink-0 font-medium tabular-nums text-sage">
                       {formatCents(cat.spentCents, currency, locale, { showSign: true })}
                     </span>
-                  </div>
+                  </Link>
                 ))}
               </div>
             </Card>
