@@ -593,4 +593,54 @@ describe('BudgetApp Phase 1 API', () => {
     expect(byUncat.json.total).toBe(1);
     expect(byUncat.json.transactions[0].payee).toBe('Uncat Inside');
   });
+
+  it('returns recent distinct payee suggestions from GET /api/transactions/payees scoped to Member', async () => {
+    const { json: checking } = await req('/api/accounts', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Checking',
+        type: 'checking',
+        openingBalanceCents: 100000,
+        openingBalanceDate: '2026-01-01',
+      }),
+    });
+    const { json: groups } = await req('/api/categories');
+    const groceries = groups
+      .flatMap((g: { categories: { id: string; name: string }[] }) => g.categories)
+      .find((c: { name: string }) => c.name === 'Groceries');
+
+    await req('/api/transactions', {
+      method: 'POST',
+      body: JSON.stringify({
+        kind: 'standard',
+        accountId: checking.id,
+        date: '2026-03-05',
+        payee: 'Trader Joes',
+        amountCents: -6200,
+        categoryId: groceries.id,
+      }),
+    });
+    await req('/api/transactions', {
+      method: 'POST',
+      body: JSON.stringify({
+        kind: 'standard',
+        accountId: checking.id,
+        date: '2026-03-06',
+        payee: 'Blue Bottle Coffee',
+        amountCents: -650,
+        categoryId: null,
+      }),
+    });
+
+    const { status, json } = await req('/api/transactions/payees?search=trader&limit=5');
+    expect(status).toBe(200);
+    expect(json).toEqual([
+      {
+        payee: 'Trader Joes',
+        categoryId: groceries.id,
+        categoryName: 'Groceries',
+        lastUsedDate: '2026-03-05',
+      },
+    ]);
+  });
 });

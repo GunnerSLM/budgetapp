@@ -54,7 +54,7 @@ export function Button({
 export function Input({
   className = '',
   ...props
-}: React.InputHTMLAttributes<HTMLInputElement>) {
+}: React.ComponentProps<'input'>) {
   return (
     <input
       className={`w-full rounded-xl border border-border-soft bg-surface px-3 py-2 text-sm text-ink placeholder:text-ink-muted/70 focus:border-sage focus:outline-none focus:ring-2 focus:ring-sage/15 ${className}`}

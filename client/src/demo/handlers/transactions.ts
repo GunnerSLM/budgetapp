@@ -2,6 +2,7 @@ import {
   createTransactionSchema,
   findAccountSplitAllocationIssues,
   updateTransactionSchema,
+  type PayeeSuggestion,
   type TransactionDetail,
   type TransactionSplitInput,
 } from '@budgetapp/shared';
@@ -134,6 +135,74 @@ export function listDemoTransactions(
   };
 }
 
+function listDemoPayeeSuggestions(
+  state: DemoState,
+  options: { search?: string; limit?: number } = {},
+): PayeeSuggestion[] {
+  const rawLimit = options.limit ?? 10;
+  const limit = Math.max(
+    1,
+    Math.min(Number.isFinite(rawLimit) && rawLimit > 0 ? Math.trunc(rawLimit) : 10, 50),
+  );
+  const searchLower = options.search?.trim().toLowerCase() ?? '';
+  const categoryNameById = new Map(state.categories.map((c) => [c.id, c.name]));
+
+  const sorted = state.transactions
+    .filter((tx) => {
+      if (tx.isTransfer) return false;
+      const trimmed = tx.payee.trim();
+      if (!trimmed) return false;
+      if (searchLower && !trimmed.toLowerCase().includes(searchLower)) return false;
+      return true;
+    })
+    .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
+
+  const seen = new Map<
+    string,
+    {
+      payee: string;
+      lastUsedDate: string;
+      resolvedCategory: boolean;
+      categoryId: string | null;
+    }
+  >();
+  let unresolvedCount = 0;
+
+  for (const tx of sorted) {
+    const trimmed = tx.payee.trim();
+    const key = trimmed.toLowerCase();
+    const isSplit = tx.splits.length > 0;
+
+    const entry = seen.get(key);
+    if (!entry) {
+      if (seen.size >= limit) continue;
+      const resolvedCategory = !isSplit;
+      seen.set(key, {
+        payee: trimmed,
+        lastUsedDate: tx.date,
+        resolvedCategory,
+        categoryId: resolvedCategory ? (tx.categoryId ?? null) : null,
+      });
+      if (!resolvedCategory) unresolvedCount++;
+    } else if (!entry.resolvedCategory && !isSplit) {
+      entry.resolvedCategory = true;
+      entry.categoryId = tx.categoryId ?? null;
+      unresolvedCount--;
+    }
+
+    if (seen.size >= limit && unresolvedCount === 0) {
+      break;
+    }
+  }
+
+  return Array.from(seen.values()).map((entry) => ({
+    payee: entry.payee,
+    categoryId: entry.categoryId,
+    categoryName: entry.categoryId ? (categoryNameById.get(entry.categoryId) ?? null) : null,
+    lastUsedDate: entry.lastUsedDate,
+  }));
+}
+
 export const transactionHandlers: DemoRouteHandler[] = [
   {
     method: 'GET',
@@ -155,6 +224,18 @@ export const transactionHandlers: DemoRouteHandler[] = [
         transfersOnly: req.query.get('transfersOnly') === 'true',
         limit: Number.isFinite(parsedLimit) ? parsedLimit : undefined,
         offset: Number.isFinite(parsedOffset) ? parsedOffset : undefined,
+      });
+    },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/transactions\/payees$/,
+    handle(ctx, req) {
+      const limitParam = req.query.get('limit');
+      const parsedLimit = limitParam ? Number.parseInt(limitParam, 10) : undefined;
+      return listDemoPayeeSuggestions(ctx.store.getState(), {
+        search: req.query.get('search') ?? undefined,
+        limit: Number.isFinite(parsedLimit) ? parsedLimit : undefined,
       });
     },
   },

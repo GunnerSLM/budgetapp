@@ -4,6 +4,7 @@ import {
   parseCurrencyToCents,
   type AccountWithBalance,
   type CategoryGroupWithCategories,
+  type PayeeSuggestion,
 } from '@budgetapp/shared';
 import {
   changeTransferFromAccount,
@@ -61,6 +62,11 @@ export interface TransactionFormProps {
   extraContent?: React.ReactNode;
   autoFocusAmount?: boolean;
   amountColWidth?: string;
+  formRef?: React.RefObject<HTMLFormElement | null>;
+  amountInputRef?: React.RefObject<HTMLInputElement | null>;
+  payeeSuggestions?: PayeeSuggestion[];
+  onSelectPayeeSuggestion?: (suggestion: PayeeSuggestion) => void;
+  onCategoryTouched?: () => void;
 }
 
 export function TransactionForm({
@@ -78,13 +84,30 @@ export function TransactionForm({
   extraContent,
   autoFocusAmount = false,
   amountColWidth = '100px',
+  formRef,
+  amountInputRef,
+  payeeSuggestions,
+  onSelectPayeeSuggestion,
+  onCategoryTouched,
 }: TransactionFormProps) {
   const [catModalOpen, setCatModalOpen] = useState(false);
+  const [payeeDropdownOpen, setPayeeDropdownOpen] = useState(false);
+  const [activeSuggestionIdx, setActiveSuggestionIdx] = useState(-1);
 
   const { groupsForMode, relevantGroups } = useMemo(
     () => filterCategoryGroupsForMode(categoryGroups, state.mode),
     [categoryGroups, state.mode],
   );
+
+  const relevantCategoryIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const g of relevantGroups) {
+      for (const c of g.categories) {
+        ids.add(c.id);
+      }
+    }
+    return ids;
+  }, [relevantGroups]);
 
   const totalAbsCents = useMemo(() => {
     const parsed = parseCurrencyToCents(state.amount);
@@ -97,6 +120,14 @@ export function TransactionForm({
   const canAccountSplit = variant === 'create' && !isTransfer && accounts.length >= 2;
   const isAccountSplitActive = canAccountSplit && state.isAccountSplit;
   const config = VARIANT_CONFIG[variant];
+  const hasPayeeAutocomplete = payeeSuggestions !== undefined && !isTransfer;
+  const suggestions = hasPayeeAutocomplete ? payeeSuggestions : [];
+  const showPayeeListbox = hasPayeeAutocomplete && payeeDropdownOpen && suggestions.length > 0;
+  const payeeListboxId = `${idPrefix}-payee-listbox`;
+  const clampedActiveIdx =
+    activeSuggestionIdx >= 0 && activeSuggestionIdx < suggestions.length
+      ? activeSuggestionIdx
+      : -1;
 
   const setField = <K extends keyof TransactionFormState>(
     key: K,
@@ -105,9 +136,34 @@ export function TransactionForm({
     onChange((prev) => ({ ...prev, [key]: value }));
   };
 
+  const handleSelectSuggestion = (suggestion: PayeeSuggestion) => {
+    onSelectPayeeSuggestion?.(suggestion);
+    setPayeeDropdownOpen(false);
+    setActiveSuggestionIdx(-1);
+  };
+
+  const handlePayeeKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!showPayeeListbox) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setActiveSuggestionIdx((prev) => (prev + 1) % suggestions.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActiveSuggestionIdx((prev) => (prev <= 0 ? suggestions.length - 1 : prev - 1));
+    } else if (e.key === 'Enter' && clampedActiveIdx >= 0) {
+      e.preventDefault();
+      handleSelectSuggestion(suggestions[clampedActiveIdx]);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      setPayeeDropdownOpen(false);
+      setActiveSuggestionIdx(-1);
+    }
+  };
+
   return (
     <>
-      <form onSubmit={onSubmit} className="space-y-4">
+      <form ref={formRef} onSubmit={onSubmit} className="space-y-4">
         {isTransferEdit && (
           <div className="flex items-center gap-2 rounded-xl bg-surface-subtle px-3.5 py-2.5 text-xs text-ink-muted">
             <ArrowLeftRight className="h-4 w-4 shrink-0 text-sage" />
@@ -148,6 +204,7 @@ export function TransactionForm({
           <div>
             <Label htmlFor={`${idPrefix}-amount`}>Amount</Label>
             <Input
+              ref={amountInputRef}
               id={`${idPrefix}-amount`}
               inputMode="decimal"
               value={state.amount}
@@ -259,17 +316,85 @@ export function TransactionForm({
           </div>
         ) : null}
 
-        <div>
+        <div className="relative">
           <Label htmlFor={`${idPrefix}-payee`}>
             {isTransferCreate ? 'Description (optional)' : 'Payee'}
           </Label>
           <Input
             id={`${idPrefix}-payee`}
             value={state.payee}
-            onChange={(e) => setField('payee', e.target.value)}
+            onChange={(e) => {
+              setField('payee', e.target.value);
+              if (hasPayeeAutocomplete) {
+                setPayeeDropdownOpen(true);
+                setActiveSuggestionIdx(-1);
+              }
+            }}
+            onFocus={() => {
+              if (hasPayeeAutocomplete) {
+                setPayeeDropdownOpen(true);
+              }
+            }}
+            onBlur={() => {
+              setPayeeDropdownOpen(false);
+              setActiveSuggestionIdx(-1);
+            }}
+            onKeyDown={handlePayeeKeyDown}
             placeholder={variant === 'create' ? CREATE_PAYEE_PLACEHOLDERS[state.mode] : undefined}
             required={!isTransferCreate}
+            {...(hasPayeeAutocomplete
+              ? {
+                  role: 'combobox',
+                  'aria-autocomplete': 'list' as const,
+                  'aria-expanded': showPayeeListbox,
+                  'aria-controls': payeeListboxId,
+                  'aria-activedescendant':
+                    clampedActiveIdx >= 0 ? `${payeeListboxId}-opt-${clampedActiveIdx}` : undefined,
+                  autoComplete: 'off',
+                }
+              : {})}
           />
+          {showPayeeListbox && (
+            <ul
+              id={payeeListboxId}
+              role="listbox"
+              aria-label="Recent payees"
+              className="absolute z-20 mt-1 max-h-52 w-full overflow-y-auto rounded-xl border border-border-soft bg-surface p-1 shadow-lg"
+            >
+              {suggestions.map((suggestion, idx) => {
+                const isActive = idx === clampedActiveIdx;
+                const showCategoryHint =
+                  suggestion.categoryName &&
+                  suggestion.categoryId &&
+                  relevantCategoryIds.has(suggestion.categoryId);
+                return (
+                  <li
+                    key={`${suggestion.payee}-${idx}`}
+                    id={`${payeeListboxId}-opt-${idx}`}
+                    role="option"
+                    aria-selected={isActive}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      handleSelectSuggestion(suggestion);
+                    }}
+                    onMouseEnter={() => setActiveSuggestionIdx(idx)}
+                    className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm cursor-pointer transition-colors ${
+                      isActive
+                        ? 'bg-surface-subtle text-ink'
+                        : 'text-ink hover:bg-surface-subtle'
+                    }`}
+                  >
+                    <span className="truncate font-medium">{suggestion.payee}</span>
+                    {showCategoryHint && (
+                      <span className="shrink-0 rounded-md bg-surface-subtle px-1.5 py-0.5 text-[11px] text-ink-muted">
+                        {suggestion.categoryName}
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
 
         {!isTransfer && (
@@ -294,7 +419,10 @@ export function TransactionForm({
                   id={`${idPrefix}-category`}
                   groups={relevantGroups}
                   value={state.categoryId}
-                  onChange={(e) => setField('categoryId', e.target.value)}
+                  onChange={(e) => {
+                    onCategoryTouched?.();
+                    setField('categoryId', e.target.value);
+                  }}
                 />
                 {relevantGroups.length === 0 && (
                   <div className="mt-1.5 flex items-center justify-between gap-2 rounded-lg bg-surface-subtle px-2.5 py-2 text-xs text-ink-muted">
@@ -357,6 +485,7 @@ export function TransactionForm({
         groups={groupsForMode}
         defaultGroupId={groupsForMode[0]?.id}
         onCreated={(created) => {
+          onCategoryTouched?.();
           onChange((prev) => (prev.isSplit ? prev : { ...prev, categoryId: created.id }));
         }}
       />

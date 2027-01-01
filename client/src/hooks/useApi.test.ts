@@ -21,6 +21,7 @@ function createSeededQueryClient() {
     trends6: queryKeys.trends.range(6, '2026-12'),
     trendsDefault: queryKeys.trends.range(12),
     transactions: queryKeys.transactions.infinite({ month: '2026-12' }, 50),
+    payeeSuggestions: queryKeys.transactions.payees('trader', 8),
     rules: queryKeys.rules,
     recurring: queryKeys.recurring,
     importProfiles: queryKeys.importProfiles,
@@ -58,6 +59,11 @@ describe('queryKeys', () => {
       { accountId: 'acc-1' },
       50,
     ]);
+    expect(queryKeys.transactions.payees('trader', 8)).toEqual([
+      'transactions',
+      'payees',
+      { search: 'trader', limit: 8 },
+    ]);
     expect(queryKeys.rules).toEqual(['rules']);
     expect(queryKeys.recurring).toEqual(['recurring']);
     expect(queryKeys.importProfiles).toEqual(['import-profiles']);
@@ -78,6 +84,7 @@ describe('centralized cache invalidation helpers', () => {
     await invalidateFinancialViews(qc);
 
     expect(qc.getQueryState(keys.transactions)?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(keys.payeeSuggestions)?.isInvalidated).toBe(true);
     expect(qc.getQueryState(keys.accountsActive)?.isInvalidated).toBe(true);
     expect(qc.getQueryState(keys.accountsAll)?.isInvalidated).toBe(true);
     expect(qc.getQueryState(keys.budgetMonth)?.isInvalidated).toBe(true);
@@ -101,6 +108,7 @@ describe('centralized cache invalidation helpers', () => {
 
     expect(qc.getQueryState(keys.categoriesActive)?.isInvalidated).toBe(true);
     expect(qc.getQueryState(keys.transactions)?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(keys.payeeSuggestions)?.isInvalidated).toBe(true);
     expect(qc.getQueryState(keys.accountsActive)?.isInvalidated).toBe(true);
     expect(qc.getQueryState(keys.budgetMonth)?.isInvalidated).toBe(true);
     expect(qc.getQueryState(keys.overviewMonth)?.isInvalidated).toBe(true);

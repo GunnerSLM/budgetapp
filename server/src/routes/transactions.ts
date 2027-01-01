@@ -6,6 +6,7 @@ import {
   createTransaction,
   deleteTransaction,
   getTransaction,
+  listPayeeSuggestions,
   listTransactions,
   updateTransaction,
 } from '../services/ledgerService.js';
@@ -32,6 +33,16 @@ export function createTransactionsRoutes() {
     });
 
     return c.json(result);
+  });
+
+  app.get('/payees', (c) => {
+    const ws = c.get('workspace');
+    const limitParam = c.req.query('limit');
+    const suggestions = listPayeeSuggestions(ws, {
+      search: c.req.query('search'),
+      limit: limitParam !== undefined ? Number(limitParam) : undefined,
+    });
+    return c.json(suggestions);
   });
 
   app.get('/:id', (c) => {

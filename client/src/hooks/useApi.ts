@@ -30,6 +30,7 @@ import {
   type Member,
   type MonthlyBudgetResponse,
   type OverviewResponse,
+  type PayeeSuggestion,
   type RecurringItemDetail,
   type SetMonthlyBudgetInput,
   type Settings,
@@ -75,6 +76,8 @@ export const queryKeys = {
     all: ['transactions'] as const,
     infinite: (filters: TransactionFilterFields, pageSize: number) =>
       ['transactions', 'infinite', filters, pageSize] as const,
+    payees: (search: string, limit: number) =>
+      ['transactions', 'payees', { search, limit }] as const,
   },
   rules: ['rules'] as const,
   recurring: ['recurring'] as const,
@@ -473,6 +476,26 @@ export function useInfiniteTransactions(
       const loaded = allPages.reduce((sum, p) => sum + p.transactions.length, 0);
       return loaded < lastPage.total ? loaded : undefined;
     },
+  });
+}
+
+export function usePayeeSuggestions(
+  search: string,
+  options?: { enabled?: boolean; limit?: number },
+) {
+  const trimmed = search.trim();
+  const limit = options?.limit ?? 8;
+  return useQuery({
+    queryKey: queryKeys.transactions.payees(trimmed, limit),
+    queryFn: () => {
+      const qs = buildQueryString([
+        ['search', trimmed || undefined],
+        ['limit', limit],
+      ]);
+      return request<PayeeSuggestion[]>(`/api/transactions/payees${qs ? `?${qs}` : ''}`);
+    },
+    enabled: options?.enabled ?? true,
+    placeholderData: (prev) => prev,
   });
 }
 

@@ -305,6 +305,13 @@ const transactionSchema = z.object({
 });
 export type TransactionDetail = z.infer<typeof transactionSchema>;
 
+export interface PayeeSuggestion {
+  payee: string;
+  categoryId: string | null;
+  categoryName: string | null;
+  lastUsedDate: string;
+}
+
 const createStandardTransactionSchema = z
   .object({
     kind: z.literal('standard').default('standard'),
