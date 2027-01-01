@@ -14,10 +14,12 @@ import {
   formatCents,
   formatDisplayDate,
   type TransactionDetail,
+  type TransactionsSummary,
 } from '@budgetapp/shared';
 import {
   useAccounts,
   useCategories,
+  useExportTransactionsCsv,
   useInfiniteTransactions,
   useSettings,
 } from '../hooks/useApi';
@@ -26,7 +28,6 @@ import {
   formatDateRangeChipLabel,
   groupTransactionsByDate,
   parseTransactionFilters,
-  serializeTransactionsCsv,
   updateTransactionFilterParams,
 } from '../lib/transactionFilters';
 import { triggerBrowserDownload } from '../lib/browserDownload';
@@ -34,10 +35,93 @@ import { TransactionDrawer } from '../components/TransactionDrawer';
 import { ImportModal } from '../components/ImportModal';
 import { CategorySelect } from '../components/CategorySelect';
 import { PageSkeleton } from '../components/Skeletons';
+import { useToast } from '../components/ToastProvider';
 import { Badge, Button, Card, Input, QueryErrorState, Select } from '../components/ui';
 
-function downloadCsvFile(csv: string, filename: string) {
-  triggerBrowserDownload(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), filename);
+function TransactionsSummaryStrip({
+  summary,
+  totalCount,
+  currency,
+  locale,
+}: {
+  summary: TransactionsSummary;
+  totalCount: number;
+  currency: string;
+  locale: string;
+}) {
+  if (summary.mode === 'transfers') {
+    return (
+      <section aria-label="Filtered Transfers summary">
+        <Card className="px-4 py-3 sm:px-5">
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5">
+              <div className="flex items-baseline gap-2">
+                <span className="text-xs font-medium text-ink-muted">Transfers</span>
+                <span className="text-sm font-semibold tabular-nums text-ink">
+                  {summary.count} transfer {summary.count === 1 ? 'row' : 'rows'}
+                </span>
+              </div>
+              <div className="flex items-baseline gap-2">
+                <span className="text-xs font-medium text-ink-muted">Transfer Volume</span>
+                <span className="text-sm font-semibold tabular-nums text-ink">
+                  {formatCents(summary.transferVolumeCents, currency, locale)}
+                </span>
+              </div>
+            </div>
+            <span className="text-xs text-ink-muted">Excluded from Cashflow</span>
+          </div>
+        </Card>
+      </section>
+    );
+  }
+
+  const excludedTransferCount = Math.max(0, totalCount - summary.count);
+
+  return (
+    <section aria-label="Filtered Cashflow summary">
+      <Card className="px-4 py-3 sm:px-5">
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5">
+            <div className="flex items-baseline gap-2">
+              <span className="text-xs font-medium text-ink-muted">Inflow</span>
+              <span
+                className={`text-sm font-semibold tabular-nums ${
+                  summary.inflowCents > 0 ? 'text-sage' : 'text-ink'
+                }`}
+              >
+                {formatCents(summary.inflowCents, currency, locale)}
+              </span>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <span className="text-xs font-medium text-ink-muted">Outflow</span>
+              <span className="text-sm font-semibold tabular-nums text-ink">
+                {formatCents(summary.outflowCents, currency, locale)}
+              </span>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <span className="text-xs font-medium text-ink-muted">Net</span>
+              <span
+                className={`text-sm font-semibold tabular-nums ${
+                  summary.netCents > 0
+                    ? 'text-sage'
+                    : summary.netCents < 0
+                      ? 'text-terracotta'
+                      : 'text-ink'
+                }`}
+              >
+                {formatCents(summary.netCents, currency, locale, { showSign: true })}
+              </span>
+            </div>
+          </div>
+          <span className="text-xs text-ink-muted tabular-nums">
+            {excludedTransferCount > 0
+              ? `Cashflow · excludes ${excludedTransferCount} transfer ${excludedTransferCount === 1 ? 'row' : 'rows'}`
+              : 'Cashflow · excludes Transfers'}
+          </span>
+        </div>
+      </Card>
+    </section>
+  );
 }
 
 export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {
@@ -82,9 +166,33 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchInput]);
 
+  const { showToast } = useToast();
+  const exportCsv = useExportTransactionsCsv();
   const { data: accounts = [] } = useAccounts(true);
   const { data: categoryGroups = [] } = useCategories(false);
   const { data: settings } = useSettings();
+  const activeQueryFilters = useMemo(
+    () => ({
+      month: month || undefined,
+      startDate: startDate || undefined,
+      endDate: endDate || undefined,
+      accountId: accountId || undefined,
+      categoryId: categoryId || undefined,
+      search: debouncedSearch || undefined,
+      uncategorizedOnly,
+      transfersOnly,
+    }),
+    [
+      month,
+      startDate,
+      endDate,
+      accountId,
+      categoryId,
+      debouncedSearch,
+      uncategorizedOnly,
+      transfersOnly,
+    ],
+  );
   const {
     data,
     isLoading,
@@ -94,16 +202,7 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
     hasNextPage,
     isFetchingNextPage,
     fetchNextPage,
-  } = useInfiniteTransactions({
-    month: month || undefined,
-    startDate: startDate || undefined,
-    endDate: endDate || undefined,
-    accountId: accountId || undefined,
-    categoryId: categoryId || undefined,
-    search: debouncedSearch || undefined,
-    uncategorizedOnly,
-    transfersOnly,
-  });
+  } = useInfiniteTransactions(activeQueryFilters);
 
   const currency = settings?.currencyCode ?? 'USD';
   const locale = settings?.locale ?? 'en-US';
@@ -112,6 +211,22 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
     [data],
   );
   const totalCount = data?.pages[0]?.total ?? 0;
+  const summary = data?.pages[0]?.summary;
+
+  const handleExportCsv = async () => {
+    try {
+      const result = await exportCsv.mutateAsync(activeQueryFilters);
+      triggerBrowserDownload(result.blob, result.filename);
+      if (result.truncated && result.exportedCount !== null && result.totalCount !== null) {
+        showToast(
+          `Exported ${result.exportedCount.toLocaleString(locale)} of ${result.totalCount.toLocaleString(locale)} matching transactions (export limit reached).`,
+          'info',
+        );
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to export CSV');
+    }
+  };
 
   const groupedByDate = useMemo(() => groupTransactionsByDate(transactions), [transactions]);
 
@@ -137,19 +252,15 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {transactions.length > 0 && (
+          {totalCount > 0 && (
             <Button
               variant="secondary"
               className="min-h-[44px] flex-1 whitespace-nowrap sm:min-h-0 sm:flex-initial"
-              onClick={() =>
-                downloadCsvFile(
-                  serializeTransactionsCsv(transactions),
-                  `budgetapp-transactions${month ? `-${month}` : ''}.csv`,
-                )
-              }
+              onClick={handleExportCsv}
+              disabled={exportCsv.isPending}
             >
               <Download className="h-4 w-4" />
-              Export CSV
+              {exportCsv.isPending ? 'Exporting...' : 'Export CSV'}
             </Button>
           )}
           <Button
@@ -266,6 +377,16 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
           )}
         </div>
       </Card>
+
+      {/* Filtered summary strip */}
+      {!isError && !isLoading && summary && totalCount > 0 && (
+        <TransactionsSummaryStrip
+          summary={summary}
+          totalCount={totalCount}
+          currency={currency}
+          locale={locale}
+        />
+      )}
 
       {/* Transaction list */}
       {isError ? (

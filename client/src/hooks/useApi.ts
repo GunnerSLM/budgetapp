@@ -6,6 +6,7 @@ import {
   type QueryClient,
 } from '@tanstack/react-query';
 import {
+  buildTransactionsCsvFilename,
   todayIsoDate,
   type AccountWithBalance,
   type CategorizationRuleDetail,
@@ -26,6 +27,7 @@ import {
   type ImportPreviewRequest,
   type ImportPreviewResponse,
   type ImportProfileDetail,
+  type ListTransactionsResponse,
   type LogRecurringInput,
   type Member,
   type MonthlyBudgetResponse,
@@ -445,6 +447,24 @@ export function useTrends(months: 6 | 12, endMonth?: string) {
 
 // --- Transactions ---
 
+function buildTransactionFilterQueryString(
+  filters: TransactionFilterFields,
+  pagination?: { limit: number; offset: number },
+): string {
+  return buildQueryString([
+    ['month', filters.month],
+    ['startDate', filters.startDate],
+    ['endDate', filters.endDate],
+    ['accountId', filters.accountId],
+    ['categoryId', filters.categoryId],
+    ['search', filters.search],
+    ['uncategorizedOnly', filters.uncategorizedOnly],
+    ['transfersOnly', filters.transfersOnly],
+    ['limit', pagination?.limit],
+    ['offset', pagination?.offset],
+  ]);
+}
+
 export function useInfiniteTransactions(
   filters: TransactionFilterFields = {},
   pageSize = 50,
@@ -453,25 +473,40 @@ export function useInfiniteTransactions(
     queryKey: queryKeys.transactions.infinite(filters, pageSize),
     initialPageParam: 0,
     queryFn: ({ pageParam }) => {
-      const qs = buildQueryString([
-        ['month', filters.month],
-        ['startDate', filters.startDate],
-        ['endDate', filters.endDate],
-        ['accountId', filters.accountId],
-        ['categoryId', filters.categoryId],
-        ['search', filters.search],
-        ['uncategorizedOnly', filters.uncategorizedOnly],
-        ['transfersOnly', filters.transfersOnly],
-        ['limit', pageSize],
-        ['offset', pageParam],
-      ]);
-      return request<{ transactions: TransactionDetail[]; total: number }>(
+      const qs = buildTransactionFilterQueryString(filters, {
+        limit: pageSize,
+        offset: pageParam,
+      });
+      return request<ListTransactionsResponse>(
         `/api/transactions${qs ? `?${qs}` : ''}`,
       );
     },
     getNextPageParam: (lastPage, allPages) => {
       const loaded = allPages.reduce((sum, p) => sum + p.transactions.length, 0);
       return loaded < lastPage.total ? loaded : undefined;
+    },
+  });
+}
+
+export function useExportTransactionsCsv() {
+  return useMutation({
+    mutationFn: async (filters: TransactionFilterFields) => {
+      const qs = buildTransactionFilterQueryString(filters);
+      const fallbackFilename = buildTransactionsCsvFilename(filters.month);
+      const result = await downloadFile(
+        `/api/transactions/export${qs ? `?${qs}` : ''}`,
+        fallbackFilename,
+      );
+      const exportedCount = Number.parseInt(result.headers['x-export-count'] ?? '', 10);
+      const totalCount = Number.parseInt(result.headers['x-export-total'] ?? '', 10);
+      const truncated = result.headers['x-export-truncated'] === 'true';
+      return {
+        blob: result.blob,
+        filename: result.filename,
+        exportedCount: Number.isFinite(exportedCount) ? exportedCount : null,
+        totalCount: Number.isFinite(totalCount) ? totalCount : null,
+        truncated,
+      };
     },
   });
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type {
   AccountWithBalance,
   CategoryGroupWithCategories,
+  ListTransactionsResponse,
   Member,
   OverviewResponse,
   RecurringItemDetail,
@@ -326,5 +327,123 @@ describe('demo engine foundation (session, owner guards, storage, seed)', () => 
     await expect(engine.request('/reports/overview?month=2026-13')).rejects.toMatchObject({
       status: 400,
     });
+  });
+
+  it('computes filtered Cashflow/Transfers summary on GET /transactions and exports full filtered CSV', async () => {
+    const storage = createMemoryStorage();
+    const engine = createDemoEngine({ storage, now: () => new Date(2026, 1, 15) });
+
+    const accounts = await engine.request<AccountWithBalance[]>('/accounts');
+    const checking = accounts[0];
+    const savings = accounts[1];
+    const groups = await engine.request<CategoryGroupWithCategories[]>('/categories');
+    const expenseCats = groups.filter((g) => g.kind === 'expense').flatMap((g) => g.categories);
+    const catA = expenseCats[0];
+    const catB = expenseCats[1];
+
+    // Seed an isolated future month (2027-07) with known transactions
+    await engine.request('/transactions', {
+      method: 'POST',
+      body: JSON.stringify({
+        kind: 'standard',
+        accountId: checking.id,
+        date: '2027-07-01',
+        payee: 'Demo Salary',
+        amountCents: 300000,
+        categoryId: null,
+      }),
+    });
+    await engine.request('/transactions', {
+      method: 'POST',
+      body: JSON.stringify({
+        kind: 'standard',
+        accountId: checking.id,
+        date: '2027-07-03',
+        payee: 'Demo Split Store',
+        amountCents: -10000,
+        splits: [
+          { categoryId: catA.id, amountCents: -6500 },
+          { categoryId: catB.id, amountCents: -3500 },
+        ],
+      }),
+    });
+    await engine.request('/transactions', {
+      method: 'POST',
+      body: JSON.stringify({
+        kind: 'transfer',
+        fromAccountId: checking.id,
+        toAccountId: savings.id,
+        date: '2027-07-05',
+        amountCents: 40000,
+      }),
+    });
+
+    // Paginated (limit=1) Cashflow summary reflects all non-transfer rows in 2027-07
+    const paged = await engine.request<ListTransactionsResponse>(
+      '/transactions?month=2027-07&limit=1&offset=0',
+    );
+    expect(paged.transactions).toHaveLength(1);
+    expect(paged.total).toBe(4);
+    expect(paged.summary).toEqual({
+      mode: 'cashflow',
+      count: 2,
+      inflowCents: 300000,
+      outflowCents: 10000,
+      netCents: 290000,
+      transferVolumeCents: 0,
+    });
+
+    // Single-Account Cashflow still excludes Transfers
+    const singleAccount = await engine.request<ListTransactionsResponse>(
+      `/transactions?month=2027-07&accountId=${checking.id}`,
+    );
+    expect(singleAccount.total).toBe(3);
+    expect(singleAccount.summary).toEqual({
+      mode: 'cashflow',
+      count: 2,
+      inflowCents: 300000,
+      outflowCents: 10000,
+      netCents: 290000,
+      transferVolumeCents: 0,
+    });
+
+    // Category filter attributes only matching Category Split amount
+    const byCat = await engine.request<ListTransactionsResponse>(
+      `/transactions?month=2027-07&categoryId=${catA.id}`,
+    );
+    expect(byCat.summary).toEqual({
+      mode: 'cashflow',
+      count: 1,
+      inflowCents: 0,
+      outflowCents: 6500,
+      netCents: -6500,
+      transferVolumeCents: 0,
+    });
+
+    // Transfers-only filter switches to neutral count + deduplicated volume
+    const transfersAll = await engine.request<ListTransactionsResponse>(
+      '/transactions?month=2027-07&transfersOnly=true',
+    );
+    expect(transfersAll.summary).toEqual({
+      mode: 'transfers',
+      count: 2,
+      inflowCents: 0,
+      outflowCents: 0,
+      netCents: 0,
+      transferVolumeCents: 40000,
+    });
+
+    // Full-filter CSV export via downloadFile
+    const exported = await engine.downloadFile(
+      '/transactions/export?month=2027-07',
+      'fallback.csv',
+    );
+    expect(exported.filename).toBe('budgetapp-transactions-2027-07.csv');
+    const csvText = await exported.blob.text();
+    const lines = csvText.split('\r\n');
+    expect(lines).toHaveLength(5); // header + 4 rows (salary, split, 2 transfer legs)
+    expect(lines[0]).toBe('Date,Account,Payee,Category,Amount,Type,Notes');
+    expect(csvText).toContain('Demo Salary');
+    expect(csvText).toContain('Demo Split Store');
   });
 });
