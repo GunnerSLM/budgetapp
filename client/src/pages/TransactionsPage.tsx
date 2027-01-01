@@ -1,17 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  ArrowLeftRight,
   Download,
   Plus,
   ReceiptText,
   Search,
-  Split,
   Upload,
   X,
 } from 'lucide-react';
 import {
-  formatCents,
   formatDisplayDate,
   type TransactionDetail,
 } from '@budgetapp/shared';
@@ -20,6 +17,7 @@ import {
   useCategories,
   useInfiniteTransactions,
   useSettings,
+  useUpdateTransaction,
 } from '../hooks/useApi';
 import {
   clearTransactionFilters,
@@ -29,12 +27,15 @@ import {
   serializeTransactionsCsv,
   updateTransactionFilterParams,
 } from '../lib/transactionFilters';
+import { runInlineCategorize } from '../lib/transactionActions';
 import { triggerBrowserDownload } from '../lib/browserDownload';
 import { TransactionDrawer } from '../components/TransactionDrawer';
+import { TransactionRow } from '../components/TransactionRow';
+import { useToast } from '../components/ToastProvider';
 import { ImportModal } from '../components/ImportModal';
 import { CategorySelect } from '../components/CategorySelect';
 import { PageSkeleton } from '../components/Skeletons';
-import { Badge, Button, Card, Input, QueryErrorState, Select } from '../components/ui';
+import { Button, Card, Input, QueryErrorState, Select } from '../components/ui';
 
 function downloadCsvFile(csv: string, filename: string) {
   triggerBrowserDownload(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), filename);
@@ -57,7 +58,41 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
   const [searchInput, setSearchInput] = useState(urlSearch);
   const [debouncedSearch, setDebouncedSearch] = useState(urlSearch);
   const [selectedTx, setSelectedTx] = useState<TransactionDetail | null>(null);
+  const [openPickerTxId, setOpenPickerTxId] = useState<string | null>(null);
+  const [categorizingTxId, setCategorizingTxId] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+
+  const updateTx = useUpdateTransaction();
+  const { showToast } = useToast();
+
+  const handleOpenDrawer = (tx: TransactionDetail) => {
+    setOpenPickerTxId(null);
+    setSelectedTx(tx);
+  };
+
+  const handleInlineCategorize = async (
+    tx: TransactionDetail,
+    nextCategoryId: string | null,
+    nextCategoryName: string | null,
+  ) => {
+    setOpenPickerTxId(null);
+    setCategorizingTxId(tx.id);
+    try {
+      await runInlineCategorize(
+        {
+          transaction: tx,
+          categoryId: nextCategoryId,
+          categoryName: nextCategoryName,
+        },
+        {
+          updateTransaction: (args) => updateTx.mutateAsync(args),
+          showToast,
+        },
+      );
+    } finally {
+      setCategorizingTxId((current) => (current === tx.id ? null : current));
+    }
+  };
 
   const patchFilters = (patch: Parameters<typeof updateTransactionFilterParams>[1]) => {
     setSearchParams((prev) => updateTransactionFilterParams(prev, patch), { replace: true });
@@ -309,64 +344,23 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
               <div className="px-1 text-xs font-semibold text-ink-muted">
                 {formatDisplayDate(group.date, locale)}
               </div>
-              <Card className="divide-y divide-border-soft overflow-hidden">
+              <Card className="divide-y divide-border-soft">
                 {group.items.map((tx) => (
-                  <button
+                  <TransactionRow
                     key={tx.id}
-                    type="button"
-                    onClick={() => setSelectedTx(tx)}
-                    className="flex min-h-[60px] w-full items-start justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-surface-subtle/50 cursor-pointer sm:min-h-0 sm:items-center sm:gap-4 sm:px-5"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span className="truncate text-sm font-medium text-ink">{tx.payee}</span>
-                        {tx.notes && (
-                          <span className="hidden truncate text-xs text-ink-muted sm:inline">
-                            — {tx.notes}
-                          </span>
-                        )}
-                      </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-                        {tx.isTransfer ? (
-                          <Badge tone="sage" className="max-w-full">
-                            <ArrowLeftRight className="h-3 w-3 shrink-0" />
-                            <span className="truncate">
-                              Transfer{' '}
-                              {tx.transferPeerAccountName
-                                ? `↔ ${tx.transferPeerAccountName}`
-                                : ''}
-                            </span>
-                          </Badge>
-                        ) : tx.splits.length >= 2 ? (
-                          <Badge tone="neutral">
-                            <Split className="h-3 w-3 shrink-0" />
-                            Split ({tx.splits.length})
-                          </Badge>
-                        ) : tx.categoryName ? (
-                          <Badge tone="neutral" className="max-w-full">
-                            <span className="truncate">{tx.categoryName}</span>
-                          </Badge>
-                        ) : (
-                          <Badge tone="amber">Uncategorized</Badge>
-                        )}
-                        {tx.accountName && (
-                          <span className="truncate text-xs text-ink-muted">{tx.accountName}</span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div
-                      className={`shrink-0 text-right text-sm font-semibold tabular-nums ${
-                        tx.isTransfer
-                          ? 'text-ink-muted'
-                          : tx.amountCents > 0
-                            ? 'text-sage'
-                            : 'text-ink'
-                      }`}
-                    >
-                      {formatCents(tx.amountCents, currency, locale, { showSign: true })}
-                    </div>
-                  </button>
+                    transaction={tx}
+                    categoryGroups={categoryGroups}
+                    currency={currency}
+                    locale={locale}
+                    isPickerOpen={openPickerTxId === tx.id}
+                    isCategorizing={categorizingTxId === tx.id}
+                    onOpenDrawer={handleOpenDrawer}
+                    onTogglePicker={(txId) =>
+                      setOpenPickerTxId((current) => (current === txId ? null : txId))
+                    }
+                    onClosePicker={() => setOpenPickerTxId(null)}
+                    onSelectCategory={handleInlineCategorize}
+                  />
                 ))}
               </Card>
             </div>

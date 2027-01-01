@@ -7,6 +7,8 @@ import {
   type TransactionFormMode,
   type TransactionFormState,
 } from '../lib/transactionForm';
+import { runCreateTransactionAction } from '../lib/transactionActions';
+import { useToast } from './ToastProvider';
 import { TransactionForm } from './TransactionForm';
 import { Button, Modal } from './ui';
 
@@ -23,6 +25,7 @@ export function QuickAddModal({
   const { data: categoryGroups = [] } = useCategories(false);
   const { data: settings } = useSettings();
   const createTx = useCreateTransaction();
+  const { showToast } = useToast();
 
   const [formState, setFormState] = useState<TransactionFormState>(() =>
     createInitialTransactionFormState({ initialMode, accounts }),
@@ -62,11 +65,13 @@ export function QuickAddModal({
       return;
     }
 
-    try {
-      await createTx.mutateAsync(built.payload);
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create transaction');
+    const result = await runCreateTransactionAction(built.payload, {
+      createTransaction: (input) => createTx.mutateAsync(input),
+      showToast,
+      onSuccess: onClose,
+    });
+    if (!result.ok) {
+      setError(result.error);
     }
   };
 

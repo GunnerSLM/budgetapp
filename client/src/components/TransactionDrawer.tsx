@@ -14,6 +14,11 @@ import {
   createInitialTransactionFormState,
   type TransactionFormState,
 } from '../lib/transactionForm';
+import {
+  runDeleteTransactionAction,
+  runUpdateTransactionAction,
+} from '../lib/transactionActions';
+import { useToast } from './ToastProvider';
 import { TransactionForm } from './TransactionForm';
 import { Button, ConfirmDialog, Drawer } from './ui';
 import { RuleModal } from './RuleModal';
@@ -30,6 +35,7 @@ export function TransactionDrawer({
   const { data: settings } = useSettings();
   const updateTx = useUpdateTransaction();
   const deleteTx = useDeleteTransaction();
+  const { showToast } = useToast();
 
   const [formState, setFormState] = useState<TransactionFormState>(() =>
     transaction
@@ -72,25 +78,41 @@ export function TransactionDrawer({
       return;
     }
 
-    try {
-      await updateTx.mutateAsync({
+    const result = await runUpdateTransactionAction(
+      {
         id: transaction.id,
-        input: built.payload,
-      });
-      onClose();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update transaction');
+        isTransfer: transaction.isTransfer,
+        payload: built.payload,
+      },
+      {
+        updateTransaction: (args) => updateTx.mutateAsync(args),
+        showToast,
+        onSuccess: onClose,
+      },
+    );
+    if (!result.ok) {
+      setError(result.error);
     }
   };
 
   const handleDelete = async () => {
-    try {
-      await deleteTx.mutateAsync(transaction.id);
+    const result = await runDeleteTransactionAction(
+      {
+        id: transaction.id,
+        isTransfer: transaction.isTransfer,
+      },
+      {
+        deleteTransaction: (id) => deleteTx.mutateAsync(id),
+        showToast,
+        onSuccess: () => {
+          setConfirmDeleteOpen(false);
+          onClose();
+        },
+      },
+    );
+    if (!result.ok) {
       setConfirmDeleteOpen(false);
-      onClose();
-    } catch (err) {
-      setConfirmDeleteOpen(false);
-      setError(err instanceof Error ? err.message : 'Failed to delete transaction');
+      setError(result.error);
     }
   };
 
