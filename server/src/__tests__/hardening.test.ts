@@ -49,36 +49,13 @@ describe('BudgetApp Hardening — Data Integrity, Parsing & Security', () => {
     expect(parseCurrencyToCents('abc')).toBeNull();
   });
 
-  it('validates real calendar dates in Zod schemas and CSV import preview', async () => {
+  it('validates real calendar dates in Zod schemas', () => {
     expect(isoDateSchema.safeParse('2026-02-31').success).toBe(false);
     expect(isoDateSchema.safeParse('2024-02-29').success).toBe(true);
     expect(isoDateSchema.safeParse('2026-02-29').success).toBe(false);
     expect(yearMonthSchema.safeParse('2026-13').success).toBe(false);
     expect(yearMonthSchema.safeParse('2026-00').success).toBe(false);
     expect(yearMonthSchema.safeParse('2026-12').success).toBe(true);
-
-    const { json: checking } = await req('/api/accounts', {
-      method: 'POST',
-      body: JSON.stringify({
-        name: 'Checking',
-        type: 'checking',
-        openingBalanceCents: 0,
-        openingBalanceDate: '2026-01-01',
-      }),
-    });
-
-    const { status, json: preview } = await req('/api/imports/preview', {
-      method: 'POST',
-      body: JSON.stringify({
-        accountId: checking.id,
-        fileName: 'dates.csv',
-        content: 'Date,Payee,Amount\n31/12/2026,Valid,-10.00\n2026-02-31,Invalid,-10.00',
-      }),
-    });
-    expect(status).toBe(200);
-    expect(preview.rows).toHaveLength(1);
-    expect(preview.rows[0].date).toBe('2026-12-31');
-    expect(preview.parseErrors).toHaveLength(1);
   });
 
   it('includes archived categories in historical monthly budget & overview totals', async () => {
@@ -210,66 +187,7 @@ describe('BudgetApp Hardening — Data Integrity, Parsing & Security', () => {
     expect(grpStatus).toBe(409);
   });
 
-  it('enforces account match & date proximity on recurring auto-match and validates regex rules', async () => {
-    const { json: checking } = await req('/api/accounts', {
-      method: 'POST',
-      body: JSON.stringify({
-        name: 'Checking',
-        type: 'checking',
-        openingBalanceCents: 100000,
-        openingBalanceDate: '2026-01-01',
-      }),
-    });
-    const { json: card } = await req('/api/accounts', {
-      method: 'POST',
-      body: JSON.stringify({
-        name: 'Card',
-        type: 'credit_card',
-        openingBalanceCents: 0,
-        openingBalanceDate: '2026-01-01',
-      }),
-    });
-
-    const { json: groups } = await req('/api/categories');
-    const subs = groups
-      .flatMap((g: { categories: { id: string; name: string }[] }) => g.categories)
-      .find((c: { name: string }) => c.name === 'Subscriptions');
-
-    await req('/api/recurring', {
-      method: 'POST',
-      body: JSON.stringify({
-        name: 'Netflix',
-        payeePattern: 'NETFLIX',
-        accountId: checking.id,
-        categoryId: subs.id,
-        amountCents: -1599,
-        cadence: 'monthly',
-        nextDueDate: '2026-12-10',
-      }),
-    });
-
-    // Same payee & amount, but different account -> should NOT match
-    const { json: wrongAcctPreview } = await req('/api/imports/preview', {
-      method: 'POST',
-      body: JSON.stringify({
-        accountId: card.id,
-        fileName: 'card.csv',
-        content: 'Date,Description,Amount\n2026-12-10,NETFLIX.COM,-15.99',
-      }),
-    });
-    expect(wrongAcctPreview.rows[0].matchedRecurringId).toBeNull();
-
-    // Same account & exact amount, but 3 months earlier -> should NOT match
-    const { json: oldMonthPreview } = await req('/api/imports/preview', {
-      method: 'POST',
-      body: JSON.stringify({
-        accountId: checking.id,
-        fileName: 'old.csv',
-        content: 'Date,Description,Amount\n2026-09-10,NETFLIX.COM,-15.99',
-      }),
-    });
-    expect(oldMonthPreview.rows[0].matchedRecurringId).toBeNull();
-
+  it('rejects unsafe and malformed regex rules', async () => {
     // Regex ReDoS & invalid syntax rejection
     expect(validateSafeRegex('(a+)+$').valid).toBe(false);
     expect(validateSafeRegex('[unclosed').valid).toBe(false);

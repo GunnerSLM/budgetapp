@@ -285,7 +285,7 @@ describe('BudgetApp Phase 3 — Rules, CSV/OFX Import & Recurring Bills', () => 
       }),
     });
     expect(secondPreview.rows[0].isDuplicate).toBe(true);
-    expect(secondPreview.rows[0].duplicateReason).toContain('OFX ID');
+    expect(secondPreview.rows[0].duplicateReason).toContain('external ID');
 
     // Recurring one-click log + overview inclusion
     const { json: rentRec } = await req('/api/recurring', {

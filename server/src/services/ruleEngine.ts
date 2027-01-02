@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { asc, eq } from 'drizzle-orm';
 import {
+  matchRuleCandidates,
   validateSafeRegex,
   type CategorizationRuleDetail,
   type CreateRuleInput,
@@ -121,118 +122,27 @@ export function deleteRule(workspace: MemberWorkspace, id: string): DeleteRuleRe
   return { deleted: true, id };
 }
 
-export interface RuleMatchCandidate {
-  payee: string;
-  notes: string | null;
-}
-
-export interface RuleMatchResult {
-  payee: string;
-  categoryId: string | null;
-  matchedRuleId: string | null;
-}
-
-interface CompiledRule extends RuleRecord {
-  compiledRegex: RegExp | null;
-}
-
-function compileRules(rules: RuleRecord[]): CompiledRule[] {
-  return rules.map((rule) => {
-    if (rule.matchType !== 'regex') return { ...rule, compiledRegex: null };
-    const check = validateSafeRegex(rule.pattern);
-    if (!check.valid) {
-      return { ...rule, compiledRegex: null };
-    }
-    try {
-      return { ...rule, compiledRegex: new RegExp(rule.pattern, 'i') };
-    } catch {
-      return { ...rule, compiledRegex: null };
-    }
-  });
-}
-
-function ruleMatches(
-  rule: Pick<CompiledRule, 'matchField' | 'matchType' | 'pattern' | 'compiledRegex'>,
-  target: RuleMatchCandidate,
-): boolean {
-  const haystack = rule.matchField === 'notes' ? (target.notes ?? '') : target.payee;
-  const hayLower = haystack.toLowerCase();
-  const patLower = rule.pattern.toLowerCase();
-
-  switch (rule.matchType) {
-    case 'contains':
-      return hayLower.includes(patLower);
-    case 'exact':
-      return hayLower.trim() === patLower.trim();
-    case 'starts_with':
-      return hayLower.trim().startsWith(patLower.trim());
-    case 'regex':
-      return rule.compiledRegex ? rule.compiledRegex.test(haystack) : false;
-    default:
-      return false;
-  }
-}
-
-function applyRulesToCandidate(
-  activeRules: CompiledRule[],
-  input: RuleMatchCandidate,
-): RuleMatchResult {
-  let payee = input.payee;
-  let categoryId: string | null = null;
-  let matchedRuleId: string | null = null;
-
-  for (const rule of activeRules) {
-    if (!rule.isActive) continue;
-    if (ruleMatches(rule, { payee, notes: input.notes })) {
-      matchedRuleId = rule.id;
-      if (rule.assignCategoryId) {
-        categoryId = rule.assignCategoryId;
-      }
-      if (rule.renamePayee && rule.renamePayee.trim()) {
-        payee = rule.renamePayee.trim();
-      }
-      break;
-    }
-  }
-
-  return { payee, categoryId, matchedRuleId };
-}
-
-function getActiveRulesOrdered(workspace: MemberWorkspace): CompiledRule[] {
-  const rows = workspace.findAll(categorizationRules, {
+export function listActiveRules(workspace: MemberWorkspace): RuleRecord[] {
+  return workspace.findAll(categorizationRules, {
     where: eq(categorizationRules.isActive, true),
-    orderBy: [asc(categorizationRules.priority), asc(categorizationRules.pattern)],
   });
-  return compileRules(rows);
-}
-
-export function matchRuleCandidates(
-  workspace: MemberWorkspace,
-  candidates: readonly RuleMatchCandidate[],
-): RuleMatchResult[] {
-  if (candidates.length === 0) return [];
-  const activeRules = getActiveRulesOrdered(workspace);
-  return candidates.map((candidate) => applyRulesToCandidate(activeRules, candidate));
 }
 
 export function applyRulesToUncategorizedTransactions(
   workspace: MemberWorkspace,
 ): { updatedCount: number } {
-  const activeRules = getActiveRulesOrdered(workspace);
+  const activeRules = listActiveRules(workspace);
   if (activeRules.length === 0) return { updatedCount: 0 };
 
   const candidates = workspace.listUncategorizedTransactions();
+  const matches = matchRuleCandidates(activeRules, candidates);
 
   const now = new Date().toISOString();
   let updatedCount = 0;
 
   workspace.transaction((tx) => {
-    for (const row of candidates) {
-      const matched = applyRulesToCandidate(activeRules, {
-        payee: row.payee,
-        notes: row.notes,
-      });
-
+    candidates.forEach((row, idx) => {
+      const matched = matches[idx];
       if (matched.matchedRuleId && (matched.categoryId || matched.payee !== row.payee)) {
         tx.updateById(transactions, row.id, {
           categoryId: matched.categoryId ?? row.categoryId,
@@ -241,7 +151,7 @@ export function applyRulesToUncategorizedTransactions(
         });
         updatedCount++;
       }
-    }
+    });
   });
 
   return { updatedCount };

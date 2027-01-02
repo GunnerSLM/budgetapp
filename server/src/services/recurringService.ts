@@ -1,12 +1,13 @@
 import crypto from 'node:crypto';
 import { asc, eq } from 'drizzle-orm';
-import type {
-  CreateRecurringInput,
-  LogRecurringInput,
-  RecurringCadence,
-  RecurringItemDetail,
-  TransactionDetail,
-  UpdateRecurringInput,
+import {
+  advanceDueDate,
+  advanceMatchedDueDates,
+  type CreateRecurringInput,
+  type LogRecurringInput,
+  type RecurringItemDetail,
+  type TransactionDetail,
+  type UpdateRecurringInput,
 } from '@budgetapp/shared';
 import { accounts, categories, recurringItems, transactions } from '../db/schema.js';
 import { DomainError } from '../lib/domainError.js';
@@ -24,99 +25,6 @@ interface DeleteRecurringItemResult {
 export interface LogOccurrenceResult {
   transaction: TransactionDetail;
   recurringItem: RecurringItemDetail;
-}
-
-export interface ImportRecurringCandidate {
-  accountId: string;
-  date: string;
-  payee: string;
-  amountCents: number;
-}
-
-export interface RecurringImportMatch {
-  id: string;
-  name: string;
-  categoryId: string;
-}
-
-export interface ReconcileImportRow {
-  date: string;
-  recurringItemId?: string | null;
-}
-
-function advanceDueDate(isoDate: string, cadence: RecurringCadence): string {
-  const [y, m, d] = isoDate.split('-').map(Number);
-  if (!y || !m || !d) return isoDate;
-
-  if (cadence === 'weekly' || cadence === 'biweekly') {
-    const dt = new Date(Date.UTC(y, m - 1, d));
-    dt.setUTCDate(dt.getUTCDate() + (cadence === 'weekly' ? 7 : 14));
-    return dt.toISOString().slice(0, 10);
-  }
-
-  const monthsToAdd = cadence === 'monthly' ? 1 : cadence === 'quarterly' ? 3 : 12;
-  const targetMonthIndex = m - 1 + monthsToAdd;
-  const targetYear = y + Math.floor(targetMonthIndex / 12);
-  const normalizedMonth = ((targetMonthIndex % 12) + 12) % 12;
-  const lastDayOfTargetMonth = new Date(Date.UTC(targetYear, normalizedMonth + 1, 0)).getUTCDate();
-  const clampedDay = Math.min(d, lastDayOfTargetMonth);
-
-  return `${targetYear}-${String(normalizedMonth + 1).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`;
-}
-
-function daysBetween(isoA: string, isoB: string): number {
-  const a = Date.parse(`${isoA}T00:00:00Z`);
-  const b = Date.parse(`${isoB}T00:00:00Z`);
-  return Math.round(Math.abs(a - b) / 86_400_000);
-}
-
-/**
- * Maximum number of days around `nextDueDate` within which an imported
- * transaction is considered to satisfy that recurring occurrence.
- */
-function recurringMatchWindowDays(cadence: RecurringCadence): number {
-  switch (cadence) {
-    case 'weekly':
-      return 3;
-    case 'biweekly':
-      return 6;
-    default:
-      return 10;
-  }
-}
-
-function findMatchingRecurringItem(
-  items: RecurringRecord[],
-  candidate: ImportRecurringCandidate,
-): RecurringRecord | null {
-  const payeeLower = candidate.payee.toLowerCase();
-
-  for (const item of items) {
-    if (!item.isActive) continue;
-    // Enforce account match when recurring item is bound to an account
-    if (item.accountId && item.accountId !== candidate.accountId) continue;
-    // Same direction (both expense or both income)
-    if (Math.sign(item.amountCents) !== Math.sign(candidate.amountCents)) continue;
-
-    const patternLower = item.payeePattern.trim().toLowerCase();
-    if (!patternLower || !payeeLower.includes(patternLower)) continue;
-
-    // Require BOTH date proximity AND close amount (<= 15% diff) so historical
-    // multi-month imports don't falsely match bills months away from nextDueDate.
-    const diffDays = daysBetween(item.nextDueDate, candidate.date);
-    const windowDays = recurringMatchWindowDays(item.cadence);
-    const amountRatio =
-      Math.abs(item.amountCents) > 0
-        ? Math.abs(Math.abs(candidate.amountCents) - Math.abs(item.amountCents)) /
-          Math.abs(item.amountCents)
-        : 0;
-
-    if (diffDays <= windowDays && amountRatio <= 0.15) {
-      return item;
-    }
-  }
-
-  return null;
 }
 
 function hydrateRecurringItems(
@@ -263,46 +171,21 @@ export function logOccurrence(
 }
 
 /**
- * Dry-run import matching against the Member's active recurring items (zero DB writes).
- */
-export function matchImportCandidates(
-  workspace: MemberWorkspace,
-  candidates: ImportRecurringCandidate[],
-): (RecurringImportMatch | null)[] {
-  if (candidates.length === 0) return [];
-
-  const activeRecurring = workspace.findAll(recurringItems, {
-    where: eq(recurringItems.isActive, true),
-  });
-
-  return candidates.map((candidate) => {
-    const match = findMatchingRecurringItem(activeRecurring, candidate);
-    return match ? { id: match.id, name: match.name, categoryId: match.categoryId } : null;
-  });
-}
-
-/**
  * Advances `nextDueDate` chronologically for imported rows linked to recurring items
  * when each row falls within the item's current due window.
  *
  * Call inside the caller's `workspace.transaction(...)` so transaction inserts and
  * recurring due-date updates commit atomically.
  */
-export function reconcileImport(workspace: MemberWorkspace, rows: ReconcileImportRow[]): void {
-  const linkedRows = rows
-    .filter((row): row is { date: string; recurringItemId: string } => Boolean(row.recurringItemId))
-    .sort((a, b) => a.date.localeCompare(b.date));
+export function reconcileImport(
+  workspace: MemberWorkspace,
+  rows: Parameters<typeof advanceMatchedDueDates>[1],
+): void {
+  if (!rows.some((row) => row.recurringItemId)) return;
 
-  for (const row of linkedRows) {
-    const rec = workspace.findById(recurringItems, row.recurringItemId);
-    if (!rec) continue;
-
-    const windowDays = recurringMatchWindowDays(rec.cadence);
-    if (daysBetween(rec.nextDueDate, row.date) <= windowDays) {
-      workspace.updateById(recurringItems, rec.id, {
-        nextDueDate: advanceDueDate(rec.nextDueDate, rec.cadence),
-      });
-    }
+  const advanced = advanceMatchedDueDates(workspace.findAll(recurringItems), rows);
+  for (const [id, nextDueDate] of advanced) {
+    workspace.updateById(recurringItems, id, { nextDueDate });
   }
 }
 

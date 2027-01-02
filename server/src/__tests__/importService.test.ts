@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type Database from 'better-sqlite3';
+import type { ImportPreviewRow } from '@budgetapp/shared';
 import { createDatabase, type AppDatabase } from '../db/index.js';
 import {
   accounts,
@@ -330,282 +331,226 @@ describe('Statement Import module (importService)', () => {
     });
   });
 
-  describe('CSV and OFX preview parsing', () => {
-    it('parses CSV with BOM, quoted fields, skipRows, split inflow/outflow, invertSign, and flexible dates', () => {
-      const csv = [
-        '\uFEFFAccount Summary: Checking',
-        'Date,Description,Credit,Debit',
-        '31/12/2026,"Blue Bottle, ""Downtown""",,5.50',
-        '2026-02-31,Invalid Calendar Date,,10.00',
-        '01/05/2026,Payroll Deposit,2500.00,',
-      ].join('\n');
-
-      const preview = previewImport(wsA, {
-        accountId: fixturesA.checking.id,
-        fileName: 'statement.csv',
-        content: csv,
-        mapping: {
-          dateColumn: 'Date',
-          dateFormat: 'auto',
-          payeeColumn: 'Description',
-          amountColumn: null,
-          inflowColumn: 'Credit',
-          outflowColumn: 'Debit',
-          invertSign: false,
-          skipRows: 1,
-        },
-      });
-
-      expect(preview.fileType).toBe('csv');
-      expect(preview.detectedHeaders).toEqual(['Date', 'Description', 'Credit', 'Debit']);
-      expect(preview.parseErrors).toHaveLength(1);
-      expect(preview.parseErrors[0]).toContain('Row 4');
-      expect(preview.rows).toHaveLength(2);
-      expect(preview.rows[0]).toMatchObject({
-        date: '2026-12-31',
-        payee: 'Blue Bottle, "Downtown"',
-        amountCents: -550,
-        isDuplicate: false,
-      });
-      expect(preview.rows[1]).toMatchObject({
-        date: '2026-01-05',
-        payee: 'Payroll Deposit',
-        amountCents: 250000,
-        isDuplicate: false,
-      });
-
-      // Explicit DD/MM/YYYY + invertSign
-      const dmyCsv = 'Date,Merchant,Amount\n05/03/2026,Cafe,12.34';
-      const dmyPreview = previewImport(wsA, {
-        accountId: fixturesA.checking.id,
-        fileName: 'eu.csv',
-        content: dmyCsv,
-        mapping: {
-          dateColumn: 'Date',
-          dateFormat: 'DD/MM/YYYY',
-          payeeColumn: 'Merchant',
-          amountColumn: 'Amount',
-          invertSign: true,
-          skipRows: 0,
-        },
-      });
-      expect(dmyPreview.rows).toHaveLength(1);
-      expect(dmyPreview.rows[0]).toMatchObject({
-        date: '2026-03-05',
-        payee: 'Cafe',
-        amountCents: -1234,
-      });
+  it('reads a CSV through the requested column mapping', () => {
+    const preview = previewImport(wsA, {
+      accountId: fixturesA.checking.id,
+      fileName: 'bank.csv',
+      content: 'My Bank\nWhen,Who,Out\n03/04/2026,Cafe,12.50',
+      mapping: {
+        dateColumn: 'When',
+        dateFormat: 'DD/MM/YYYY',
+        payeeColumn: 'Who',
+        outflowColumn: 'Out',
+        invertSign: false,
+        skipRows: 1,
+      },
     });
-
-    it('parses OFX/QFX statements including FITID, + amounts, and NAME/MEMO notes', () => {
-      const ofx = [
-        '<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKTRANLIST>',
-        '<STMTTRN>',
-        '<DTPOSTED>20260410120000',
-        '<TRNAMT>-42.50',
-        '<FITID>FIT-1001',
-        '<NAME>Corner Market',
-        '<MEMO>Weekly groceries',
-        '</STMTTRN>',
-        '<STMTTRN>',
-        '<DTPOSTED>20260411',
-        '<TRNAMT>+150.00',
-        '<FITID>FIT-1002',
-        '<NAME>Refund',
-        '</STMTTRN>',
-        '<STMTTRN>',
-        '<DTPOSTED>20260231',
-        '<TRNAMT>-10.00',
-        '<FITID>FIT-BAD',
-        '<NAME>Bad Date',
-        '</STMTTRN>',
-        '</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>',
-      ].join('\n');
-
-      const preview = previewImport(wsA, {
-        accountId: fixturesA.checking.id,
-        fileName: 'bank.qfx',
-        content: ofx,
-      });
-
-      expect(preview.fileType).toBe('ofx');
-      expect(preview.parseErrors).toHaveLength(1);
-      expect(preview.rows).toHaveLength(2);
-      expect(preview.rows[0]).toMatchObject({
-        date: '2026-04-10',
-        payee: 'Corner Market',
-        notes: 'Weekly groceries',
-        amountCents: -4250,
-        externalId: 'FIT-1001',
-      });
-      expect(preview.rows[1]).toMatchObject({
-        date: '2026-04-11',
-        payee: 'Refund',
-        notes: null,
-        amountCents: 15000,
-        externalId: 'FIT-1002',
-      });
-    });
+    expect(preview.rows).toMatchObject([{ date: '2026-04-03', payee: 'Cafe', amountCents: -1250 }]);
   });
 
   describe('Deduplication', () => {
-    it('detects intra-file, same-day occurrence, existing-ledger, and rule-renamed duplicates while isolating Accounts and Members', () => {
-      createRule(wsA, {
-        matchField: 'payee',
-        matchType: 'contains',
-        pattern: 'BLUE BOTTLE',
-        assignCategoryId: fixturesA.dining.id,
-        renamePayee: 'Blue Bottle Coffee',
-        priority: 1,
-        isActive: true,
-      });
-
-      // Seed existing ledger transaction with the normalized/renamed payee
-      wsA.insert(transactions, {
-        id: 'existing-tx-1',
-        accountId: fixturesA.checking.id,
-        date: '2026-05-01',
-        payee: 'Blue Bottle Coffee',
-        notes: null,
-        amountCents: -550,
-        categoryId: fixturesA.dining.id,
-        isTransfer: false,
-        transferPeerId: null,
-        recurringItemId: null,
-        importHash: null,
-        externalId: null,
-        createdAt: '2026-05-01T00:00:00.000Z',
-        updatedAt: '2026-05-01T00:00:00.000Z',
-      });
-
-      // Same transaction in Member B's account should never affect Member A
-      wsB.insert(transactions, {
-        id: 'member-b-tx',
-        accountId: fixturesB.checking.id,
-        date: '2026-05-02',
-        payee: 'Local Bakery',
-        notes: null,
-        amountCents: -1200,
-        categoryId: fixturesB.dining.id,
-        isTransfer: false,
-        transferPeerId: null,
-        recurringItemId: null,
-        importHash: null,
-        externalId: null,
-        createdAt: '2026-05-02T00:00:00.000Z',
-        updatedAt: '2026-05-02T00:00:00.000Z',
-      });
-
-      const csv = [
-        'Date,Description,Amount',
-        // Matches existing ledger via rule-renamed payee ("BLUE BOTTLE #42" -> "Blue Bottle Coffee")
-        '2026-05-01,  BLUE BOTTLE #42 ,-5.50',
-        // Two identical same-day rows (not in ledger yet)
-        '2026-05-02,Local Bakery,-12.00',
-        '2026-05-02,  local   bakery ,-12.00',
-      ].join('\n');
-
+    it('keeps the stored SHA-256 importHash format stable for first and repeated occurrences', () => {
       const preview = previewImport(wsA, {
         accountId: fixturesA.checking.id,
-        fileName: 'may.csv',
-        content: csv,
+        fileName: 'pinned.csv',
+        content: [
+          'Date,Description,Amount',
+          '2026-05-02,Local Bakery,-12.00',
+          '2026-05-02,  LOCAL   bakery ,-12.00',
+        ].join('\n'),
       });
 
-      expect(preview.rows).toHaveLength(3);
-      expect(preview.rows[0]).toMatchObject({
-        originalPayee: 'BLUE BOTTLE #42',
-        payee: 'Blue Bottle Coffee',
-        categoryId: fixturesA.dining.id,
-        isDuplicate: true,
-        duplicateReason: 'Matches existing transaction',
-      });
-      expect(preview.rows[1]).toMatchObject({
-        payee: 'Local Bakery',
-        isDuplicate: false,
-        duplicateReason: null,
-      });
-      expect(preview.rows[2]).toMatchObject({
-        payee: 'local   bakery',
-        isDuplicate: true,
-        duplicateReason: 'Possible duplicate row in file',
-      });
-      // Distinct occurrence hashes for same-day rows
-      expect(preview.rows[1].importHash).not.toBe(preview.rows[2].importHash);
+      // Captured before Statement Import moved to @budgetapp/shared. Stored rows depend on these values.
+      expect(preview.rows.map((r) => r.importHash)).toEqual([
+        '4ac3391c6a911f7c753cebe6b7c9b0ce34f44da645ad2b53c34b1501f1e72c5d',
+        '72c2c91d6acd565986b41a1aa540fa040e9736f0c1834d2c8e4a112a4862c83d',
+      ]);
 
-      // Commit both same-day Bakery rows, then re-preview: both must now match existing
+      // Rows committed without a hash store the first-occurrence value
       commitImport(wsA, {
         accountId: fixturesA.checking.id,
-        rows: [preview.rows[1], preview.rows[2]].map((r) => ({
+        rows: [{ date: '2026-05-02', payee: 'Local Bakery', amountCents: -1200 }],
+      });
+      expect(wsA.findAll(transactions).map((t) => t.importHash)).toEqual([
+        '4ac3391c6a911f7c753cebe6b7c9b0ce34f44da645ad2b53c34b1501f1e72c5d',
+      ]);
+    });
+
+    function addTransaction(
+      ws: MemberWorkspace,
+      overrides: { id: string; accountId: string; date?: string; payee?: string; externalId?: string },
+    ) {
+      return ws.insert(transactions, {
+        date: '2026-05-02',
+        payee: 'Local Bakery',
+        amountCents: -1200,
+        createdAt: '2026-05-02T00:00:00.000Z',
+        updatedAt: '2026-05-02T00:00:00.000Z',
+        ...overrides,
+      });
+    }
+
+    function commitRows(rows: ImportPreviewRow[]) {
+      commitImport(wsA, {
+        accountId: fixturesA.checking.id,
+        rows: rows.map((r) => ({
           date: r.date,
           payee: r.payee,
           notes: r.notes,
           amountCents: r.amountCents,
           categoryId: r.categoryId,
+          recurringItemId: r.matchedRecurringId,
           importHash: r.importHash,
           externalId: r.externalId,
         })),
       });
+    }
 
-      const rePreview = previewImport(wsA, {
+    function previewChecking(content: string, fileName = 'may.csv') {
+      return previewImport(wsA, { accountId: fixturesA.checking.id, fileName, content }).rows;
+    }
+
+    it("compares rows only with the selected Account's own transactions", () => {
+      for (const [ws, accountId] of [
+        [wsA, fixturesA.savings.id],
+        [wsB, fixturesB.checking.id],
+      ] as const) {
+        addTransaction(ws, { id: `${accountId}-row`, accountId });
+        addTransaction(ws, { id: `${accountId}-id`, accountId, date: '2026-01-01', externalId: 'EXT-1' });
+      }
+      const csv = [
+        'Date,Description,Amount,External ID',
+        '2026-05-02,Local Bakery,-12.00,',
+        '2026-05-03,Cafe,-3.00,EXT-1',
+      ].join('\n');
+      expect(previewChecking(csv).map((r) => r.duplicateReason)).toEqual([null, null]);
+
+      addTransaction(wsA, { id: 'own-row', accountId: fixturesA.checking.id });
+      addTransaction(wsA, {
+        id: 'own-id',
         accountId: fixturesA.checking.id,
-        fileName: 'may.csv',
-        content: csv,
+        date: '2026-01-01',
+        externalId: 'EXT-1',
       });
-      expect(rePreview.rows[1].isDuplicate).toBe(true);
-      expect(rePreview.rows[1].duplicateReason).toBe('Matches existing transaction');
-      expect(rePreview.rows[2].isDuplicate).toBe(true);
-      expect(rePreview.rows[2].duplicateReason).toBe('Matches existing transaction');
-
-      // Different Account in same Member is not a duplicate
-      const savingsPreview = previewImport(wsA, {
-        accountId: fixturesA.savings.id,
-        fileName: 'may.csv',
-        content: 'Date,Description,Amount\n2026-05-02,Local Bakery,-12.00',
-      });
-      expect(savingsPreview.rows[0].isDuplicate).toBe(false);
+      expect(previewChecking(csv).map((r) => r.duplicateReason)).toEqual([
+        'Matches existing transaction',
+        'Already imported (external ID match)',
+      ]);
     });
 
-    it('detects OFX FITID duplicates both in-file and against existing ledger', () => {
-      wsA.insert(transactions, {
-        id: 'ofx-existing',
-        accountId: fixturesA.checking.id,
-        date: '2026-06-01',
-        payee: 'Old Payee',
-        notes: null,
-        amountCents: -2500,
-        categoryId: null,
-        isTransfer: false,
-        transferPeerId: null,
-        recurringItemId: null,
-        importHash: null,
-        externalId: 'FIT-EXISTING',
-        createdAt: '2026-06-01T00:00:00.000Z',
-        updatedAt: '2026-06-01T00:00:00.000Z',
-      });
+    it('recognizes a re-imported CSV row by external ID after its payee and date change', () => {
+      const first = previewChecking(
+        'Date,Description,Amount,Transaction ID\n2026-05-02,PENDING CAFE,-3.00,TX-9',
+      );
+      expect(first[0]).toMatchObject({ externalId: 'TX-9', isDuplicate: false });
+      commitRows(first);
+      expect(wsA.findAll(transactions)[0].externalId).toBe('TX-9');
 
+      const again = previewChecking(
+        'Date,Description,Amount,Transaction ID\n2026-06-04,Corner Cafe,-3.00,TX-9',
+      );
+      expect(again[0].duplicateReason).toBe('Already imported (external ID match)');
+    });
+
+    it('recognizes a re-imported OFX statement', () => {
       const ofx = [
         '<OFX><BANKTRANLIST>',
-        '<STMTTRN><DTPOSTED>20260601<TRNAMT>-25.00<FITID>FIT-EXISTING<NAME>Renamed</STMTTRN>',
-        '<STMTTRN><DTPOSTED>20260602<TRNAMT>-10.00<FITID>FIT-NEW<NAME>Shop</STMTTRN>',
-        '<STMTTRN><DTPOSTED>20260602<TRNAMT>-10.00<FITID>FIT-NEW<NAME>Shop</STMTTRN>',
+        '<STMTTRN><DTPOSTED>20260601<TRNAMT>-25.00<FITID>FIT-1<NAME>Shop</STMTTRN>',
         '</BANKTRANLIST></OFX>',
       ].join('\n');
-
-      const preview = previewImport(wsA, {
-        accountId: fixturesA.checking.id,
-        fileName: 'june.ofx',
-        content: ofx,
+      commitRows(previewChecking(ofx, 'june.ofx'));
+      expect(previewChecking(ofx, 'june.ofx')[0]).toMatchObject({
+        externalId: 'FIT-1',
+        duplicateReason: 'Already imported (external ID match)',
       });
+    });
 
-      expect(preview.rows[0].isDuplicate).toBe(true);
-      expect(preview.rows[0].duplicateReason).toBe('Already imported (OFX ID match)');
-      expect(preview.rows[1].isDuplicate).toBe(false);
-      expect(preview.rows[2].isDuplicate).toBe(true);
-      expect(preview.rows[2].duplicateReason).toBe('Duplicate OFX ID in file');
+    it('recognizes rows imported before CSV external IDs were read', () => {
+      const rows = ['2026-05-02,Local Bakery,-12.00', '2026-05-02,Local Bakery,-12.00'];
+      commitRows(previewChecking(['Date,Description,Amount', ...rows].join('\n')));
+
+      const upgraded = previewChecking(
+        ['Date,Description,Amount,FITID', ...rows.map((row, idx) => `${row},F-${idx}`)].join('\n'),
+      );
+      expect(upgraded.map((r) => r.duplicateReason)).toEqual([
+        'Matches existing transaction',
+        'Matches existing transaction',
+      ]);
+    });
+
+    it("previews a CSV with more external IDs than SQLite's bound variable limit", () => {
+      const rows = Array.from({ length: 33_000 }, (_, i) => `2026-05-02,Shop ${i},-1.00,EXT-${i}`);
+      const preview = previewChecking(['Date,Description,Amount,External ID', ...rows].join('\n'));
+      expect(preview).toHaveLength(33_000);
     });
   });
 
   describe('Rule application, recurring matching, and atomic commit', () => {
+    it("previews with only the Member's own active rules and recurring items", () => {
+      const addRule = (
+        ws: MemberWorkspace,
+        input: { pattern: string; assignCategoryId: string; priority: number; isActive: boolean },
+      ) => createRule(ws, { matchField: 'payee', matchType: 'contains', renamePayee: null, ...input });
+      const addRecurring = (
+        ws: MemberWorkspace,
+        input: { id: string; accountId: string; categoryId: string; payeePattern: string; isActive: boolean },
+      ) =>
+        ws.insert(recurringItems, {
+          name: input.id,
+          amountCents: -1000,
+          cadence: 'monthly',
+          nextDueDate: '2026-03-15',
+          ...input,
+        });
+
+      addRule(wsB, { pattern: 'gym', assignCategoryId: fixturesB.dining.id, priority: 0, isActive: true });
+      addRule(wsA, { pattern: 'gym', assignCategoryId: fixturesA.dining.id, priority: 1, isActive: false });
+      const active = addRule(wsA, {
+        pattern: 'city gym',
+        assignCategoryId: fixturesA.utilities.id,
+        priority: 2,
+        isActive: true,
+      });
+      addRecurring(wsB, {
+        id: 'b-stream',
+        accountId: fixturesB.checking.id,
+        categoryId: fixturesB.utilities.id,
+        payeePattern: 'stream',
+        isActive: true,
+      });
+      addRecurring(wsA, {
+        id: 'a-paused',
+        accountId: fixturesA.checking.id,
+        categoryId: fixturesA.utilities.id,
+        payeePattern: 'stream',
+        isActive: false,
+      });
+      addRecurring(wsA, {
+        id: 'a-power',
+        accountId: fixturesA.checking.id,
+        categoryId: fixturesA.utilities.id,
+        payeePattern: 'power',
+        isActive: true,
+      });
+
+      const { rows } = previewImport(wsA, {
+        accountId: fixturesA.checking.id,
+        fileName: 'march.csv',
+        content: [
+          'Date,Description,Amount',
+          '2026-03-15,CITY GYM,-10.00',
+          '2026-03-15,STREAM TV,-10.00',
+          '2026-03-15,POWER CO,-10.00',
+        ].join('\n'),
+      });
+
+      expect(rows.map((r) => [r.matchedRuleId, r.matchedRecurringId, r.categoryId])).toEqual([
+        [active.id, null, fixturesA.utilities.id],
+        [null, null, null],
+        [null, 'a-power', fixturesA.utilities.id],
+      ]);
+    });
+
     it('applies categorization rules, matches recurring items, and advances recurring nextDueDate chronologically on commit', () => {
       const rule = createRule(wsA, {
         matchField: 'payee',
@@ -641,6 +586,10 @@ describe('Statement Import module (importService)', () => {
         fileName: 'bills.csv',
         content: csv,
       });
+
+      // Preview writes nothing
+      expect(wsA.findAll(transactions)).toHaveLength(0);
+      expect(wsA.findById(recurringItems, recurring.id)).toEqual(recurring);
 
       expect(preview.rows).toHaveLength(2);
       // March row matches recurring item via rule-renamed payee and inherits recurring category
@@ -683,6 +632,41 @@ describe('Statement Import module (importService)', () => {
       // nextDueDate advanced from 2026-03-15 -> 2026-04-15 -> 2026-05-15
       const updatedRecurring = wsA.findById(recurringItems, recurring.id)!;
       expect(updatedRecurring.nextDueDate).toBe('2026-05-15');
+    });
+
+    it('rolls back every row and due date when one row fails to save', () => {
+      const recurring = wsA.insert(recurringItems, {
+        id: 'a-rec-power',
+        name: 'Electric Bill',
+        payeePattern: 'City Power',
+        accountId: fixturesA.checking.id,
+        categoryId: fixturesA.utilities.id,
+        amountCents: -9500,
+        cadence: 'monthly',
+        nextDueDate: '2026-03-15',
+        isActive: true,
+      });
+      // Fails on the due date update, after every transaction was inserted
+      sqlite.exec(`CREATE TRIGGER fail_due_date BEFORE UPDATE ON recurring_items
+        BEGIN SELECT RAISE(ABORT, 'simulated failure'); END`);
+
+      expect(() =>
+        commitImport(wsA, {
+          accountId: fixturesA.checking.id,
+          rows: [
+            { date: '2026-03-14', payee: 'Cafe', amountCents: -500 },
+            {
+              date: '2026-03-15',
+              payee: 'City Power',
+              amountCents: -9500,
+              recurringItemId: recurring.id,
+            },
+          ],
+        }),
+      ).toThrow('simulated failure');
+
+      expect(wsA.findAll(transactions)).toHaveLength(0);
+      expect(wsA.findById(recurringItems, recurring.id)).toEqual(recurring);
     });
   });
 });

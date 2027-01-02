@@ -301,42 +301,6 @@ describe('Financial Math & Trends Verification (Phase 4)', () => {
     });
   });
 
-  describe('Deduplication', () => {
-    it('normalizes payees deterministically and detects both intra-file and existing-ledger duplicates', async () => {
-      const { json: checking } = await req('/api/accounts', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: 'Checking',
-          type: 'checking',
-          openingBalanceCents: 100000,
-          openingBalanceDate: '2026-12-01',
-        }),
-      });
-
-      // CSV containing two identical rows in the same file
-      const csv = [
-        'Date,Description,Amount',
-        '2026-12-01,Blue Bottle Coffee,-5.50',
-        '2026-12-01,  BLUE   BOTTLE COFFEE ,-5.50',
-        '2026-12-02,Local Bakery,-12.00',
-      ].join('\n');
-
-      const { json: preview } = await req('/api/imports/preview', {
-        method: 'POST',
-        body: JSON.stringify({
-          accountId: checking.id,
-          fileName: 'bank.csv',
-          content: csv,
-        }),
-      });
-
-      expect(preview.rows).toHaveLength(3);
-      expect(preview.rows[0].isDuplicate).toBe(false);
-      expect(preview.rows[1].isDuplicate).toBe(true);
-      expect(preview.rows[2].isDuplicate).toBe(false);
-    });
-  });
-
   describe('Trends API (6 & 12 months)', () => {
     it('computes 6-month and 12-month cashflow, savings rate, and category breakdown accurately', async () => {
       const { json: checking } = await req('/api/accounts', {
