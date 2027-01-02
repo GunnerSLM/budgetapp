@@ -11,6 +11,7 @@ import {
   deleteTransaction,
   exportTransactionsCsv,
   getTransaction,
+  listPayeeSuggestions,
   listTransactions,
   updateAccount,
   updateTransaction,
@@ -950,5 +951,127 @@ describe('Ledger module (MemberWorkspace seam)', () => {
     expect(capped.csv).toContain('Item 4');
     expect(capped.csv).toContain('Item 3');
     expect(capped.csv).not.toContain('Item 1');
+  });
+
+  it('lists distinct recent payee suggestions with most recent non-split non-transfer category, search escaping, limit clamping, and Member isolation', () => {
+    // Older non-split transaction for Target -> Groceries
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: a.checking.id,
+      date: '2026-03-01',
+      payee: 'Target',
+      amountCents: -3000,
+      categoryId: a.groceries.id,
+    });
+    // Newer Category Split transaction for Target -> must not overwrite the non-split category suggestion
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: a.checking.id,
+      date: '2026-03-10',
+      payee: 'target',
+      amountCents: -5000,
+      splits: [
+        { categoryId: a.groceries.id, amountCents: -3000 },
+        { categoryId: a.household.id, amountCents: -2000 },
+      ],
+    });
+    // Payee with only a split transaction -> appears with null categoryId
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: a.checking.id,
+      date: '2026-03-08',
+      payee: 'Costco Wholesale',
+      amountCents: -10000,
+      splits: [
+        { categoryId: a.groceries.id, amountCents: -7000 },
+        { categoryId: a.household.id, amountCents: -3000 },
+      ],
+    });
+    // Payee with LIKE special characters
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: a.checking.id,
+      date: '2026-03-09',
+      payee: '100% Organic_Market',
+      amountCents: -2500,
+      categoryId: a.groceries.id,
+    });
+    // Payee whose most recent non-split transaction is uncategorized
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: a.checking.id,
+      date: '2026-03-02',
+      payee: 'Corner Cafe',
+      amountCents: -800,
+      categoryId: a.groceries.id,
+    });
+    createTransaction(wsA, {
+      kind: 'standard',
+      accountId: a.checking.id,
+      date: '2026-03-07',
+      payee: 'Corner Cafe',
+      amountCents: -900,
+      categoryId: null,
+    });
+    // Transfer should be excluded from payee suggestions
+    createTransaction(wsA, {
+      kind: 'transfer',
+      fromAccountId: a.checking.id,
+      toAccountId: a.savings.id,
+      date: '2026-03-11',
+      amountCents: 20000,
+      payee: 'Transfer to Savings',
+    });
+    // Member B transaction must never leak into Member A suggestions
+    createTransaction(wsB, {
+      kind: 'standard',
+      accountId: b.checking.id,
+      date: '2026-03-12',
+      payee: 'Member B Secret Shop',
+      amountCents: -1500,
+      categoryId: b.groceries.id,
+    });
+
+    const all = listPayeeSuggestions(wsA);
+    expect(all.map((s) => s.payee)).toEqual([
+      'target',
+      '100% Organic_Market',
+      'Costco Wholesale',
+      'Corner Cafe',
+    ]);
+    // Target falls back to its most recent non-split, non-transfer transaction (Groceries)
+    expect(all[0]).toEqual({
+      payee: 'target',
+      categoryId: a.groceries.id,
+      categoryName: 'Groceries',
+      lastUsedDate: '2026-03-10',
+    });
+    // Split-only payee has null category
+    expect(all[2]).toEqual({
+      payee: 'Costco Wholesale',
+      categoryId: null,
+      categoryName: null,
+      lastUsedDate: '2026-03-08',
+    });
+    // Most recent non-split transaction is uncategorized -> null category
+    expect(all[3]).toEqual({
+      payee: 'Corner Cafe',
+      categoryId: null,
+      categoryName: null,
+      lastUsedDate: '2026-03-07',
+    });
+
+    // Search escapes % and _ wildcards
+    const specialSearch = listPayeeSuggestions(wsA, { search: '100% Organic_' });
+    expect(specialSearch).toHaveLength(1);
+    expect(specialSearch[0].payee).toBe('100% Organic_Market');
+
+    // Limit clamping
+    expect(listPayeeSuggestions(wsA, { limit: 2 })).toHaveLength(2);
+    expect(listPayeeSuggestions(wsA, { limit: 0 })).toHaveLength(4); // invalid/non-positive falls back to default 10
+
+    // Member B sees only its own payees
+    const memberBSuggestions = listPayeeSuggestions(wsB);
+    expect(memberBSuggestions.map((s) => s.payee)).toEqual(['Member B Secret Shop']);
   });
 });

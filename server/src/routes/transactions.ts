@@ -7,6 +7,7 @@ import {
   deleteTransaction,
   exportTransactionsCsv,
   getTransaction,
+  listPayeeSuggestions,
   listTransactions,
   updateTransaction,
   type ListTransactionsFilter,
@@ -54,6 +55,16 @@ export function createTransactionsRoutes() {
     c.header('X-Export-Truncated', String(result.truncated));
 
     return c.body(result.csv);
+  });
+
+  app.get('/payees', (c) => {
+    const ws = c.get('workspace');
+    const limitParam = c.req.query('limit');
+    const suggestions = listPayeeSuggestions(ws, {
+      search: c.req.query('search'),
+      limit: limitParam !== undefined ? Number(limitParam) : undefined,
+    });
+    return c.json(suggestions);
   });
 
   app.get('/:id', (c) => {

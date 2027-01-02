@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { CategoryGroupWithCategories, TransactionDetail } from '@budgetapp/shared';
+import type {
+  CategoryGroupWithCategories,
+  PayeeSuggestion,
+  TransactionDetail,
+} from '@budgetapp/shared';
 import {
+  applyPayeeSuggestion,
   backfillTransactionFormAccounts,
   buildCreateTransactionPayload,
   buildUpdateTransactionPayload,
@@ -9,6 +14,7 @@ import {
   createEditTransactionFormState,
   createInitialTransactionFormState,
   filterCategoryGroupsForMode,
+  resetTransactionFormForAddAnother,
   switchAccountSplitMode,
   switchTransactionFormMode,
   toggleAccountSplit,
@@ -1164,5 +1170,225 @@ describe('transactionForm: Account Splits (percentage mode)', () => {
     const switchedToIncome = switchTransactionFormMode(toPercent, 'income', ACCOUNTS);
     expect(switchedToIncome.accountSplitMode).toBe('percent');
     expect(switchedToIncome.isAccountSplit).toBe(true);
+  });
+});
+
+describe('transactionForm: payee autocomplete and Save & Add Another', () => {
+  const CATEGORY_GROUPS: CategoryGroupWithCategories[] = [
+    {
+      id: 'grp-exp',
+      name: 'Living',
+      kind: 'expense',
+      sortOrder: 0,
+      categories: [
+        {
+          id: 'cat-groceries',
+          groupId: 'grp-exp',
+          name: 'Groceries',
+          icon: null,
+          color: null,
+          defaultMonthlyLimitCents: 50000,
+          rolloverEnabled: false,
+          rolloverStartMonth: null,
+          isArchived: false,
+          sortOrder: 0,
+        },
+        {
+          id: 'cat-dining',
+          groupId: 'grp-exp',
+          name: 'Dining',
+          icon: null,
+          color: null,
+          defaultMonthlyLimitCents: 20000,
+          rolloverEnabled: false,
+          rolloverStartMonth: null,
+          isArchived: false,
+          sortOrder: 1,
+        },
+      ],
+    },
+    {
+      id: 'grp-inc',
+      name: 'Income',
+      kind: 'income',
+      sortOrder: 1,
+      categories: [
+        {
+          id: 'cat-salary',
+          groupId: 'grp-inc',
+          name: 'Salary',
+          icon: null,
+          color: null,
+          defaultMonthlyLimitCents: 0,
+          rolloverEnabled: false,
+          rolloverStartMonth: null,
+          isArchived: false,
+          sortOrder: 0,
+        },
+      ],
+    },
+  ];
+
+  const TRADER_JOES: PayeeSuggestion = {
+    payee: 'Trader Joes',
+    categoryId: 'cat-groceries',
+    categoryName: 'Groceries',
+    lastUsedDate: '2026-04-10',
+  };
+
+  it('pre-fills category when empty and untouched and matching current mode', () => {
+    const initial = createInitialTransactionFormState({
+      initialMode: 'expense',
+      accounts: ACCOUNTS,
+      today: '2026-04-15',
+    });
+    const { relevantGroups } = filterCategoryGroupsForMode(CATEGORY_GROUPS, initial.mode);
+
+    const next = applyPayeeSuggestion(initial, TRADER_JOES, relevantGroups, false);
+    expect(next.payee).toBe('Trader Joes');
+    expect(next.categoryId).toBe('cat-groceries');
+  });
+
+  it('never overwrites an already-selected category or a category explicitly touched by the Member', () => {
+    const initial = createInitialTransactionFormState({
+      initialMode: 'expense',
+      accounts: ACCOUNTS,
+      today: '2026-04-15',
+    });
+    const { relevantGroups } = filterCategoryGroupsForMode(CATEGORY_GROUPS, initial.mode);
+
+    // Already selected category
+    const withCategory = { ...initial, categoryId: 'cat-dining' };
+    const keptSelected = applyPayeeSuggestion(withCategory, TRADER_JOES, relevantGroups, true);
+    expect(keptSelected.payee).toBe('Trader Joes');
+    expect(keptSelected.categoryId).toBe('cat-dining');
+
+    // Also never overwrites even if categoryTouched flag is false when categoryId is non-empty
+    const keptEvenUntouchedFlag = applyPayeeSuggestion(
+      withCategory,
+      TRADER_JOES,
+      relevantGroups,
+      false,
+    );
+    expect(keptEvenUntouchedFlag.categoryId).toBe('cat-dining');
+
+    // Explicitly touched and cleared back to uncategorized ("") -> still not overwritten
+    const touchedEmpty = applyPayeeSuggestion(initial, TRADER_JOES, relevantGroups, true);
+    expect(touchedEmpty.payee).toBe('Trader Joes');
+    expect(touchedEmpty.categoryId).toBe('');
+  });
+
+  it('does not pre-fill category when in split mode, transfer mode, or when suggested category does not belong to relevantGroups', () => {
+    const expenseState = createInitialTransactionFormState({
+      initialMode: 'expense',
+      accounts: ACCOUNTS,
+      today: '2026-04-15',
+    });
+    const { relevantGroups: expenseGroups } = filterCategoryGroupsForMode(
+      CATEGORY_GROUPS,
+      'expense',
+    );
+    const { relevantGroups: incomeGroups } = filterCategoryGroupsForMode(CATEGORY_GROUPS, 'income');
+
+    // Category Split mode: only sets payee
+    const splitState = toggleCategorySplit(expenseState);
+    const afterSplit = applyPayeeSuggestion(splitState, TRADER_JOES, expenseGroups, false);
+    expect(afterSplit.payee).toBe('Trader Joes');
+    expect(afterSplit.categoryId).toBe('');
+
+    // Transfer mode: only sets payee
+    const transferState = createInitialTransactionFormState({
+      initialMode: 'transfer',
+      accounts: ACCOUNTS,
+      today: '2026-04-15',
+    });
+    const afterTransfer = applyPayeeSuggestion(transferState, TRADER_JOES, expenseGroups, false);
+    expect(afterTransfer.payee).toBe('Trader Joes');
+    expect(afterTransfer.categoryId).toBe('');
+
+    // Wrong mode (expense category suggested while in income mode): does not pre-fill
+    const incomeState = createInitialTransactionFormState({
+      initialMode: 'income',
+      accounts: ACCOUNTS,
+      today: '2026-04-15',
+    });
+    const afterWrongKind = applyPayeeSuggestion(incomeState, TRADER_JOES, incomeGroups, false);
+    expect(afterWrongKind.payee).toBe('Trader Joes');
+    expect(afterWrongKind.categoryId).toBe('');
+
+    // Archived / unknown categoryId: does not pre-fill
+    const archivedSuggestion: PayeeSuggestion = {
+      payee: 'Old Vendor',
+      categoryId: 'cat-archived',
+      categoryName: 'Archived',
+      lastUsedDate: '2026-01-01',
+    };
+    const afterArchived = applyPayeeSuggestion(
+      expenseState,
+      archivedSuggestion,
+      expenseGroups,
+      false,
+    );
+    expect(afterArchived.payee).toBe('Old Vendor');
+    expect(afterArchived.categoryId).toBe('');
+  });
+
+  it('resets form for Save & Add Another while keeping Date, Account(s), and Mode sticky', () => {
+    const filledExpense = {
+      ...createInitialTransactionFormState({
+        initialMode: 'expense',
+        accounts: ACCOUNTS,
+        today: '2026-04-15',
+      }),
+      date: '2026-04-12',
+      accountId: 'acc-savings',
+      amount: '42.50',
+      payee: 'Trader Joes',
+      categoryId: 'cat-groceries',
+      notes: 'Weekly groceries',
+      isSplit: true,
+      splits: [
+        { categoryId: 'cat-groceries', amount: '30.00', memo: 'food' },
+        { categoryId: 'cat-dining', amount: '12.50', memo: 'lunch' },
+      ],
+    };
+
+    const nextExpense = resetTransactionFormForAddAnother(filledExpense);
+    expect(nextExpense.mode).toBe('expense');
+    expect(nextExpense.date).toBe('2026-04-12');
+    expect(nextExpense.accountId).toBe('acc-savings');
+    expect(nextExpense.amount).toBe('');
+    expect(nextExpense.payee).toBe('');
+    expect(nextExpense.categoryId).toBe('');
+    expect(nextExpense.notes).toBe('');
+    expect(nextExpense.isSplit).toBe(false);
+    expect(nextExpense.splits).toEqual([
+      { categoryId: '', amount: '', memo: '' },
+      { categoryId: '', amount: '', memo: '' },
+    ]);
+    expect(nextExpense.isAccountSplit).toBe(false);
+
+    // Transfer mode keeps fromAccountId, toAccountId, date, and mode sticky
+    const filledTransfer = {
+      ...createInitialTransactionFormState({
+        initialMode: 'transfer',
+        accounts: ACCOUNTS,
+        today: '2026-04-15',
+      }),
+      date: '2026-04-11',
+      accountId: 'acc-savings',
+      toAccountId: 'acc-checking',
+      amount: '250.00',
+      payee: 'Monthly transfer',
+      notes: 'Payoff',
+    };
+    const nextTransfer = resetTransactionFormForAddAnother(filledTransfer);
+    expect(nextTransfer.mode).toBe('transfer');
+    expect(nextTransfer.date).toBe('2026-04-11');
+    expect(nextTransfer.accountId).toBe('acc-savings');
+    expect(nextTransfer.toAccountId).toBe('acc-checking');
+    expect(nextTransfer.amount).toBe('');
+    expect(nextTransfer.payee).toBe('');
+    expect(nextTransfer.notes).toBe('');
   });
 });

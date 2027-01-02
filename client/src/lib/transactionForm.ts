@@ -4,6 +4,7 @@ import {
   todayIsoDate,
   type CategoryGroupWithCategories,
   type CreateTransactionInput,
+  type PayeeSuggestion,
   type TransactionDetail,
   type UpdateTransactionInput,
 } from '@budgetapp/shared';
@@ -307,6 +308,44 @@ export function filterCategoryGroupsForMode(
   const groupsForMode = categoryGroups.filter((g) => g.kind === kind);
   const relevantGroups = groupsForMode.filter((g) => g.categories.length > 0);
   return { groupsForMode, relevantGroups };
+}
+
+export function applyPayeeSuggestion(
+  state: TransactionFormState,
+  suggestion: PayeeSuggestion,
+  relevantGroups: ReadonlyArray<CategoryGroupWithCategories>,
+  categoryTouched: boolean,
+): TransactionFormState {
+  const canPrefillCategory =
+    state.mode !== 'transfer' &&
+    !state.isSplit &&
+    !categoryTouched &&
+    state.categoryId === '' &&
+    suggestion.categoryId !== null &&
+    relevantGroups.some((g) => g.categories.some((c) => c.id === suggestion.categoryId));
+
+  return {
+    ...state,
+    payee: suggestion.payee,
+    categoryId: canPrefillCategory && suggestion.categoryId ? suggestion.categoryId : state.categoryId,
+  };
+}
+
+export function resetTransactionFormForAddAnother(
+  state: TransactionFormState,
+): TransactionFormState {
+  return {
+    ...state,
+    amount: '',
+    payee: '',
+    categoryId: '',
+    notes: '',
+    isSplit: false,
+    splits: createEmptySplits(),
+    isAccountSplit: false,
+    accountSplitMode: 'amount',
+    accountSplits: createEmptyAccountSplits(state.accountId, state.toAccountId),
+  };
 }
 
 export function parsePercentage(raw: string): number | null {

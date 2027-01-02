@@ -320,6 +320,13 @@ export interface ListTransactionsResponse {
   summary: TransactionsSummary;
 }
 
+export interface PayeeSuggestion {
+  payee: string;
+  categoryId: string | null;
+  categoryName: string | null;
+  lastUsedDate: string;
+}
+
 const createStandardTransactionSchema = z
   .object({
     kind: z.literal('standard').default('standard'),

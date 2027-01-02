@@ -3,6 +3,7 @@ import type {
   AccountWithBalance,
   CategoryGroupWithCategories,
   OverviewResponse,
+  PayeeSuggestion,
   TransactionDetail,
 } from '@budgetapp/shared';
 import { createDemoEngine } from '../engine';
@@ -878,6 +879,92 @@ describe('demo transactions handlers', () => {
       await expect(reloaded.request(`/transactions/${toTx.id}`)).rejects.toMatchObject({
         status: 404,
       });
+    });
+  });
+
+  describe('GET /transactions/payees', () => {
+    it('returns distinct recent non-transfer payees with most recent non-split category, search filtering, and limit clamping', async () => {
+      const { engine, accounts, expenseCategories } = await setupEngine();
+      const checking = accounts[0];
+      const savings = accounts[1];
+      const cat1 = expenseCategories[0];
+      const cat2 = expenseCategories[1];
+
+      // Older non-split transaction for a unique payee
+      await engine.request('/transactions', {
+        method: 'POST',
+        body: JSON.stringify({
+          kind: 'standard',
+          accountId: checking.id,
+          date: '2026-02-20',
+          payee: 'Zeta Market',
+          amountCents: -2500,
+          categoryId: cat1.id,
+        }),
+      });
+      // Newer Category Split transaction for the same payee (different casing)
+      await engine.request('/transactions', {
+        method: 'POST',
+        body: JSON.stringify({
+          kind: 'standard',
+          accountId: checking.id,
+          date: '2026-02-25',
+          payee: 'zeta market',
+          amountCents: -4000,
+          splits: [
+            { categoryId: cat1.id, amountCents: -2500 },
+            { categoryId: cat2.id, amountCents: -1500 },
+          ],
+        }),
+      });
+      // Transfer with matching search token must be excluded
+      await engine.request('/transactions', {
+        method: 'POST',
+        body: JSON.stringify({
+          kind: 'transfer',
+          fromAccountId: checking.id,
+          toAccountId: savings.id,
+          date: '2026-02-26',
+          amountCents: 10000,
+          payee: 'Zeta Transfer',
+        }),
+      });
+      // Split-only payee -> appears with null categoryId
+      await engine.request('/transactions', {
+        method: 'POST',
+        body: JSON.stringify({
+          kind: 'standard',
+          accountId: checking.id,
+          date: '2026-02-24',
+          payee: 'Zeta Split Only',
+          amountCents: -3000,
+          splits: [
+            { categoryId: cat1.id, amountCents: -1500 },
+            { categoryId: cat2.id, amountCents: -1500 },
+          ],
+        }),
+      });
+
+      const results = await engine.request<PayeeSuggestion[]>(
+        '/transactions/payees?search=zeta&limit=5',
+      );
+      expect(results).toEqual([
+        {
+          payee: 'zeta market',
+          categoryId: cat1.id,
+          categoryName: cat1.name,
+          lastUsedDate: '2026-02-25',
+        },
+        {
+          payee: 'Zeta Split Only',
+          categoryId: null,
+          categoryName: null,
+          lastUsedDate: '2026-02-24',
+        },
+      ]);
+
+      const limited = await engine.request<PayeeSuggestion[]>('/transactions/payees?limit=2');
+      expect(limited).toHaveLength(2);
     });
   });
 });

@@ -10,6 +10,7 @@ import {
   type CreateAccountInput,
   type CreateTransactionInput,
   type ListTransactionsResponse,
+  type PayeeSuggestion,
   type TransactionDetail,
   type TransactionSplit,
   type TransactionSplitInput,
@@ -45,6 +46,11 @@ export interface ExportTransactionsCsvResult {
   exportedCount: number;
   totalCount: number;
   truncated: boolean;
+}
+
+export interface ListPayeeSuggestionsOptions {
+  search?: string;
+  limit?: number;
 }
 
 export interface TransferCreationResult {
@@ -283,6 +289,92 @@ export function exportTransactionsCsv(
     totalCount,
     truncated: totalCount > hydrated.length,
   };
+}
+
+export function listPayeeSuggestions(
+  workspace: MemberWorkspace,
+  options: ListPayeeSuggestionsOptions = {},
+): PayeeSuggestion[] {
+  const rawLimit = options.limit ?? 10;
+  const limit = Math.max(
+    1,
+    Math.min(Number.isFinite(rawLimit) && rawLimit > 0 ? Math.trunc(rawLimit) : 10, 50),
+  );
+
+  const conditions: (SQL | undefined)[] = [eq(transactions.isTransfer, false)];
+
+  const search = options.search?.trim();
+  if (search) {
+    const escaped = search.toLowerCase().replace(/[\\%_]/g, (ch) => `\\${ch}`);
+    const pattern = `%${escaped}%`;
+    conditions.push(sql`LOWER(${transactions.payee}) LIKE ${pattern} ESCAPE '\\'`);
+  }
+
+  const rows = workspace.findAll(transactions, {
+    where: and(...conditions),
+    orderBy: [desc(transactions.date), desc(transactions.createdAt)],
+  });
+
+  if (rows.length === 0) return [];
+
+  // Category Split transactions always have categoryId === null; only those need split lookup
+  const nullCategoryTxIds = rows.filter((r) => r.categoryId === null).map((r) => r.id);
+  const splitTxIds = new Set<string>();
+  const CHUNK_SIZE = 500;
+  for (let i = 0; i < nullCategoryTxIds.length; i += CHUNK_SIZE) {
+    const chunk = nullCategoryTxIds.slice(i, i + CHUNK_SIZE);
+    for (const s of workspace.listSplitsForTransactions(chunk)) {
+      splitTxIds.add(s.transactionId);
+    }
+  }
+
+  const categoryMap = workspace.getCategoryNameMap();
+
+  const seen = new Map<
+    string,
+    {
+      payee: string;
+      lastUsedDate: string;
+      resolvedCategory: boolean;
+      categoryId: string | null;
+    }
+  >();
+  let unresolvedCount = 0;
+
+  for (const row of rows) {
+    const trimmed = row.payee.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    const isSplit = row.categoryId === null && splitTxIds.has(row.id);
+
+    const entry = seen.get(key);
+    if (!entry) {
+      if (seen.size >= limit) continue;
+      const resolvedCategory = !isSplit;
+      seen.set(key, {
+        payee: trimmed,
+        lastUsedDate: row.date,
+        resolvedCategory,
+        categoryId: resolvedCategory ? (row.categoryId ?? null) : null,
+      });
+      if (!resolvedCategory) unresolvedCount++;
+    } else if (!entry.resolvedCategory && !isSplit) {
+      entry.resolvedCategory = true;
+      entry.categoryId = row.categoryId ?? null;
+      unresolvedCount--;
+    }
+
+    if (seen.size >= limit && unresolvedCount === 0) {
+      break;
+    }
+  }
+
+  return Array.from(seen.values()).map((entry) => ({
+    payee: entry.payee,
+    categoryId: entry.categoryId,
+    categoryName: entry.categoryId ? (categoryMap.get(entry.categoryId) ?? null) : null,
+    lastUsedDate: entry.lastUsedDate,
+  }));
 }
 
 export function getTransaction(workspace: MemberWorkspace, id: string): TransactionDetail {
