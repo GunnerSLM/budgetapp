@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { and, asc, eq, gte, inArray, lte, or } from 'drizzle-orm';
 import {
   isValidIsoDate,
+  matchRuleCandidates,
   parseCurrencyToCents,
   type CreateImportProfileInput,
   type CsvColumnMapping,
@@ -16,7 +17,7 @@ import { accounts, categories, importProfiles, recurringItems, transactions } fr
 import { DomainError } from '../lib/domainError.js';
 import { hasPatchValues } from '../lib/http.js';
 import type { MemberWorkspace } from './memberWorkspace.js';
-import { matchRuleCandidates } from './ruleEngine.js';
+import { listActiveRules } from './ruleEngine.js';
 import { matchImportCandidates, reconcileImport } from './recurringService.js';
 
 interface DeleteImportProfileResult {
@@ -461,7 +462,7 @@ export function previewImport(
   // Apply auto-categorization rules first so deduplication checks both raw and rule-renamed payees
   // and recurring matching uses the rule-normalized payee.
   const ruleResults = matchRuleCandidates(
-    workspace,
+    listActiveRules(workspace),
     rawItems.map((item) => ({
       payee: item.payee,
       notes: item.notes,

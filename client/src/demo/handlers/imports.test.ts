@@ -401,6 +401,28 @@ describe('demo Imports: CSV preview, dry-run, dedup, rule & recurring matching',
     expect(extIdPreview.rows[1].duplicateReason).toBe('Duplicate external ID in file');
   });
 
+  it('keeps the saved importHash format stable for first and repeated occurrences', async () => {
+    const { engine } = createTestEngine();
+    const preview = await engine.request<ImportPreviewResponse>('/imports/preview', {
+      method: 'POST',
+      body: JSON.stringify({
+        accountId: 'acc-credit',
+        fileName: 'pinned.csv',
+        content: [
+          'Date,Description,Amount',
+          '2026-02-22,Corner Deli,-14.25',
+          '2026-02-22,  CORNER   deli ,-14.25',
+        ].join('\n'),
+      }),
+    });
+
+    // Captured before Statement Import moved to @budgetapp/shared. Visitors may have saved state.
+    expect(preview.rows.map((r) => r.importHash)).toEqual([
+        'ad9fbb9e377290c8',
+        '7f839537b6329a2d',
+      ]);
+  });
+
   it('rejects OFX/QFX files with 400 in demo mode', async () => {
     const { engine } = createTestEngine();
 

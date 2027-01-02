@@ -8,9 +8,7 @@ import type {
   TransactionDetail,
 } from '@budgetapp/shared';
 import { createDemoEngine } from '../engine';
-import { createDemoStore } from '../store';
 import type { StorageLike } from '../types';
-import { matchDemoImportRecurring, reconcileDemoImportRecurring } from './recurring';
 
 function createMemoryStorage(): StorageLike {
   const data = new Map<string, string>();
@@ -350,7 +348,31 @@ describe('demo Settings: Auto-categorization Rules CRUD & /rules/apply', () => {
   });
 });
 
-describe('demo Settings: Recurring CRUD, reminder semantics, and auto-matching', () => {
+describe('demo Settings: equal-priority rule order', () => {
+  it('lists and applies equal-priority rules by pattern code point, as the server does', async () => {
+    const engine = createTestEngine();
+    const createTiedRule = (pattern: string, assignCategoryId: string) =>
+      engine.request<CategorizationRuleDetail>('/rules', {
+        method: 'POST',
+        body: JSON.stringify({ pattern, assignCategoryId, priority: 3 }),
+      });
+    const lower = await createTiedRule('bookstore', 'cat-dining');
+    const upper = await createTiedRule('POWELL', 'cat-shopping');
+
+    const listed = await engine.request<CategorizationRuleDetail[]>('/rules');
+    expect(listed.filter((r) => r.priority === 3).map((r) => r.id)).toEqual([upper.id, lower.id]);
+
+    await engine.request('/rules/apply', { method: 'POST' });
+    const { transactions } = await engine.request<{ transactions: TransactionDetail[] }>(
+      '/transactions?month=2026-02&limit=200',
+    );
+    expect(transactions.find((t) => t.payee === 'Powell Street Bookstore')!.categoryId).toBe(
+      'cat-shopping',
+    );
+  });
+});
+
+describe('demo Settings: Recurring CRUD, and reminder semantics', () => {
   it('supports recurring CRUD without creating phantom ledger rows and clears recurringItemId on delete', async () => {
     const engine = createTestEngine();
 
@@ -465,86 +487,5 @@ describe('demo Settings: Recurring CRUD, reminder semantics, and auto-matching',
     await expect(
       engine.request(`/recurring/${created.id}`, { method: 'DELETE' }),
     ).rejects.toMatchObject({ status: 404 });
-  });
-
-  it('auto-matches recurring items by Account match, date proximity, sign, and amount tolerance, and reconciles nextDueDate', () => {
-    const store = createDemoStore({
-      storage: createMemoryStorage(),
-      now: () => new Date(2026, 1, 15), // 2026-02-15
-    });
-    const state = store.getState();
-
-    // Seed has rec-internet: accountId='acc-credit', payeePattern='sonic fiber', amountCents=-7500, cadence='monthly', nextDueDate='2026-02-18'
-    // Seed has rec-salary: accountId='acc-checking', payeePattern='northstar labs', amountCents=290000, cadence='biweekly', nextDueDate='2026-02-15'
-    const matches = matchDemoImportRecurring(state, [
-      // Exact account, within 10-day monthly window, within 15% amount -> matches rec-internet
-      {
-        accountId: 'acc-credit',
-        date: '2026-02-20',
-        payee: 'SONIC FIBER BILL PAY',
-        amountCents: -7800,
-      },
-      // Wrong account -> no match
-      {
-        accountId: 'acc-checking',
-        date: '2026-02-18',
-        payee: 'SONIC FIBER BILL PAY',
-        amountCents: -7500,
-      },
-      // Outside 10-day monthly window -> no match
-      {
-        accountId: 'acc-credit',
-        date: '2026-01-18',
-        payee: 'SONIC FIBER BILL PAY',
-        amountCents: -7500,
-      },
-      // Amount differs by > 15% -> no match
-      {
-        accountId: 'acc-credit',
-        date: '2026-02-18',
-        payee: 'SONIC FIBER BILL PAY',
-        amountCents: -12000,
-      },
-      // Biweekly within 6-day window -> matches rec-salary
-      {
-        accountId: 'acc-checking',
-        date: '2026-02-19',
-        payee: 'Northstar Labs Direct Deposit',
-        amountCents: 290000,
-      },
-      // Biweekly outside 6-day window (7 days away) -> no match
-      {
-        accountId: 'acc-checking',
-        date: '2026-02-22',
-        payee: 'Northstar Labs Direct Deposit',
-        amountCents: 290000,
-      },
-    ]);
-
-    expect(matches[0]).toEqual({
-      id: 'rec-internet',
-      name: 'Sonic Fiber Internet',
-      categoryId: 'cat-internet',
-    });
-    expect(matches[1]).toBeNull();
-    expect(matches[2]).toBeNull();
-    expect(matches[3]).toBeNull();
-    expect(matches[4]).toEqual({
-      id: 'rec-salary',
-      name: 'Northstar Labs Payroll',
-      categoryId: 'cat-salary',
-    });
-    expect(matches[5]).toBeNull();
-
-    // Reconciling advances nextDueDate for matched in-window rows and ignores out-of-window rows
-    reconcileDemoImportRecurring(state, [
-      { date: '2026-02-20', recurringItemId: 'rec-internet' },
-      { date: '2025-11-15', recurringItemId: 'rec-salary' },
-    ]);
-
-    const internet = state.recurringItems.find((r) => r.id === 'rec-internet')!;
-    expect(internet.nextDueDate).toBe('2026-03-18');
-    const salary = state.recurringItems.find((r) => r.id === 'rec-salary')!;
-    expect(salary.nextDueDate).toBe('2026-02-15');
   });
 });

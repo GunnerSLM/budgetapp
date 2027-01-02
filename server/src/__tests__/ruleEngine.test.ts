@@ -16,7 +16,6 @@ import {
   createRule,
   deleteRule,
   listRules,
-  matchRuleCandidates,
   updateRule,
 } from '../services/ruleEngine.js';
 
@@ -311,95 +310,6 @@ describe('Categorization Rules module (ruleEngine)', () => {
       });
       expect(promoted.matchType).toBe('regex');
       expect(promoted.pattern).toBe('^starbucks\\b');
-    });
-  });
-
-  describe('Batch matching for statement imports (matchRuleCandidates)', () => {
-    it('supports contains, exact, starts_with, regex, notes matching, priority order, inactive filtering, and member isolation', () => {
-      const rExact = createRule(wsA, {
-        matchField: 'payee',
-        matchType: 'exact',
-        pattern: 'spotify',
-        assignCategoryId: fixturesA.shopping.id,
-        renamePayee: 'Spotify',
-        priority: 1,
-        isActive: true,
-      });
-      const rStartsWith = createRule(wsA, {
-        matchField: 'payee',
-        matchType: 'starts_with',
-        pattern: 'amzn',
-        assignCategoryId: fixturesA.shopping.id,
-        renamePayee: 'Amazon',
-        priority: 2,
-        isActive: true,
-      });
-      const rNotesRegex = createRule(wsA, {
-        matchField: 'notes',
-        matchType: 'regex',
-        pattern: 'invoice\\s+#\\d+',
-        assignCategoryId: fixturesA.dining.id,
-        renamePayee: null,
-        priority: 3,
-        isActive: true,
-      });
-      // Lower priority (higher number) overlapping rule should lose to rStartsWith
-      createRule(wsA, {
-        matchField: 'payee',
-        matchType: 'contains',
-        pattern: 'amzn',
-        assignCategoryId: fixturesA.dining.id,
-        renamePayee: 'Should Not Win',
-        priority: 10,
-        isActive: true,
-      });
-      // Inactive rule with highest priority (0) must be ignored
-      createRule(wsA, {
-        matchField: 'payee',
-        matchType: 'contains',
-        pattern: 'spotify',
-        assignCategoryId: fixturesA.dining.id,
-        renamePayee: 'Inactive Override',
-        priority: 0,
-        isActive: false,
-      });
-      // Member B rule must not affect Member A
-      createRule(wsB, {
-        matchField: 'payee',
-        matchType: 'contains',
-        pattern: 'unmatched',
-        assignCategoryId: fixturesB.dining.id,
-        renamePayee: 'Member B Leak',
-        priority: 0,
-        isActive: true,
-      });
-
-      const results = matchRuleCandidates(wsA, [
-        { payee: '  SPOTIFY ', notes: null },
-        { payee: 'AMZN MKTP US*123', notes: null },
-        { payee: 'Client Wire', notes: 'Paid Invoice #402' },
-        { payee: 'Unmatched Merchant', notes: 'nothing' },
-      ]);
-
-      expect(results).toEqual([
-        { payee: 'Spotify', categoryId: fixturesA.shopping.id, matchedRuleId: rExact.id },
-        { payee: 'Amazon', categoryId: fixturesA.shopping.id, matchedRuleId: rStartsWith.id },
-        { payee: 'Client Wire', categoryId: fixturesA.dining.id, matchedRuleId: rNotesRegex.id },
-        { payee: 'Unmatched Merchant', categoryId: null, matchedRuleId: null },
-      ]);
-    });
-
-    it('handles empty candidate lists and workspaces with zero active rules', () => {
-      expect(matchRuleCandidates(wsA, [])).toEqual([]);
-      expect(
-        matchRuleCandidates(wsA, [
-          { payee: 'Coffee', notes: null },
-          { payee: 'Bakery', notes: 'morning' },
-        ]),
-      ).toEqual([
-        { payee: 'Coffee', categoryId: null, matchedRuleId: null },
-        { payee: 'Bakery', categoryId: null, matchedRuleId: null },
-      ]);
     });
   });
 

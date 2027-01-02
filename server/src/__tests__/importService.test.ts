@@ -449,6 +449,33 @@ describe('Statement Import module (importService)', () => {
   });
 
   describe('Deduplication', () => {
+    it('keeps the stored SHA-256 importHash format stable for first and repeated occurrences', () => {
+      const preview = previewImport(wsA, {
+        accountId: fixturesA.checking.id,
+        fileName: 'pinned.csv',
+        content: [
+          'Date,Description,Amount',
+          '2026-05-02,Local Bakery,-12.00',
+          '2026-05-02,  LOCAL   bakery ,-12.00',
+        ].join('\n'),
+      });
+
+      // Captured before Statement Import moved to @budgetapp/shared. Stored rows depend on these values.
+      expect(preview.rows.map((r) => r.importHash)).toEqual([
+        '4ac3391c6a911f7c753cebe6b7c9b0ce34f44da645ad2b53c34b1501f1e72c5d',
+        '72c2c91d6acd565986b41a1aa540fa040e9736f0c1834d2c8e4a112a4862c83d',
+      ]);
+
+      // Rows committed without a hash store the first-occurrence value
+      commitImport(wsA, {
+        accountId: fixturesA.checking.id,
+        rows: [{ date: '2026-05-02', payee: 'Local Bakery', amountCents: -1200 }],
+      });
+      expect(wsA.findAll(transactions).map((t) => t.importHash)).toEqual([
+        '4ac3391c6a911f7c753cebe6b7c9b0ce34f44da645ad2b53c34b1501f1e72c5d',
+      ]);
+    });
+
     it('detects intra-file, same-day occurrence, existing-ledger, and rule-renamed duplicates while isolating Accounts and Members', () => {
       createRule(wsA, {
         matchField: 'payee',
@@ -606,6 +633,71 @@ describe('Statement Import module (importService)', () => {
   });
 
   describe('Rule application, recurring matching, and atomic commit', () => {
+    it("previews with only the Member's own active rules and recurring items", () => {
+      const addRule = (
+        ws: MemberWorkspace,
+        input: { pattern: string; assignCategoryId: string; priority: number; isActive: boolean },
+      ) => createRule(ws, { matchField: 'payee', matchType: 'contains', renamePayee: null, ...input });
+      const addRecurring = (
+        ws: MemberWorkspace,
+        input: { id: string; accountId: string; categoryId: string; payeePattern: string; isActive: boolean },
+      ) =>
+        ws.insert(recurringItems, {
+          name: input.id,
+          amountCents: -1000,
+          cadence: 'monthly',
+          nextDueDate: '2026-03-15',
+          ...input,
+        });
+
+      addRule(wsB, { pattern: 'gym', assignCategoryId: fixturesB.dining.id, priority: 0, isActive: true });
+      addRule(wsA, { pattern: 'gym', assignCategoryId: fixturesA.dining.id, priority: 1, isActive: false });
+      const active = addRule(wsA, {
+        pattern: 'city gym',
+        assignCategoryId: fixturesA.utilities.id,
+        priority: 2,
+        isActive: true,
+      });
+      addRecurring(wsB, {
+        id: 'b-stream',
+        accountId: fixturesB.checking.id,
+        categoryId: fixturesB.utilities.id,
+        payeePattern: 'stream',
+        isActive: true,
+      });
+      addRecurring(wsA, {
+        id: 'a-paused',
+        accountId: fixturesA.checking.id,
+        categoryId: fixturesA.utilities.id,
+        payeePattern: 'stream',
+        isActive: false,
+      });
+      addRecurring(wsA, {
+        id: 'a-power',
+        accountId: fixturesA.checking.id,
+        categoryId: fixturesA.utilities.id,
+        payeePattern: 'power',
+        isActive: true,
+      });
+
+      const { rows } = previewImport(wsA, {
+        accountId: fixturesA.checking.id,
+        fileName: 'march.csv',
+        content: [
+          'Date,Description,Amount',
+          '2026-03-15,CITY GYM,-10.00',
+          '2026-03-15,STREAM TV,-10.00',
+          '2026-03-15,POWER CO,-10.00',
+        ].join('\n'),
+      });
+
+      expect(rows.map((r) => [r.matchedRuleId, r.matchedRecurringId, r.categoryId])).toEqual([
+        [active.id, null, fixturesA.utilities.id],
+        [null, null, null],
+        [null, 'a-power', fixturesA.utilities.id],
+      ]);
+    });
+
     it('applies categorization rules, matches recurring items, and advances recurring nextDueDate chronologically on commit', () => {
       const rule = createRule(wsA, {
         matchField: 'payee',

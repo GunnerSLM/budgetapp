@@ -1,8 +1,11 @@
 import {
+  advanceMatchedDueDates,
   createImportProfileSchema,
+  findMatchingRecurringItem,
   importCommitRequestSchema,
   importPreviewRequestSchema,
   isValidIsoDate,
+  matchRuleCandidates,
   parseCurrencyToCents,
   updateImportProfileSchema,
   type CsvColumnMapping,
@@ -14,8 +17,6 @@ import {
 } from '@budgetapp/shared';
 import { ApiError } from '../../lib/api';
 import type { DemoImportProfileRecord, DemoRouteContext, DemoRouteHandler, DemoState } from '../types';
-import { matchDemoImportRecurring, reconcileDemoImportRecurring } from './recurring';
-import { matchDemoRuleCandidates } from './rules';
 
 function assertAccountExists(state: DemoState, accountId: string): void {
   if (!state.accounts.some((a) => a.id === accountId)) {
@@ -334,22 +335,19 @@ function previewDemoImport(state: DemoState, input: ImportPreviewRequest): Impor
 
   const catMap = new Map(state.categories.map((c) => [c.id, c.name]));
 
-  const ruleResults = matchDemoRuleCandidates(
-    state,
-    rawItems.map((item) => ({
-      payee: item.payee,
-      notes: item.notes,
-    })),
+  const ruleResults = matchRuleCandidates(
+    state.rules.filter((r) => r.isActive),
+    rawItems,
   );
 
-  const recurringMatches = matchDemoImportRecurring(
-    state,
-    rawItems.map((item, idx) => ({
+  const activeRecurringItems = state.recurringItems.filter((r) => r.isActive);
+  const recurringMatches = rawItems.map((item, idx) =>
+    findMatchingRecurringItem(activeRecurringItems, {
       accountId: input.accountId,
       date: item.date,
       payee: ruleResults[idx].payee,
       amountCents: item.amountCents,
-    })),
+    }),
   );
 
   const seenExternalIdsInBatch = new Set<string>();
@@ -589,7 +587,10 @@ function commitDemoImport(
     });
   }
 
-  reconcileDemoImportRecurring(state, orderedRows);
+  const advancedDueDates = advanceMatchedDueDates(state.recurringItems, orderedRows);
+  for (const item of state.recurringItems) {
+    item.nextDueDate = advancedDueDates.get(item.id) ?? item.nextDueDate;
+  }
   ctx.store.save();
 
   return { importedCount: input.rows.length };
