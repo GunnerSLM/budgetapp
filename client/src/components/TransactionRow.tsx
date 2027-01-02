@@ -14,6 +14,9 @@ export interface TransactionRowProps {
   locale: string;
   isPickerOpen: boolean;
   isCategorizing: boolean;
+  isSelected?: boolean;
+  showMobileCheckbox?: boolean;
+  onToggleSelect?: (txId: string) => void;
   onOpenDrawer: (tx: TransactionDetail) => void;
   onTogglePicker: (txId: string) => void;
   onClosePicker: () => void;
@@ -31,6 +34,9 @@ export function TransactionRow({
   locale,
   isPickerOpen,
   isCategorizing,
+  isSelected = false,
+  showMobileCheckbox = false,
+  onToggleSelect,
   onOpenDrawer,
   onTogglePicker,
   onClosePicker,
@@ -39,8 +45,25 @@ export function TransactionRow({
   return (
     <div
       onClick={() => onOpenDrawer(tx)}
-      className="flex min-h-[60px] w-full items-start justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-surface-subtle/50 first:rounded-t-2xl last:rounded-b-2xl cursor-pointer sm:min-h-0 sm:items-center sm:gap-4 sm:px-5"
+      className={`flex min-h-[60px] w-full items-start justify-between gap-3 px-4 py-3.5 text-left transition-colors first:rounded-t-2xl last:rounded-b-2xl cursor-pointer sm:min-h-0 sm:items-center sm:gap-4 sm:px-5 ${
+        isSelected ? 'bg-sage-soft/35 hover:bg-sage-soft/45' : 'hover:bg-surface-subtle/50'
+      }`}
     >
+      {onToggleSelect && (
+        <div
+          className={`${showMobileCheckbox ? 'flex' : 'hidden sm:flex'} shrink-0 items-center pt-0.5 sm:pt-0`}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <input
+            type="checkbox"
+            checked={isSelected}
+            onChange={() => onToggleSelect(tx.id)}
+            aria-label={`Select ${tx.payee}`}
+            className="h-4 w-4 rounded border-border-soft accent-sage cursor-pointer"
+          />
+        </div>
+      )}
+
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-2">
           <button

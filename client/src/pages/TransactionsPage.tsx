@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import {
+  CheckSquare,
   Download,
   Plus,
   ReceiptText,
@@ -17,6 +18,7 @@ import {
 } from '@budgetapp/shared';
 import {
   useAccounts,
+  useBulkTransactions,
   useCategories,
   useExportTransactionsCsv,
   useInfiniteTransactions,
@@ -32,8 +34,19 @@ import {
   parseTransactionFilters,
   updateTransactionFilterParams,
 } from '../lib/transactionFilters';
+import {
+  formatBulkDeleteConfirmMessage,
+  pruneSelectionToLoaded,
+  runBulkCategorizeAction,
+  runBulkChangeAccountAction,
+  runBulkDeleteAction,
+  summarizeBulkSelection,
+  toggleSelectAllLoaded,
+  toggleTransactionSelection,
+} from '../lib/bulkTransactions';
 import { runInlineCategorize } from '../lib/transactionActions';
 import { triggerBrowserDownload } from '../lib/browserDownload';
+import { BulkActionBar, type BulkPopoverKind } from '../components/BulkActionBar';
 import { hasOpenOverlay, resolveKeyboardShortcut } from '../lib/keyboardShortcuts';
 import { TransactionDrawer } from '../components/TransactionDrawer';
 import { TransactionRow } from '../components/TransactionRow';
@@ -41,7 +54,7 @@ import { useToast } from '../components/ToastProvider';
 import { ImportModal } from '../components/ImportModal';
 import { CategorySelect } from '../components/CategorySelect';
 import { PageSkeleton } from '../components/Skeletons';
-import { Button, Card, Input, QueryErrorState, Select } from '../components/ui';
+import { Button, Card, ConfirmDialog, Input, QueryErrorState, Select } from '../components/ui';
 
 function TransactionsSummaryStrip({
   summary,
@@ -151,10 +164,16 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
   const [openPickerTxId, setOpenPickerTxId] = useState<string | null>(null);
   const [categorizingTxId, setCategorizingTxId] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [mobileSelectMode, setMobileSelectMode] = useState(false);
+  const [activeBulkPopover, setActiveBulkPopover] = useState<BulkPopoverKind>(null);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const selectAllRef = useRef<HTMLInputElement | null>(null);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const secondaryFiltersId = useId();
 
   const updateTx = useUpdateTransaction();
+  const bulkTx = useBulkTransactions();
   const { showToast } = useToast();
 
   const handleOpenDrawer = (tx: TransactionDetail) => {
@@ -288,6 +307,97 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
   };
 
   const groupedByDate = useMemo(() => groupTransactionsByDate(transactions), [transactions]);
+  const bulkSummary = useMemo(
+    () => summarizeBulkSelection(transactions, selectedIds),
+    [transactions, selectedIds],
+  );
+
+  // Keep selection strictly scoped to currently loaded rows
+  useEffect(() => {
+    setSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const pruned = pruneSelectionToLoaded(prev, transactions);
+      return pruned.size === prev.size ? prev : pruned;
+    });
+  }, [transactions]);
+
+  // Sync indeterminate state on the desktop Select All checkbox
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = bulkSummary.someLoadedSelected;
+    }
+  }, [bulkSummary.someLoadedSelected]);
+
+  const clearSelection = () => {
+    setSelectedIds(new Set());
+    setActiveBulkPopover(null);
+    setBulkDeleteOpen(false);
+  };
+
+  const handleToggleSelectRow = (txId: string) => {
+    setSelectedIds((prev) => toggleTransactionSelection(prev, txId));
+  };
+
+  const handleToggleSelectAllLoaded = () => {
+    setSelectedIds((prev) => toggleSelectAllLoaded(prev, transactions));
+  };
+
+  const handleToggleMobileSelectMode = () => {
+    setMobileSelectMode((prev) => {
+      if (prev) {
+        clearSelection();
+      }
+      return !prev;
+    });
+  };
+
+  const handleBulkCategorize = async (
+    nextCategoryId: string | null,
+    nextCategoryName: string | null,
+  ) => {
+    setActiveBulkPopover(null);
+    await runBulkCategorizeAction(
+      {
+        transactionIds: bulkSummary.selectedIds,
+        categoryId: nextCategoryId,
+        categoryName: nextCategoryName,
+      },
+      {
+        bulkMutate: (input) => bulkTx.mutateAsync(input),
+        showToast,
+        onSuccess: clearSelection,
+      },
+    );
+  };
+
+  const handleBulkChangeAccount = async (targetAccountId: string, targetAccountName: string) => {
+    setActiveBulkPopover(null);
+    await runBulkChangeAccountAction(
+      {
+        transactionIds: bulkSummary.selectedIds,
+        accountId: targetAccountId,
+        accountName: targetAccountName,
+      },
+      {
+        bulkMutate: (input) => bulkTx.mutateAsync(input),
+        showToast,
+        onSuccess: clearSelection,
+      },
+    );
+  };
+
+  const handleConfirmBulkDelete = async () => {
+    await runBulkDeleteAction(
+      {
+        transactionIds: bulkSummary.selectedIds,
+      },
+      {
+        bulkMutate: (input) => bulkTx.mutateAsync(input),
+        showToast,
+        onSuccess: clearSelection,
+      },
+    );
+  };
 
   const dateRangeChipLabel = formatDateRangeChipLabel(startDate, endDate, locale);
   const activeSecondaryFilterCount = countActiveSecondaryFilters(filters);
@@ -511,6 +621,49 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
         </Card>
       ) : (
         <div className="space-y-4">
+          {/* Bulk selection controls */}
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+            <label className="hidden sm:inline-flex items-center gap-2 text-xs font-medium text-ink-muted hover:text-ink cursor-pointer select-none">
+              <input
+                ref={selectAllRef}
+                type="checkbox"
+                checked={bulkSummary.allLoadedSelected}
+                onChange={handleToggleSelectAllLoaded}
+                aria-label={`Select all ${transactions.length} loaded`}
+                className="h-4 w-4 rounded border-border-soft accent-sage cursor-pointer"
+              />
+              <span className="tabular-nums">Select all {transactions.length} loaded</span>
+            </label>
+
+            <div className="flex w-full items-center justify-between gap-2 sm:hidden">
+              <button
+                type="button"
+                aria-pressed={mobileSelectMode}
+                onClick={handleToggleMobileSelectMode}
+                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                  mobileSelectMode
+                    ? 'bg-sage-soft text-sage'
+                    : 'border border-border-soft bg-surface text-ink-muted hover:text-ink'
+                }`}
+              >
+                <CheckSquare className="h-3.5 w-3.5" />
+                {mobileSelectMode ? 'Done' : 'Select'}
+              </button>
+
+              {mobileSelectMode && (
+                <button
+                  type="button"
+                  onClick={handleToggleSelectAllLoaded}
+                  className="inline-flex min-h-[36px] items-center rounded-xl px-2.5 py-1.5 text-xs font-medium text-sage hover:bg-sage-soft/50 cursor-pointer tabular-nums"
+                >
+                  {bulkSummary.allLoadedSelected
+                    ? 'Clear loaded'
+                    : `Select all ${transactions.length} loaded`}
+                </button>
+              )}
+            </div>
+          </div>
+
           {groupedByDate.map((group) => (
             <div key={group.date} className="space-y-2">
               <div className="px-1 text-xs font-semibold text-ink-muted">
@@ -526,6 +679,9 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
                     locale={locale}
                     isPickerOpen={openPickerTxId === tx.id}
                     isCategorizing={categorizingTxId === tx.id}
+                    isSelected={selectedIds.has(tx.id)}
+                    showMobileCheckbox={mobileSelectMode}
+                    onToggleSelect={handleToggleSelectRow}
                     onOpenDrawer={handleOpenDrawer}
                     onTogglePicker={(txId) =>
                       setOpenPickerTxId((current) => (current === txId ? null : txId))
@@ -553,8 +709,40 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
               </Button>
             </div>
           )}
+
+          <BulkActionBar
+            summary={bulkSummary}
+            accounts={accounts}
+            categoryGroups={categoryGroups}
+            activePopover={activeBulkPopover}
+            isPending={bulkTx.isPending}
+            onTogglePopover={(kind) =>
+              setActiveBulkPopover((current) => (current === kind ? null : kind))
+            }
+            onClosePopover={() => setActiveBulkPopover(null)}
+            onClearSelection={clearSelection}
+            onBulkCategorize={handleBulkCategorize}
+            onBulkChangeAccount={handleBulkChangeAccount}
+            onRequestDelete={() => {
+              setActiveBulkPopover(null);
+              setBulkDeleteOpen(true);
+            }}
+          />
         </div>
       )}
+
+      <ConfirmDialog
+        open={bulkDeleteOpen}
+        onClose={() => setBulkDeleteOpen(false)}
+        onConfirm={handleConfirmBulkDelete}
+        title="Delete selected transactions"
+        message={formatBulkDeleteConfirmMessage(
+          bulkSummary.selectedCount,
+          bulkSummary.pairedTransferPeerCount,
+        )}
+        confirmLabel={`Delete (${bulkSummary.selectedCount + bulkSummary.pairedTransferPeerCount})`}
+        isPending={bulkTx.isPending}
+      />
 
       <TransactionDrawer transaction={selectedTx} onClose={() => setSelectedTx(null)} />
       <ImportModal open={importOpen} onClose={() => setImportOpen(false)} />

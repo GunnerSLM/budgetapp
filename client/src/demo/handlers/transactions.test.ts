@@ -967,4 +967,180 @@ describe('demo transactions handlers', () => {
       expect(limited).toHaveLength(2);
     });
   });
+
+  describe('POST /transactions/bulk', () => {
+    it('supports atomic bulk categorize, change account, and delete with skip counts and peer cleanup', async () => {
+      const storage = createMemoryStorage();
+      const engine = createDemoEngine({ storage, now: FIXED_NOW });
+
+      const accounts = await engine.request<AccountWithBalance[]>('/accounts');
+      const checking = accounts[0];
+      const savings = accounts[1];
+
+      const groups = await engine.request<CategoryGroupWithCategories[]>('/categories');
+      const expenseGroup = groups.find((g) => g.kind === 'expense')!;
+      const groceries = expenseGroup.categories[0];
+      const dining = expenseGroup.categories[1];
+
+      const exp1 = await engine.request<TransactionDetail>('/transactions', {
+        method: 'POST',
+        body: JSON.stringify({
+          kind: 'standard',
+          accountId: checking.id,
+          date: '2026-04-01',
+          payee: 'Bulk Market 1',
+          amountCents: -1800,
+          categoryId: null,
+        }),
+      });
+      const exp2 = await engine.request<TransactionDetail>('/transactions', {
+        method: 'POST',
+        body: JSON.stringify({
+          kind: 'standard',
+          accountId: checking.id,
+          date: '2026-04-02',
+          payee: 'Bulk Market 2',
+          amountCents: -2200,
+          categoryId: null,
+        }),
+      });
+      const inc1 = await engine.request<TransactionDetail>('/transactions', {
+        method: 'POST',
+        body: JSON.stringify({
+          kind: 'standard',
+          accountId: checking.id,
+          date: '2026-04-03',
+          payee: 'Bulk Refund',
+          amountCents: 4500,
+          categoryId: null,
+        }),
+      });
+      const splitTx = await engine.request<TransactionDetail>('/transactions', {
+        method: 'POST',
+        body: JSON.stringify({
+          kind: 'standard',
+          accountId: checking.id,
+          date: '2026-04-04',
+          payee: 'Bulk Split',
+          amountCents: -5000,
+          splits: [
+            { categoryId: groceries.id, amountCents: -3000 },
+            { categoryId: dining.id, amountCents: -2000 },
+          ],
+        }),
+      });
+      const transfer = await engine.request<{
+        transaction: TransactionDetail;
+        peerTransaction: TransactionDetail;
+      }>('/transactions', {
+        method: 'POST',
+        body: JSON.stringify({
+          kind: 'transfer',
+          fromAccountId: checking.id,
+          toAccountId: savings.id,
+          date: '2026-04-05',
+          amountCents: 12000,
+        }),
+      });
+
+      // Mixed signs rejected with 400 and no partial writes
+      await expect(
+        engine.request('/transactions/bulk', {
+          method: 'POST',
+          body: JSON.stringify({
+            action: 'categorize',
+            transactionIds: [exp1.id, inc1.id],
+            categoryId: groceries.id,
+          }),
+        }),
+      ).rejects.toMatchObject({ status: 400 });
+      expect((await engine.request<TransactionDetail>(`/transactions/${exp1.id}`)).categoryId).toBeNull();
+
+      // Invalid category rejected with 404 and no partial writes
+      await expect(
+        engine.request('/transactions/bulk', {
+          method: 'POST',
+          body: JSON.stringify({
+            action: 'categorize',
+            transactionIds: [exp1.id, exp2.id],
+            categoryId: 'missing-cat',
+          }),
+        }),
+      ).rejects.toMatchObject({ status: 404 });
+
+      // Bulk categorize updates eligible rows and skips Transfer + Category Split
+      const catRes = await engine.request('/transactions/bulk', {
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'categorize',
+          transactionIds: [exp1.id, exp2.id, splitTx.id, transfer.transaction.id],
+          categoryId: groceries.id,
+        }),
+      });
+      expect(catRes).toEqual({
+        action: 'categorize',
+        updatedCount: 2,
+        skippedTransferCount: 1,
+        skippedSplitCount: 1,
+      });
+      expect((await engine.request<TransactionDetail>(`/transactions/${exp1.id}`)).categoryId).toBe(
+        groceries.id,
+      );
+      expect((await engine.request<TransactionDetail>(`/transactions/${splitTx.id}`)).categoryId).toBeNull();
+
+      // Invalid account rejected with 404
+      await expect(
+        engine.request('/transactions/bulk', {
+          method: 'POST',
+          body: JSON.stringify({
+            action: 'change_account',
+            transactionIds: [exp1.id],
+            accountId: 'missing-acc',
+          }),
+        }),
+      ).rejects.toMatchObject({ status: 404 });
+
+      // Bulk change account moves standard + split rows, skips Transfer
+      const moveRes = await engine.request('/transactions/bulk', {
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'change_account',
+          transactionIds: [exp1.id, splitTx.id, transfer.transaction.id],
+          accountId: savings.id,
+        }),
+      });
+      expect(moveRes).toEqual({
+        action: 'change_account',
+        updatedCount: 2,
+        skippedTransferCount: 1,
+      });
+      expect((await engine.request<TransactionDetail>(`/transactions/${exp1.id}`)).accountId).toBe(
+        savings.id,
+      );
+      expect((await engine.request<TransactionDetail>(`/transactions/${splitTx.id}`)).accountId).toBe(
+        savings.id,
+      );
+      expect(
+        (await engine.request<TransactionDetail>(`/transactions/${transfer.transaction.id}`)).accountId,
+      ).toBe(checking.id);
+
+      // Bulk delete removes selected rows + paired Transfer peer atomically
+      const delRes = await engine.request('/transactions/bulk', {
+        method: 'POST',
+        body: JSON.stringify({
+          action: 'delete',
+          transactionIds: [exp1.id, splitTx.id, transfer.transaction.id],
+        }),
+      });
+      expect(delRes).toEqual({
+        action: 'delete',
+        deletedCount: 4,
+        deletedPeerCount: 1,
+      });
+      await expect(engine.request(`/transactions/${exp1.id}`)).rejects.toMatchObject({ status: 404 });
+      await expect(
+        engine.request(`/transactions/${transfer.peerTransaction.id}`),
+      ).rejects.toMatchObject({ status: 404 });
+    });
+  });
 });
