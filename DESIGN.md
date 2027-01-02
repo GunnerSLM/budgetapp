@@ -64,7 +64,7 @@ BudgetApp is a **personal, local-first budgeting web application** designed for 
 | **Backend API** | Hono (Node.js + TypeScript) | Lightweight, typed REST API |
 | **Database** | SQLite (`better-sqlite3`) + Drizzle ORM | Single local file (`data/budget.db`), WAL mode, migrations |
 | **Validation** | Zod | Shared request/response validation schemas |
-| **Import Parsing** | Custom zero-dependency CSV + OFX/QFX parser (`server/src/services/importService.ts`) | Server-side parsing with dry-run preview and atomic commit |
+| **Import Parsing** | Custom zero-dependency CSV + OFX/QFX parser (`shared/src/statementImport.ts`) | One preview module shared by the server and Demo Mode, with atomic commit on the server |
 
 ### Repository Layout
 ```text
@@ -149,7 +149,7 @@ Per-month overrides for a category's monthly limit.
 - `transfer_peer_id` (TEXT FK → `transactions.id`, nullable)
 - `recurring_item_id` (TEXT FK → `recurring_items.id`, nullable)
 - `import_hash` (TEXT, nullable — for CSV deduplication)
-- `external_id` (TEXT, nullable — OFX `FITID` when available)
+- `external_id` (TEXT, nullable — OFX `FITID` or CSV external ID when available)
 - `created_at` (TEXT ISO timestamp)
 - `updated_at` (TEXT ISO timestamp)
 - Indexes on `(date)`, `(account_id, date)`, `(import_hash)`, `(account_id, external_id)`.
@@ -237,7 +237,7 @@ All endpoints are served under `/api` and return JSON.
 1. User selects an account and drops a `.csv`, `.ofx`, or `.qfx` file.
 2. For `.ofx`/`.qfx`, columns and signs are detected automatically; for `.csv`, user picks a saved `ImportProfile` or maps columns visually (with option to save the profile).
 3. Server runs a **dry-run preview**:
-   - Computes `import_hash = sha256(account_id | date | amount_cents | normalized_payee)` (and checks `external_id` for OFX).
+   - Computes `import_hash = sha256(account_id | date | amount_cents | normalized_payee)` (and checks `external_id` for OFX, and for CSV files with an `External ID`, `FITID`, or `Transaction ID` column).
    - Flags likely duplicates (unchecked by default, user can override).
    - Runs active `categorization_rules` in priority order to pre-fill categories and clean payee names.
    - Checks `recurring_items` for likely bill/income matches (within ±5 days and ±10% amount or matching payee pattern).

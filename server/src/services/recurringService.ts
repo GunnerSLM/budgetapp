@@ -3,7 +3,6 @@ import { asc, eq } from 'drizzle-orm';
 import {
   advanceDueDate,
   advanceMatchedDueDates,
-  findMatchingRecurringItem,
   type CreateRecurringInput,
   type LogRecurringInput,
   type RecurringItemDetail,
@@ -26,19 +25,6 @@ interface DeleteRecurringItemResult {
 export interface LogOccurrenceResult {
   transaction: TransactionDetail;
   recurringItem: RecurringItemDetail;
-}
-
-export interface ImportRecurringCandidate {
-  accountId: string;
-  date: string;
-  payee: string;
-  amountCents: number;
-}
-
-export interface RecurringImportMatch {
-  id: string;
-  name: string;
-  categoryId: string;
 }
 
 export interface ReconcileImportRow {
@@ -187,25 +173,6 @@ export function logOccurrence(
     transaction: hydrateTransactions(workspace, [createdTx])[0],
     recurringItem: hydrateRecurringItems(workspace, [updatedRecurring])[0],
   };
-}
-
-/**
- * Dry-run import matching against the Member's active recurring items (zero DB writes).
- */
-export function matchImportCandidates(
-  workspace: MemberWorkspace,
-  candidates: ImportRecurringCandidate[],
-): (RecurringImportMatch | null)[] {
-  if (candidates.length === 0) return [];
-
-  const activeRecurring = workspace.findAll(recurringItems, {
-    where: eq(recurringItems.isActive, true),
-  });
-
-  return candidates.map((candidate) => {
-    const match = findMatchingRecurringItem(activeRecurring, candidate);
-    return match ? { id: match.id, name: match.name, categoryId: match.categoryId } : null;
-  });
 }
 
 /**

@@ -43,3 +43,7 @@ _Avoid_: Internal transaction, account move
 **Cashflow**:
 A **Member**'s non-**Transfer** income, expenses, and net savings over a time period (across all **Accounts** or a single **Account**), including archived **Accounts** and categories so historical totals reconcile.
 _Avoid_: Balance change, account activity
+
+**Statement Import**:
+Reading a bank statement into a dry-run preview, then saving the selected rows to one **Account**.
+_Avoid_: Upload, sync, bank feed

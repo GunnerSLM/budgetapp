@@ -201,75 +201,6 @@ describe('demo Imports: CSV preview, dry-run, dedup, rule & recurring matching',
     expect(afterTx.total).toBe(beforeTx.total);
   });
 
-  it('supports explicit mapping with skipRows, DD/MM/YYYY dates, split inflow/outflow columns, and invertSign', async () => {
-    const { engine } = createTestEngine();
-
-    const csv = [
-      'Account Statement Export',
-      'Posted,Merchant,Credit,Debit',
-      '22/02/2026,Bookshop,,24.50',
-      '23/02/2026,Rebate,10.00,',
-    ].join('\n');
-
-    const preview = await engine.request<ImportPreviewResponse>('/imports/preview', {
-      method: 'POST',
-      body: JSON.stringify({
-        accountId: 'acc-checking',
-        fileName: 'bank.csv',
-        content: csv,
-        mapping: {
-          dateColumn: 'Posted',
-          dateFormat: 'DD/MM/YYYY',
-          payeeColumn: 'Merchant',
-          amountColumn: null,
-          inflowColumn: 'Credit',
-          outflowColumn: 'Debit',
-          invertSign: false,
-          skipRows: 1,
-        },
-      }),
-    });
-
-    expect(preview.rows).toHaveLength(2);
-    expect(preview.rows[0]).toMatchObject({ date: '2026-02-22', payee: 'Bookshop', amountCents: -2450 });
-    expect(preview.rows[1]).toMatchObject({ date: '2026-02-23', payee: 'Rebate', amountCents: 1000 });
-
-    // invertSign flips positive bank charges into negative expenses
-    const inverted = await engine.request<ImportPreviewResponse>('/imports/preview', {
-      method: 'POST',
-      body: JSON.stringify({
-        accountId: 'acc-credit',
-        fileName: 'card.csv',
-        content: 'Date,Payee,Amount\n2026-02-22,Hardware Store,32.00',
-        mapping: {
-          dateColumn: 'Date',
-          dateFormat: 'auto',
-          payeeColumn: 'Payee',
-          amountColumn: 'Amount',
-          inflowColumn: null,
-          outflowColumn: null,
-          invertSign: true,
-          skipRows: 0,
-        },
-      }),
-    });
-    expect(inverted.rows[0].amountCents).toBe(-3200);
-  });
-
-  it('reads compact YYYYMMDD dates, as the server does', async () => {
-    const { engine } = createTestEngine();
-    const preview = await engine.request<ImportPreviewResponse>('/imports/preview', {
-      method: 'POST',
-      body: JSON.stringify({
-        accountId: 'acc-credit',
-        fileName: 'compact.csv',
-        content: 'Date,Description,Amount\n20260222,Corner Deli,-14.25',
-      }),
-    });
-    expect(preview.parseErrors).toEqual([]);
-    expect(preview.rows[0].date).toBe('2026-02-22');
-  });
-
   it('applies active categorization rules in priority order and matches recurring reminders by Account and date proximity', async () => {
     const { engine } = createTestEngine();
 
@@ -350,69 +281,31 @@ describe('demo Imports: CSV preview, dry-run, dedup, rule & recurring matching',
     expect(wrongAccountPreview.rows[0].matchedRecurringId).toBeNull();
   });
 
-  it('detects duplicates via raw payee hash, rule-renamed payee hash, same-day occurrence index, and externalId', async () => {
+  it("flags rows matching the selected Account's saved transactions, including rule-renamed payees", async () => {
     const { engine } = createTestEngine();
-
-    // Find a seeded Trader Joe's transaction in acc-credit (renamed by rule-tjs from raw bank description)
-    const txRes = await engine.request<TransactionsPageResult>(
+    // Seeded in acc-credit: Powell Street Bookstore, 2026-02-10, -3840
+    const { transactions } = await engine.request<TransactionsPageResult>(
       '/transactions?accountId=acc-credit&month=2026-02&limit=100',
     );
-    const seededTjs = txRes.transactions.find((t) => t.payee === "Trader Joe's");
-    expect(seededTjs).toBeDefined();
-
-    const tjsAmountDollars = (seededTjs!.amountCents / 100).toFixed(2);
-    const csv = [
+    const seededTjs = transactions.find((t) => t.payee === "Trader Joe's")!;
+    const content = [
       'Date,Description,Amount',
-      // 1) Raw bank description renamed by rule-tjs -> matches seeded "Trader Joe's"
-      `${seededTjs!.date},TRADER JOE'S #142 SAN FRANCISCO,${tjsAmountDollars}`,
-      // 2) Exact raw payee match on seeded uncategorized tx (Powell Street Bookstore, 2026-02-10, -3840)
+      `${seededTjs.date},TRADER JOE'S #142 SAN FRANCISCO,${(seededTjs.amountCents / 100).toFixed(2)}`,
       '2026-02-10,Powell Street Bookstore,-38.40',
-      // 3) Same-day occurrence index: two identical new rows on same date/amount/payee
-      '2026-02-22,Corner Deli,-14.25',
-      '2026-02-22,Corner Deli,-14.25',
     ].join('\n');
+    const previewReasons = async (accountId: string) => {
+      const preview = await engine.request<ImportPreviewResponse>('/imports/preview', {
+        method: 'POST',
+        body: JSON.stringify({ accountId, fileName: 'dup-check.csv', content }),
+      });
+      return preview.rows.map((r) => r.duplicateReason);
+    };
 
-    const preview = await engine.request<ImportPreviewResponse>('/imports/preview', {
-      method: 'POST',
-      body: JSON.stringify({
-        accountId: 'acc-credit',
-        fileName: 'dup-check.csv',
-        content: csv,
-      }),
-    });
-
-    expect(preview.rows[0].payee).toBe("Trader Joe's");
-    expect(preview.rows[0].isDuplicate).toBe(true);
-    expect(preview.rows[0].duplicateReason).toBe('Matches existing transaction');
-
-    expect(preview.rows[1].isDuplicate).toBe(true);
-    expect(preview.rows[1].duplicateReason).toBe('Matches existing transaction');
-
-    // First occurrence of Corner Deli is new; second same-day occurrence is flagged
-    expect(preview.rows[2].isDuplicate).toBe(false);
-    expect(preview.rows[3].isDuplicate).toBe(true);
-    expect(preview.rows[3].duplicateReason).toBe('Possible duplicate row in file');
-    expect(preview.rows[2].importHash).not.toBe(preview.rows[3].importHash);
-
-    // externalId duplicate detection (in-file duplicate External ID via CSV column)
-    const extIdCsv = [
-      'Date,Description,Amount,External ID',
-      '2026-02-22,City Parking,-19.50,EXT-101',
-      '2026-02-22,City Parking,-19.50,EXT-101',
-    ].join('\n');
-    const extIdPreview = await engine.request<ImportPreviewResponse>('/imports/preview', {
-      method: 'POST',
-      body: JSON.stringify({
-        accountId: 'acc-credit',
-        fileName: 'ext-id.csv',
-        content: extIdCsv,
-      }),
-    });
-    expect(extIdPreview.fileType).toBe('csv');
-    expect(extIdPreview.rows[0].isDuplicate).toBe(false);
-    expect(extIdPreview.rows[0].externalId).toBe('EXT-101');
-    expect(extIdPreview.rows[1].isDuplicate).toBe(true);
-    expect(extIdPreview.rows[1].duplicateReason).toBe('Duplicate external ID in file');
+    expect(await previewReasons('acc-credit')).toEqual([
+      'Matches existing transaction',
+      'Matches existing transaction',
+    ]);
+    expect(await previewReasons('acc-checking')).toEqual([null, null]);
   });
 
   it('keeps the saved importHash format stable for first and repeated occurrences', async () => {

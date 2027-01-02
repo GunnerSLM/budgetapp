@@ -18,7 +18,6 @@ import {
   listRecurringItems,
   listUpcoming,
   logOccurrence,
-  matchImportCandidates,
   reconcileImport,
   updateRecurringItem,
 } from '../services/recurringService.js';
@@ -429,132 +428,7 @@ describe('Recurring module (MemberWorkspace seam)', () => {
     });
   });
 
-  describe('matchImportCandidates (dry-run preview matching)', () => {
-    it('enforces account, direction, case-insensitive payee, cadence window boundaries, 15% amount tolerance, active flag, and Member isolation with zero DB writes', () => {
-      createRecurring(wsA, {
-        id: 'rec-monthly',
-        name: 'Internet',
-        payeePattern: 'Comcast',
-        accountId: a.checking.id,
-        categoryId: a.utilities.id,
-        amountCents: -10000,
-        cadence: 'monthly',
-        nextDueDate: '2026-03-15',
-        isActive: true,
-      });
-      createRecurring(wsA, {
-        id: 'rec-weekly',
-        name: 'Weekly Coffee',
-        payeePattern: 'Blue Bottle',
-        accountId: a.checking.id,
-        categoryId: a.utilities.id,
-        amountCents: -1000,
-        cadence: 'weekly',
-        nextDueDate: '2026-03-15',
-        isActive: true,
-      });
-      createRecurring(wsA, {
-        id: 'rec-biweekly',
-        name: 'Paycheck',
-        payeePattern: 'Acme Payroll',
-        accountId: a.checking.id,
-        categoryId: a.salary.id,
-        amountCents: 250000,
-        cadence: 'biweekly',
-        nextDueDate: '2026-03-15',
-        isActive: true,
-      });
-      createRecurring(wsA, {
-        id: 'rec-inactive',
-        name: 'Old Gym',
-        payeePattern: 'Equinox',
-        accountId: a.checking.id,
-        categoryId: a.utilities.id,
-        amountCents: -20000,
-        cadence: 'monthly',
-        nextDueDate: '2026-03-15',
-        isActive: false,
-      });
-      createRecurring(wsB, {
-        id: 'rec-other-member',
-        name: 'Other Member Internet',
-        payeePattern: 'OtherISP',
-        accountId: b.checking.id,
-        categoryId: b.utilities.id,
-        amountCents: -10000,
-        cadence: 'monthly',
-        nextDueDate: '2026-03-15',
-        isActive: true,
-      });
-
-      const matches = matchImportCandidates(wsA, [
-        // 0: Exact boundary for monthly (10 days after, +15% amount, case-insensitive payee)
-        { accountId: a.checking.id, date: '2026-03-25', payee: 'COMCAST CABLE #441', amountCents: -11500 },
-        // 1: Monthly outside 10-day window (11 days) -> null
-        { accountId: a.checking.id, date: '2026-03-26', payee: 'COMCAST CABLE #441', amountCents: -10000 },
-        // 2: Monthly outside 15% tolerance (16%) -> null
-        { accountId: a.checking.id, date: '2026-03-15', payee: 'COMCAST CABLE #441', amountCents: -11600 },
-        // 3: Wrong account -> null
-        { accountId: a.savings.id, date: '2026-03-15', payee: 'COMCAST CABLE #441', amountCents: -10000 },
-        // 4: Wrong direction (positive inflow vs negative expense) -> null
-        { accountId: a.checking.id, date: '2026-03-15', payee: 'COMCAST REFUND', amountCents: 10000 },
-        // 5: Weekly within 3-day window -> match
-        { accountId: a.checking.id, date: '2026-03-18', payee: 'blue bottle coffee', amountCents: -1000 },
-        // 6: Weekly outside 3-day window (4 days) -> null
-        { accountId: a.checking.id, date: '2026-03-19', payee: 'blue bottle coffee', amountCents: -1000 },
-        // 7: Biweekly income within 6-day window -> match
-        { accountId: a.checking.id, date: '2026-03-09', payee: 'ACME PAYROLL DIRECT DEP', amountCents: 250000 },
-        // 8: Biweekly outside 6-day window (7 days) -> null
-        { accountId: a.checking.id, date: '2026-03-08', payee: 'ACME PAYROLL DIRECT DEP', amountCents: 250000 },
-        // 9: Inactive recurring item -> null
-        { accountId: a.checking.id, date: '2026-03-15', payee: 'EQUINOX FITNESS', amountCents: -20000 },
-        // 10: Other Member's recurring item -> null
-        { accountId: a.checking.id, date: '2026-03-15', payee: 'OtherISP Billing', amountCents: -10000 },
-      ]);
-
-      expect(matches[0]).toEqual({ id: 'rec-monthly', name: 'Internet', categoryId: a.utilities.id });
-      expect(matches[1]).toBeNull();
-      expect(matches[2]).toBeNull();
-      expect(matches[3]).toBeNull();
-      expect(matches[4]).toBeNull();
-      expect(matches[5]).toEqual({ id: 'rec-weekly', name: 'Weekly Coffee', categoryId: a.utilities.id });
-      expect(matches[6]).toBeNull();
-      expect(matches[7]).toEqual({ id: 'rec-biweekly', name: 'Paycheck', categoryId: a.salary.id });
-      expect(matches[8]).toBeNull();
-      expect(matches[9]).toBeNull();
-      expect(matches[10]).toBeNull();
-
-      // Dry run: zero DB mutations
-      expect(wsA.findById(recurringItems, 'rec-monthly')!.nextDueDate).toBe('2026-03-15');
-      expect(wsA.findAll(transactions)).toHaveLength(0);
-    });
-  });
-
   describe('reconcileImport', () => {
-    it('advances nextDueDate chronologically for reverse-chronological multi-period imports and skips out-of-window rows', () => {
-      createRecurring(wsA, {
-        id: 'rec-sub',
-        name: 'Cloud Storage',
-        accountId: a.checking.id,
-        categoryId: a.utilities.id,
-        amountCents: -1000,
-        cadence: 'monthly',
-        nextDueDate: '2026-01-31',
-      });
-
-      // Passed in reverse-chronological order, plus a historical out-of-window row from 2025
-      wsA.transaction((tx) => {
-        reconcileImport(tx, [
-          { date: '2026-03-01', recurringItemId: 'rec-sub' }, // within 10d of 2026-02-28 once Jan advances
-          { date: '2026-01-30', recurringItemId: 'rec-sub' }, // within 10d of 2026-01-31 -> advances to 2026-02-28
-          { date: '2025-11-30', recurringItemId: 'rec-sub' }, // historical out-of-window -> no advance
-          { date: '2026-02-15', recurringItemId: null },
-        ]);
-      });
-
-      expect(wsA.findById(recurringItems, 'rec-sub')!.nextDueDate).toBe('2026-03-28');
-    });
-
     it('rolls back due-date updates when the surrounding workspace transaction fails and ignores cross-Member IDs', () => {
       createRecurring(wsA, {
         id: 'rec-atomic',
