@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import {
   bulkTransactionsSchema,
   createTransactionSchema,
@@ -10,10 +10,25 @@ import {
   bulkMutateTransactions,
   createTransaction,
   deleteTransaction,
+  exportTransactionsCsv,
   getTransaction,
   listTransactions,
   updateTransaction,
+  type ListTransactionsFilter,
 } from '../services/ledgerService.js';
+
+function parseFilterQuery(c: Context<AppEnv>): Omit<ListTransactionsFilter, 'limit' | 'offset'> {
+  return {
+    month: c.req.query('month'),
+    startDate: c.req.query('startDate'),
+    endDate: c.req.query('endDate'),
+    accountId: c.req.query('accountId'),
+    categoryId: c.req.query('categoryId'),
+    search: c.req.query('search'),
+    uncategorizedOnly: c.req.query('uncategorizedOnly') === 'true',
+    transfersOnly: c.req.query('transfersOnly') === 'true',
+  };
+}
 
 export function createTransactionsRoutes() {
   const app = new Hono<AppEnv>();
@@ -24,14 +39,7 @@ export function createTransactionsRoutes() {
     const offsetParam = c.req.query('offset');
 
     const result = listTransactions(ws, {
-      month: c.req.query('month'),
-      startDate: c.req.query('startDate'),
-      endDate: c.req.query('endDate'),
-      accountId: c.req.query('accountId'),
-      categoryId: c.req.query('categoryId'),
-      search: c.req.query('search'),
-      uncategorizedOnly: c.req.query('uncategorizedOnly') === 'true',
-      transfersOnly: c.req.query('transfersOnly') === 'true',
+      ...parseFilterQuery(c),
       limit: limitParam !== undefined ? Number(limitParam) : undefined,
       offset: offsetParam !== undefined ? Number(offsetParam) : undefined,
     });
@@ -45,6 +53,20 @@ export function createTransactionsRoutes() {
 
     const result = bulkMutateTransactions(c.get('workspace'), parsed.data);
     return c.json(result);
+  });
+
+  app.get('/export', (c) => {
+    const ws = c.get('workspace');
+    const result = exportTransactionsCsv(ws, parseFilterQuery(c));
+
+    c.header('Content-Type', 'text/csv; charset=utf-8');
+    c.header('Content-Disposition', `attachment; filename="${result.filename}"`);
+    c.header('Cache-Control', 'no-store');
+    c.header('X-Export-Count', String(result.exportedCount));
+    c.header('X-Export-Total', String(result.totalCount));
+    c.header('X-Export-Truncated', String(result.truncated));
+
+    return c.body(result.csv);
   });
 
   app.get('/:id', (c) => {

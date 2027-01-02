@@ -305,6 +305,21 @@ const transactionSchema = z.object({
 });
 export type TransactionDetail = z.infer<typeof transactionSchema>;
 
+export interface TransactionsSummary {
+  mode: 'cashflow' | 'transfers';
+  count: number;
+  inflowCents: number;
+  outflowCents: number;
+  netCents: number;
+  transferVolumeCents: number;
+}
+
+export interface ListTransactionsResponse {
+  transactions: TransactionDetail[];
+  total: number;
+  summary: TransactionsSummary;
+}
+
 const createStandardTransactionSchema = z
   .object({
     kind: z.literal('standard').default('standard'),

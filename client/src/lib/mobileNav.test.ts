@@ -8,10 +8,11 @@ describe('resolveMobileTab', () => {
     expect(resolveMobileTab('/transactions')).toBe('transactions');
   });
 
-  it('maps Accounts, Trends, and Settings routes to the More bucket', () => {
+  it('maps Accounts, Trends, Settings, and Owner routes to the More bucket', () => {
     expect(resolveMobileTab('/accounts')).toBe('more');
     expect(resolveMobileTab('/trends')).toBe('more');
     expect(resolveMobileTab('/settings')).toBe('more');
+    expect(resolveMobileTab('/owner/data')).toBe('more');
   });
 
   it('normalizes trailing slashes, subpaths, query strings, and hashes', () => {
@@ -34,6 +35,7 @@ describe('getMobilePageTitle', () => {
     expect(getMobilePageTitle('/accounts')).toBe('Accounts');
     expect(getMobilePageTitle('/trends')).toBe('Trends');
     expect(getMobilePageTitle('/settings?tab=household')).toBe('Settings');
+    expect(getMobilePageTitle('/owner/data')).toBe('Database Inspector');
     expect(getMobilePageTitle('/unknown')).toBe('Overview');
   });
 });

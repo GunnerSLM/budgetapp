@@ -12,8 +12,11 @@ import {
   Moon,
   Leaf,
   MoreHorizontal,
+  Table2,
 } from 'lucide-react';
+import type { Member } from '@budgetapp/shared';
 import { Button, Modal } from './ui';
+import { isDemoMode } from '../lib/demoMode';
 import { getMobilePageTitle, resolveMobileTab } from '../lib/mobileNav';
 
 const NAV_ITEMS = [
@@ -30,26 +33,36 @@ const MORE_SHEET_ITEMS = [
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
 
+type SidebarMember = Pick<Member, 'displayName' | 'role'>;
+
 function SidebarContent({
+  member,
+  showOwnerLink,
   onOpenQuickAdd,
   isDark,
   onToggleTheme,
   onNavigate,
 }: {
+  member?: SidebarMember | null;
+  showOwnerLink: boolean;
   onOpenQuickAdd: () => void;
   isDark: boolean;
   onToggleTheme: () => void;
   onNavigate?: () => void;
 }) {
+  const memberSubtitle = member?.displayName?.trim() || 'Household';
+
   return (
     <>
       <div className="flex items-center gap-2.5 px-2 mb-6">
-        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sage-soft text-sage">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sage-soft text-sage">
           <Leaf className="h-5 w-5" />
         </div>
-        <div>
+        <div className="min-w-0">
           <div className="text-sm font-semibold tracking-tight text-ink">BudgetApp</div>
-          <div className="text-[11px] text-ink-muted">Local personal ledger</div>
+          <div className="truncate text-[11px] text-ink-muted" title={memberSubtitle}>
+            {memberSubtitle}
+          </div>
         </div>
       </div>
 
@@ -89,6 +102,27 @@ function SidebarContent({
       </nav>
 
       <div className="mt-4 pt-4 border-t border-border-soft space-y-1">
+        {showOwnerLink && (
+          <NavLink
+            to="/owner/data"
+            onClick={onNavigate}
+            className={({ isActive }) =>
+              `flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-medium transition-colors ${
+                isActive
+                  ? 'bg-surface-subtle text-ink'
+                  : 'text-ink-muted hover:bg-surface-subtle/60 hover:text-ink'
+              }`
+            }
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <Table2 className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">Database Inspector</span>
+            </span>
+            <span className="shrink-0 rounded-md bg-sage-soft px-1.5 py-0.5 text-[10px] font-medium text-sage">
+              Owner
+            </span>
+          </NavLink>
+        )}
         <NavLink
           to="/settings"
           onClick={onNavigate}
@@ -122,11 +156,13 @@ function MoreSheet({
   onClose,
   isDark,
   onToggleTheme,
+  showOwnerLink,
 }: {
   open: boolean;
   onClose: () => void;
   isDark: boolean;
   onToggleTheme: () => void;
+  showOwnerLink: boolean;
 }) {
   return (
     <Modal open={open} onClose={onClose} title="More" maxWidth="max-w-md">
@@ -148,6 +184,27 @@ function MoreSheet({
             {label}
           </NavLink>
         ))}
+        {showOwnerLink && (
+          <NavLink
+            to="/owner/data"
+            onClick={onClose}
+            className={({ isActive }) =>
+              `flex min-h-[48px] items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors ${
+                isActive
+                  ? 'bg-sage-soft text-sage font-semibold'
+                  : 'text-ink hover:bg-surface-subtle'
+              }`
+            }
+          >
+            <span className="flex items-center gap-3">
+              <Table2 className="h-5 w-5" />
+              Database Inspector
+            </span>
+            <span className="rounded-md bg-sage-soft px-1.5 py-0.5 text-[11px] font-medium text-sage">
+              Owner
+            </span>
+          </NavLink>
+        )}
       </nav>
 
       <div className="mt-3 border-t border-border-soft pt-3">
@@ -166,10 +223,12 @@ function MoreSheet({
 }
 
 export function Sidebar({
+  member,
   onOpenQuickAdd,
   isDark,
   onToggleTheme,
 }: {
+  member?: SidebarMember | null;
   onOpenQuickAdd: () => void;
   isDark: boolean;
   onToggleTheme: () => void;
@@ -178,6 +237,7 @@ export function Sidebar({
   const location = useLocation();
   const activeTab = resolveMobileTab(location.pathname);
   const mobileTitle = getMobilePageTitle(location.pathname);
+  const showOwnerLink = member?.role === 'owner' && !isDemoMode();
 
   // Close More sheet on route change
   useEffect(() => {
@@ -296,11 +356,14 @@ export function Sidebar({
         onClose={() => setMoreOpen(false)}
         isDark={isDark}
         onToggleTheme={onToggleTheme}
+        showOwnerLink={showOwnerLink}
       />
 
       {/* Desktop persistent sidebar */}
       <aside className="hidden md:flex md:sticky md:top-[var(--demo-bar-h,0px)] md:h-[calc(100vh-var(--demo-bar-h,0px))] w-60 shrink-0 flex-col border-r border-border-soft bg-surface/80 px-4 py-5">
         <SidebarContent
+          member={member}
+          showOwnerLink={showOwnerLink}
           onOpenQuickAdd={onOpenQuickAdd}
           isDark={isDark}
           onToggleTheme={onToggleTheme}

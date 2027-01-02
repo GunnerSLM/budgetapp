@@ -9,7 +9,7 @@ import type {
 } from '@budgetapp/shared';
 import type { ToastFn } from './transactionActions';
 
-export type BulkCategorizableKind = CategoryKind | 'mixed' | null;
+type BulkCategorizableKind = CategoryKind | 'mixed' | null;
 
 export interface BulkSelectionSummary {
   selectedIds: string[];

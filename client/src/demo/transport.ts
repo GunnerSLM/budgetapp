@@ -1,3 +1,4 @@
+import type { DownloadFileResult } from '../lib/api';
 import { createDemoEngine, type DemoEngine } from './engine';
 
 let singleton: DemoEngine | null = null;
@@ -16,7 +17,7 @@ export function demoRequest<T>(apiPath: string, init?: RequestInit): Promise<T> 
 export function demoDownloadFile(
   apiPath: string,
   fallbackFilename: string,
-): Promise<{ blob: Blob; filename: string }> {
+): Promise<DownloadFileResult> {
   return getDemoEngine().downloadFile(apiPath, fallbackFilename);
 }
 

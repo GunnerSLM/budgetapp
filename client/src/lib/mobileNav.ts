@@ -13,6 +13,7 @@ const ROUTE_META: Record<string, MobileRouteMeta> = {
   accounts: { tab: 'more', title: 'Accounts' },
   trends: { tab: 'more', title: 'Trends' },
   settings: { tab: 'more', title: 'Settings' },
+  owner: { tab: 'more', title: 'Database Inspector' },
 };
 
 function firstPathSegment(pathname: string): string {

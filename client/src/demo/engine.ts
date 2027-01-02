@@ -1,11 +1,15 @@
-import { ApiError } from '../lib/api';
+import { ApiError, type DownloadFileResult } from '../lib/api';
+import {
+  exportDemoTransactionsCsv,
+  parseDemoTransactionFilterQuery,
+} from './handlers/transactions';
 import { dispatchDemoRequest } from './router';
 import { createDemoStore, parseDemoBody } from './store';
 import type { DemoRouteContext, StorageLike } from './types';
 
 export interface DemoEngine {
   request<T>(apiPath: string, init?: RequestInit): Promise<T>;
-  downloadFile(apiPath: string, fallbackFilename: string): Promise<{ blob: Blob; filename: string }>;
+  downloadFile(apiPath: string, fallbackFilename: string): Promise<DownloadFileResult>;
   reset(): void;
 }
 
@@ -56,10 +60,26 @@ export function createDemoEngine(options?: {
     async downloadFile(
       apiPath: string,
       _fallbackFilename: string,
-    ): Promise<{ blob: Blob; filename: string }> {
-      const { path } = parseApiUrl(apiPath);
+    ): Promise<DownloadFileResult> {
+      const { path, query } = parseApiUrl(apiPath);
       if (/^\/owner(?:\/.*)?$/.test(path)) {
         throw new ApiError('Owner access is disabled in demo mode', 403);
+      }
+      if (path === '/transactions/export') {
+        const result = exportDemoTransactionsCsv(
+          store.getState(),
+          parseDemoTransactionFilterQuery(query),
+        );
+        return {
+          blob: new Blob([result.csv], { type: 'text/csv;charset=utf-8;' }),
+          filename: result.filename,
+          headers: {
+            'content-type': 'text/csv; charset=utf-8',
+            'x-export-count': String(result.exportedCount),
+            'x-export-total': String(result.totalCount),
+            'x-export-truncated': String(result.truncated),
+          },
+        };
       }
       throw new ApiError(`Download not supported in demo mode: ${path}`, 404);
     },

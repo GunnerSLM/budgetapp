@@ -1,32 +1,37 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import {
   CheckSquare,
   Download,
   Plus,
   ReceiptText,
   Search,
+  SlidersHorizontal,
   Upload,
   X,
 } from 'lucide-react';
 import {
+  formatCents,
   formatDisplayDate,
   type TransactionDetail,
+  type TransactionsSummary,
 } from '@budgetapp/shared';
 import {
   useAccounts,
   useBulkTransactions,
   useCategories,
+  useExportTransactionsCsv,
   useInfiniteTransactions,
   useSettings,
   useUpdateTransaction,
 } from '../hooks/useApi';
 import {
   clearTransactionFilters,
+  countActiveSecondaryFilters,
   formatDateRangeChipLabel,
+  formatSecondaryFilterToggleLabel,
   groupTransactionsByDate,
   parseTransactionFilters,
-  serializeTransactionsCsv,
   updateTransactionFilterParams,
 } from '../lib/transactionFilters';
 import {
@@ -42,6 +47,7 @@ import {
 import { runInlineCategorize } from '../lib/transactionActions';
 import { triggerBrowserDownload } from '../lib/browserDownload';
 import { BulkActionBar, type BulkPopoverKind } from '../components/BulkActionBar';
+import { hasOpenOverlay, resolveKeyboardShortcut } from '../lib/keyboardShortcuts';
 import { TransactionDrawer } from '../components/TransactionDrawer';
 import { TransactionRow } from '../components/TransactionRow';
 import { useToast } from '../components/ToastProvider';
@@ -50,12 +56,96 @@ import { CategorySelect } from '../components/CategorySelect';
 import { PageSkeleton } from '../components/Skeletons';
 import { Button, Card, ConfirmDialog, Input, QueryErrorState, Select } from '../components/ui';
 
-function downloadCsvFile(csv: string, filename: string) {
-  triggerBrowserDownload(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), filename);
+function TransactionsSummaryStrip({
+  summary,
+  totalCount,
+  currency,
+  locale,
+}: {
+  summary: TransactionsSummary;
+  totalCount: number;
+  currency: string;
+  locale: string;
+}) {
+  if (summary.mode === 'transfers') {
+    return (
+      <section aria-label="Filtered Transfers summary">
+        <Card className="px-4 py-3 sm:px-5">
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+            <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5">
+              <div className="flex items-baseline gap-2">
+                <span className="text-xs font-medium text-ink-muted">Transfers</span>
+                <span className="text-sm font-semibold tabular-nums text-ink">
+                  {summary.count} transfer {summary.count === 1 ? 'row' : 'rows'}
+                </span>
+              </div>
+              <div className="flex items-baseline gap-2">
+                <span className="text-xs font-medium text-ink-muted">Transfer Volume</span>
+                <span className="text-sm font-semibold tabular-nums text-ink">
+                  {formatCents(summary.transferVolumeCents, currency, locale)}
+                </span>
+              </div>
+            </div>
+            <span className="text-xs text-ink-muted">Excluded from Cashflow</span>
+          </div>
+        </Card>
+      </section>
+    );
+  }
+
+  const excludedTransferCount = Math.max(0, totalCount - summary.count);
+
+  return (
+    <section aria-label="Filtered Cashflow summary">
+      <Card className="px-4 py-3 sm:px-5">
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5">
+            <div className="flex items-baseline gap-2">
+              <span className="text-xs font-medium text-ink-muted">Inflow</span>
+              <span
+                className={`text-sm font-semibold tabular-nums ${
+                  summary.inflowCents > 0 ? 'text-sage' : 'text-ink'
+                }`}
+              >
+                {formatCents(summary.inflowCents, currency, locale)}
+              </span>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <span className="text-xs font-medium text-ink-muted">Outflow</span>
+              <span className="text-sm font-semibold tabular-nums text-ink">
+                {formatCents(summary.outflowCents, currency, locale)}
+              </span>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <span className="text-xs font-medium text-ink-muted">Net</span>
+              <span
+                className={`text-sm font-semibold tabular-nums ${
+                  summary.netCents > 0
+                    ? 'text-sage'
+                    : summary.netCents < 0
+                      ? 'text-terracotta'
+                      : 'text-ink'
+                }`}
+              >
+                {formatCents(summary.netCents, currency, locale, { showSign: true })}
+              </span>
+            </div>
+          </div>
+          <span className="text-xs text-ink-muted tabular-nums">
+            {excludedTransferCount > 0
+              ? `Cashflow · excludes ${excludedTransferCount} transfer ${excludedTransferCount === 1 ? 'row' : 'rows'}`
+              : 'Cashflow · excludes Transfers'}
+          </span>
+        </div>
+      </Card>
+    </section>
+  );
 }
 
 export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void }) {
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const filters = useMemo(() => parseTransactionFilters(searchParams), [searchParams]);
   const {
     month,
@@ -79,6 +169,8 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
   const [activeBulkPopover, setActiveBulkPopover] = useState<BulkPopoverKind>(null);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const selectAllRef = useRef<HTMLInputElement | null>(null);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const secondaryFiltersId = useId();
 
   const updateTx = useUpdateTransaction();
   const bulkTx = useBulkTransactions();
@@ -123,6 +215,23 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
     setDebouncedSearch(urlSearch);
   }, [urlSearch]);
 
+  // '/' keyboard shortcut focuses the Transactions search input
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const action = resolveKeyboardShortcut(e, {
+        pathname: location.pathname,
+        hasOpenOverlay: hasOpenOverlay(),
+      });
+      if (action === 'focus-transactions-search') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [location.pathname]);
+
   // Debounce search input (250ms) before querying API and updating URL
   useEffect(() => {
     const trimmed = searchInput.trim();
@@ -136,9 +245,32 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchInput]);
 
+  const exportCsv = useExportTransactionsCsv();
   const { data: accounts = [] } = useAccounts(true);
   const { data: categoryGroups = [] } = useCategories(false);
   const { data: settings } = useSettings();
+  const activeQueryFilters = useMemo(
+    () => ({
+      month: month || undefined,
+      startDate: startDate || undefined,
+      endDate: endDate || undefined,
+      accountId: accountId || undefined,
+      categoryId: categoryId || undefined,
+      search: debouncedSearch || undefined,
+      uncategorizedOnly,
+      transfersOnly,
+    }),
+    [
+      month,
+      startDate,
+      endDate,
+      accountId,
+      categoryId,
+      debouncedSearch,
+      uncategorizedOnly,
+      transfersOnly,
+    ],
+  );
   const {
     data,
     isLoading,
@@ -148,16 +280,7 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
     hasNextPage,
     isFetchingNextPage,
     fetchNextPage,
-  } = useInfiniteTransactions({
-    month: month || undefined,
-    startDate: startDate || undefined,
-    endDate: endDate || undefined,
-    accountId: accountId || undefined,
-    categoryId: categoryId || undefined,
-    search: debouncedSearch || undefined,
-    uncategorizedOnly,
-    transfersOnly,
-  });
+  } = useInfiniteTransactions(activeQueryFilters);
 
   const currency = settings?.currencyCode ?? 'USD';
   const locale = settings?.locale ?? 'en-US';
@@ -166,6 +289,22 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
     [data],
   );
   const totalCount = data?.pages[0]?.total ?? 0;
+  const summary = data?.pages[0]?.summary;
+
+  const handleExportCsv = async () => {
+    try {
+      const result = await exportCsv.mutateAsync(activeQueryFilters);
+      triggerBrowserDownload(result.blob, result.filename);
+      if (result.truncated && result.exportedCount !== null && result.totalCount !== null) {
+        showToast(
+          `Exported ${result.exportedCount.toLocaleString(locale)} of ${result.totalCount.toLocaleString(locale)} matching transactions (export limit reached).`,
+          'info',
+        );
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to export CSV');
+    }
+  };
 
   const groupedByDate = useMemo(() => groupTransactionsByDate(transactions), [transactions]);
   const bulkSummary = useMemo(
@@ -261,6 +400,8 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
   };
 
   const dateRangeChipLabel = formatDateRangeChipLabel(startDate, endDate, locale);
+  const activeSecondaryFilterCount = countActiveSecondaryFilters(filters);
+  const filterToggleLabel = formatSecondaryFilterToggleLabel(activeSecondaryFilterCount);
 
   const hasFilters = filters.hasActiveFilters || Boolean(searchInput.trim());
 
@@ -282,19 +423,15 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {transactions.length > 0 && (
+          {totalCount > 0 && (
             <Button
               variant="secondary"
               className="min-h-[44px] flex-1 whitespace-nowrap sm:min-h-0 sm:flex-initial"
-              onClick={() =>
-                downloadCsvFile(
-                  serializeTransactionsCsv(transactions),
-                  `budgetapp-transactions${month ? `-${month}` : ''}.csv`,
-                )
-              }
+              onClick={handleExportCsv}
+              disabled={exportCsv.isPending}
             >
               <Download className="h-4 w-4" />
-              Export CSV
+              {exportCsv.isPending ? 'Exporting...' : 'Export CSV'}
             </Button>
           )}
           <Button
@@ -305,63 +442,88 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
             <Upload className="h-4 w-4" />
             Import CSV / OFX
           </Button>
-          <Button
-            className="min-h-[44px] w-full sm:min-h-0 sm:w-auto"
-            onClick={onOpenQuickAdd}
-          >
-            <Plus className="h-4 w-4" />
-            Add Transaction
-          </Button>
+          <span data-desktop-header-add="" className="hidden md:inline-flex">
+            <Button onClick={onOpenQuickAdd}>
+              <Plus className="h-4 w-4" />
+              Add Transaction
+            </Button>
+          </span>
         </div>
       </div>
 
       {/* Filter bar */}
       <Card className="p-3.5 sm:p-4 space-y-3">
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 sm:gap-3 lg:grid-cols-[1.5fr_1fr_1fr_150px]">
-          <div className="relative min-w-0">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
-            <Input
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Search payee or notes..."
-              className="min-h-[44px] pl-9 sm:min-h-0"
-              aria-label="Search payee or notes"
-            />
+          <div className="flex items-center gap-2 min-w-0 sm:block">
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
+              <Input
+                ref={searchInputRef}
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Search payee or notes..."
+                className="min-h-[44px] pl-9 sm:min-h-0"
+                aria-label="Search payee or notes"
+              />
+            </div>
+
+            <button
+              type="button"
+              aria-expanded={mobileFiltersOpen}
+              aria-controls={`${secondaryFiltersId}-controls ${secondaryFiltersId}-pills`}
+              onClick={() => setMobileFiltersOpen((open) => !open)}
+              className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition-colors cursor-pointer sm:hidden ${
+                activeSecondaryFilterCount > 0 || mobileFiltersOpen
+                  ? 'border-sage/40 bg-sage-soft text-sage'
+                  : 'border-border-soft bg-surface text-ink hover:bg-surface-subtle'
+              }`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>{filterToggleLabel}</span>
+            </button>
           </div>
 
-          <Select
-            value={accountId}
-            onChange={(e) => patchFilters({ accountId: e.target.value || null })}
-            className="min-h-[44px] min-w-0 sm:min-h-0"
-            aria-label="Filter by account"
+          <div
+            id={`${secondaryFiltersId}-controls`}
+            className={mobileFiltersOpen ? 'contents' : 'hidden sm:contents'}
           >
-            <option value="">All accounts</option>
-            {accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </Select>
+            <Select
+              value={accountId}
+              onChange={(e) => patchFilters({ accountId: e.target.value || null })}
+              className="min-h-[44px] min-w-0 sm:min-h-0"
+              aria-label="Filter by account"
+            >
+              <option value="">All accounts</option>
+              {accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </Select>
 
-          <CategorySelect
-            groups={categoryGroups}
-            emptyLabel="All categories"
-            value={categoryId}
-            onChange={(e) => patchFilters({ categoryId: e.target.value || null })}
-            className="min-h-[44px] min-w-0 sm:min-h-0"
-            aria-label="Filter by category"
-          />
+            <CategorySelect
+              groups={categoryGroups}
+              emptyLabel="All categories"
+              value={categoryId}
+              onChange={(e) => patchFilters({ categoryId: e.target.value || null })}
+              className="min-h-[44px] min-w-0 sm:min-h-0"
+              aria-label="Filter by category"
+            />
 
-          <Input
-            type="month"
-            value={month}
-            onChange={(e) => patchFilters({ month: e.target.value || null })}
-            className="min-h-[44px] min-w-0 sm:min-h-0"
-            aria-label="Filter by month"
-          />
+            <Input
+              type="month"
+              value={month}
+              onChange={(e) => patchFilters({ month: e.target.value || null })}
+              className="min-h-[44px] min-w-0 sm:min-h-0"
+              aria-label="Filter by month"
+            />
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div
+          id={`${secondaryFiltersId}-pills`}
+          className={`${mobileFiltersOpen ? 'flex' : 'hidden sm:flex'} flex-wrap items-center gap-2`}
+        >
           <button
             type="button"
             aria-pressed={uncategorizedOnly}
@@ -411,6 +573,16 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
           )}
         </div>
       </Card>
+
+      {/* Filtered summary strip */}
+      {!isError && !isLoading && summary && totalCount > 0 && (
+        <TransactionsSummaryStrip
+          summary={summary}
+          totalCount={totalCount}
+          currency={currency}
+          locale={locale}
+        />
+      )}
 
       {/* Transaction list */}
       {isError ? (

@@ -65,10 +65,16 @@ export async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+export interface DownloadFileResult {
+  blob: Blob;
+  filename: string;
+  headers: Record<string, string>;
+}
+
 export async function downloadFile(
   url: string,
   fallbackFilename: string,
-): Promise<{ blob: Blob; filename: string }> {
+): Promise<DownloadFileResult> {
   if (import.meta.env.VITE_DEMO_MODE === 'true') {
     const { demoDownloadFile } = await import('../demo/transport');
     return demoDownloadFile(stripApiPrefix(url), fallbackFilename);
@@ -82,6 +88,10 @@ export async function downloadFile(
   const disposition = res.headers.get('Content-Disposition') ?? '';
   const match = disposition.match(/filename="?([^";]+)"?/i);
   const filename = match?.[1] || fallbackFilename;
+  const headers: Record<string, string> = {};
+  res.headers.forEach((value, key) => {
+    headers[key.toLowerCase()] = value;
+  });
   const blob = await res.blob();
-  return { blob, filename };
+  return { blob, filename, headers };
 }
