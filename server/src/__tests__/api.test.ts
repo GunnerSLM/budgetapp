@@ -710,6 +710,30 @@ describe('BudgetApp Phase 1 API', () => {
     expect((await req(`/api/transactions/${exp1.id}`)).json.categoryId).toBeNull();
     expect((await req(`/api/transactions/${inc1.id}`)).json.categoryId).toBeNull();
 
+    // 1b. Bulk categorize rejects category kind mismatch (income category on expenses, expense category on income) with 400 and zero partial writes
+    const wrongIncomeCatRes = await req('/api/transactions/bulk', {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'categorize',
+        transactionIds: [exp1.id, exp2.id],
+        categoryId: salary.id,
+      }),
+    });
+    expect(wrongIncomeCatRes.status).toBe(400);
+    expect((await req(`/api/transactions/${exp1.id}`)).json.categoryId).toBeNull();
+    expect((await req(`/api/transactions/${exp2.id}`)).json.categoryId).toBeNull();
+
+    const wrongExpenseCatRes = await req('/api/transactions/bulk', {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'categorize',
+        transactionIds: [inc1.id],
+        categoryId: groceries.id,
+      }),
+    });
+    expect(wrongExpenseCatRes.status).toBe(400);
+    expect((await req(`/api/transactions/${inc1.id}`)).json.categoryId).toBeNull();
+
     // 2. Bulk categorize rejects nonexistent categoryId with 404 and performs no partial writes
     const badCatRes = await req('/api/transactions/bulk', {
       method: 'POST',

@@ -357,8 +357,17 @@ export const transactionHandlers: DemoRouteHandler[] = [
       const now = ctx.store.nowIso();
 
       if (input.action === 'categorize') {
-        if (input.categoryId !== null && !state.categories.some((c) => c.id === input.categoryId)) {
-          throw new ApiError('Category not found', 404);
+        let targetCategoryKind: 'expense' | 'income' | null = null;
+        if (input.categoryId !== null) {
+          const targetCategory = state.categories.find((c) => c.id === input.categoryId);
+          if (!targetCategory) {
+            throw new ApiError('Category not found', 404);
+          }
+          const targetGroup = state.categoryGroups.find((g) => g.id === targetCategory.groupId);
+          if (!targetGroup) {
+            throw new ApiError('Category group not found', 404);
+          }
+          targetCategoryKind = targetGroup.kind;
         }
 
         const eligibleRows: DemoTransactionRecord[] = [];
@@ -380,6 +389,12 @@ export const transactionHandlers: DemoRouteHandler[] = [
           const hasIncome = eligibleRows.some((r) => r.amountCents > 0);
           if (hasExpense && hasIncome) {
             throw new ApiError('Select only expenses or only income to bulk-categorize', 400);
+          }
+          if (hasExpense && targetCategoryKind !== 'expense') {
+            throw new ApiError('Expense transactions must use an expense category', 400);
+          }
+          if (hasIncome && targetCategoryKind !== 'income') {
+            throw new ApiError('Income transactions must use an income category', 400);
           }
         }
 

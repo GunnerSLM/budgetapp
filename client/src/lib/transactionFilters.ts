@@ -1,10 +1,7 @@
 import {
   isoDateSchema,
   isValidYearMonth,
-  serializeTransactionsCsv,
 } from '@budgetapp/shared';
-
-export { serializeTransactionsCsv };
 
 export interface TransactionFilterFields {
   month?: string;

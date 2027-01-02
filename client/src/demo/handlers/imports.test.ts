@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import type {
-  AccountWithBalance,
-  ImportPreviewResponse,
-  ImportProfileDetail,
-  MonthlyBudgetResponse,
-  OverviewResponse,
-  RecurringItemDetail,
-  TransactionDetail,
-  TrendsResponse,
+import {
+  serializeTransactionsCsv,
+  type AccountWithBalance,
+  type ImportPreviewResponse,
+  type ImportProfileDetail,
+  type MonthlyBudgetResponse,
+  type OverviewResponse,
+  type RecurringItemDetail,
+  type TransactionDetail,
+  type TrendsResponse,
 } from '@budgetapp/shared';
 import { createDemoEngine } from '../engine';
 import { DEMO_STORAGE_KEY } from '../store';
 import type { StorageLike } from '../types';
-import { serializeTransactionsCsv } from '../../lib/transactionFilters';
 
 interface TransactionsPageResult {
   transactions: TransactionDetail[];

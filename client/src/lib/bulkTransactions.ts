@@ -1,11 +1,12 @@
-import type {
-  BulkCategorizeTransactionsResult,
-  BulkChangeAccountTransactionsResult,
-  BulkDeleteTransactionsResult,
-  BulkTransactionsInput,
-  BulkTransactionsResult,
-  CategoryKind,
-  TransactionDetail,
+import {
+  BULK_TRANSACTION_MAX_IDS,
+  type BulkCategorizeTransactionsResult,
+  type BulkChangeAccountTransactionsResult,
+  type BulkDeleteTransactionsResult,
+  type BulkTransactionsInput,
+  type BulkTransactionsResult,
+  type CategoryKind,
+  type TransactionDetail,
 } from '@budgetapp/shared';
 import type { ToastFn } from './transactionActions';
 
@@ -17,6 +18,8 @@ export interface BulkSelectionSummary {
   loadedCount: number;
   allLoadedSelected: boolean;
   someLoadedSelected: boolean;
+  exceedsMaxSelection: boolean;
+  maxSelectionExceededReason: string | null;
   categorizableCount: number;
   categorizableKind: BulkCategorizableKind;
   canBulkCategorize: boolean;
@@ -24,7 +27,18 @@ export interface BulkSelectionSummary {
   accountChangeableCount: number;
   canBulkChangeAccount: boolean;
   changeAccountDisabledReason: string | null;
+  canBulkDelete: boolean;
   pairedTransferPeerCount: number;
+}
+
+export function formatSelectAllLoadedLabel(
+  loadedCount: number,
+  maxSelectable = BULK_TRANSACTION_MAX_IDS,
+): string {
+  if (loadedCount > maxSelectable) {
+    return `Select first ${maxSelectable} of ${loadedCount} loaded`;
+  }
+  return `Select all ${loadedCount} loaded`;
 }
 
 function pluralize(count: number, singular: string, plural = `${singular}s`): string {
@@ -47,15 +61,17 @@ export function toggleTransactionSelection(
 export function toggleSelectAllLoaded(
   selectedIds: ReadonlySet<string>,
   loadedTransactions: ReadonlyArray<Pick<TransactionDetail, 'id'>>,
+  maxSelectable = BULK_TRANSACTION_MAX_IDS,
 ): Set<string> {
-  if (loadedTransactions.length === 0) {
+  const selectable = loadedTransactions.slice(0, maxSelectable);
+  if (selectable.length === 0) {
     return new Set();
   }
-  const allSelected = loadedTransactions.every((tx) => selectedIds.has(tx.id));
-  if (allSelected) {
+  const allSelectableSelected = selectable.every((tx) => selectedIds.has(tx.id));
+  if (allSelectableSelected) {
     return new Set();
   }
-  return new Set(loadedTransactions.map((tx) => tx.id));
+  return new Set(selectable.map((tx) => tx.id));
 }
 
 export function pruneSelectionToLoaded(
@@ -112,11 +128,20 @@ export function summarizeBulkSelection(
     categorizableKind = 'income';
   }
 
+  const exceedsMaxSelection = selectedRows.length > BULK_TRANSACTION_MAX_IDS;
+  const maxSelectionExceededReason = exceedsMaxSelection
+    ? `Select at most ${BULK_TRANSACTION_MAX_IDS} transactions for bulk actions`
+    : null;
+
   const canBulkCategorize =
-    categorizableCount > 0 && (categorizableKind === 'expense' || categorizableKind === 'income');
+    !exceedsMaxSelection &&
+    categorizableCount > 0 &&
+    (categorizableKind === 'expense' || categorizableKind === 'income');
 
   let categorizeDisabledReason: string | null = null;
-  if (selectedRows.length > 0 && !canBulkCategorize) {
+  if (exceedsMaxSelection) {
+    categorizeDisabledReason = maxSelectionExceededReason;
+  } else if (selectedRows.length > 0 && !canBulkCategorize) {
     if (categorizableKind === 'mixed') {
       categorizeDisabledReason = 'Select only expenses or only income to bulk-categorize';
     } else {
@@ -125,20 +150,26 @@ export function summarizeBulkSelection(
     }
   }
 
-  const canBulkChangeAccount = accountChangeableCount > 0;
-  const changeAccountDisabledReason =
-    selectedRows.length > 0 && !canBulkChangeAccount
+  const canBulkChangeAccount = !exceedsMaxSelection && accountChangeableCount > 0;
+  const changeAccountDisabledReason = exceedsMaxSelection
+    ? maxSelectionExceededReason
+    : selectedRows.length > 0 && !canBulkChangeAccount
       ? 'Transfers cannot be moved in bulk'
       : null;
+
+  const canBulkDelete = selectedRows.length > 0 && !exceedsMaxSelection;
+  const selectableLoaded = loadedTransactions.slice(0, BULK_TRANSACTION_MAX_IDS);
+  const allLoadedSelected =
+    selectableLoaded.length > 0 && selectableLoaded.every((tx) => selectedIdSet.has(tx.id));
 
   return {
     selectedIds: selectedRows.map((tx) => tx.id),
     selectedCount: selectedRows.length,
     loadedCount: loadedTransactions.length,
-    allLoadedSelected:
-      loadedTransactions.length > 0 && selectedRows.length === loadedTransactions.length,
-    someLoadedSelected:
-      selectedRows.length > 0 && selectedRows.length < loadedTransactions.length,
+    allLoadedSelected,
+    someLoadedSelected: selectedRows.length > 0 && !allLoadedSelected,
+    exceedsMaxSelection,
+    maxSelectionExceededReason,
     categorizableCount,
     categorizableKind,
     canBulkCategorize,
@@ -146,6 +177,7 @@ export function summarizeBulkSelection(
     accountChangeableCount,
     canBulkChangeAccount,
     changeAccountDisabledReason,
+    canBulkDelete,
     pairedTransferPeerCount: unselectedPeerIds.size,
   };
 }

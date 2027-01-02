@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef } from 'react';
 import { AlertCircle, RefreshCw, X } from 'lucide-react';
+import { registerEscapeLayer } from '../lib/escapeStack';
 export { DEFAULT_CATEGORY_COLOR } from '../lib/donutChart';
 
 export function Card({
@@ -167,16 +168,11 @@ function useAccessibleOverlay(
       }
     });
 
+    const unregisterEscape = registerEscapeLayer(() => onCloseRef.current());
+
     const onKeyDown = (e: KeyboardEvent) => {
       const isTopmost = overlayStack[overlayStack.length - 1] === token;
       if (!isTopmost) return;
-
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        onCloseRef.current();
-        return;
-      }
 
       if (e.key === 'Tab' && containerRef.current) {
         const focusables = Array.from(
@@ -206,6 +202,7 @@ function useAccessibleOverlay(
 
     return () => {
       window.cancelAnimationFrame(frame);
+      unregisterEscape();
       window.removeEventListener('keydown', onKeyDown, true);
       const idx = overlayStack.lastIndexOf(token);
       if (idx !== -1) overlayStack.splice(idx, 1);

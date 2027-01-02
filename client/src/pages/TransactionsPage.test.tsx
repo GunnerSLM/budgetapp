@@ -588,6 +588,50 @@ describe('TransactionsPage bulk selection & BulkActionBar UI integration seams',
     expect(transferHtml).toMatch(/<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*?Change Account/);
     expect(transferHtml).not.toMatch(/<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*?Delete/);
   });
+
+  it('caps the Select all label and disables BulkActionBar actions when more than 500 transactions are loaded or selected', () => {
+    const manyTxs = Array.from({ length: 505 }, (_, idx) =>
+      makeTx({ id: `tx-bulk-${idx}`, payee: `Payee ${idx}`, amountCents: -1000 }),
+    );
+    const html = renderTransactionsPage('/transactions', {
+      transactions: manyTxs,
+      total: manyTxs.length,
+      summary: {
+        mode: 'cashflow',
+        count: manyTxs.length,
+        inflowCents: 0,
+        outflowCents: manyTxs.length * 1000,
+        netCents: -manyTxs.length * 1000,
+        transferVolumeCents: 0,
+      },
+    });
+    expect(html).toContain('Select first 500 of 505 loaded');
+
+    const overLimitSummary = summarizeBulkSelection(
+      manyTxs,
+      new Set(manyTxs.slice(0, 501).map((t) => t.id)),
+    );
+    const barHtml = renderToStaticMarkup(
+      <BulkActionBar
+        summary={overLimitSummary}
+        accounts={sampleAccounts}
+        categoryGroups={sampleCategoryGroups}
+        activePopover={null}
+        isPending={false}
+        onTogglePopover={() => {}}
+        onClosePopover={() => {}}
+        onClearSelection={() => {}}
+        onBulkCategorize={() => {}}
+        onBulkChangeAccount={() => {}}
+        onRequestDelete={() => {}}
+      />,
+    );
+
+    expect(barHtml).toContain('Select at most 500 transactions for bulk actions');
+    expect(barHtml).toMatch(/<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*?Categorize/);
+    expect(barHtml).toMatch(/<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*?Change Account/);
+    expect(barHtml).toMatch(/<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*?Delete/);
+  });
 });
 
 describe('TransactionsPage mobile layout parity and search contracts', () => {
@@ -610,10 +654,10 @@ describe('TransactionsPage mobile layout parity and search contracts', () => {
     expect(html).toContain('aria-expanded="false"');
   });
 
-  it('marks the page-header Add Transaction button as desktop-only', () => {
+  it('renders the page-header Add Transaction action', () => {
     const html = renderTransactions('/transactions');
 
-    expect(html).toMatch(/data-desktop-header-add=""/);
+    expect(html).toMatch(/<button\b[^>]*>[\s\S]*?Add Transaction<\/button>/);
   });
 });
 

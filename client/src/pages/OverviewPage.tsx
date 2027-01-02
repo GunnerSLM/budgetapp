@@ -93,7 +93,7 @@ export function OverviewPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => void })
 
         <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
           <MonthSwitcher month={month} onChange={setMonth} locale={locale} />
-          <span data-desktop-header-add="" className="hidden md:inline-flex">
+          <span className="hidden md:inline-flex">
             <Button onClick={onOpenQuickAdd}>
               <Plus className="h-4 w-4" />
               Add Transaction

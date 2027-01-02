@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { TransactionDetail } from '@budgetapp/shared';
+import { serializeTransactionsCsv, type TransactionDetail } from '@budgetapp/shared';
 import {
   buildTransactionsHref,
   clearTransactionFilters,
@@ -8,7 +8,6 @@ import {
   formatSecondaryFilterToggleLabel,
   groupTransactionsByDate,
   parseTransactionFilters,
-  serializeTransactionsCsv,
   updateTransactionFilterParams,
 } from './transactionFilters';
 

@@ -19,7 +19,7 @@ import {
   type UpdateAccountInput,
   type UpdateTransactionInput,
 } from '@budgetapp/shared';
-import { accounts, categories, transactions } from '../db/schema.js';
+import { accounts, categories, categoryGroups, transactions } from '../db/schema.js';
 import { DomainError } from '../lib/domainError.js';
 import { hasPatchValues } from '../lib/http.js';
 import {
@@ -734,8 +734,17 @@ export function bulkMutateTransactions(
   const now = new Date().toISOString();
 
   if (input.action === 'categorize') {
-    if (input.categoryId !== null && !workspace.findById(categories, input.categoryId)) {
-      throw new DomainError('NOT_FOUND', 'Category not found');
+    let targetCategoryKind: 'expense' | 'income' | null = null;
+    if (input.categoryId !== null) {
+      const targetCategory = workspace.findById(categories, input.categoryId);
+      if (!targetCategory) {
+        throw new DomainError('NOT_FOUND', 'Category not found');
+      }
+      const targetGroup = workspace.findById(categoryGroups, targetCategory.groupId);
+      if (!targetGroup) {
+        throw new DomainError('NOT_FOUND', 'Category group not found');
+      }
+      targetCategoryKind = targetGroup.kind;
     }
 
     const splitRows = workspace.listSplitsForTransactions(uniqueIds);
@@ -762,6 +771,18 @@ export function bulkMutateTransactions(
         throw new DomainError(
           'VALIDATION',
           'Select only expenses or only income to bulk-categorize',
+        );
+      }
+      if (hasExpense && targetCategoryKind !== 'expense') {
+        throw new DomainError(
+          'VALIDATION',
+          'Expense transactions must use an expense category',
+        );
+      }
+      if (hasIncome && targetCategoryKind !== 'income') {
+        throw new DomainError(
+          'VALIDATION',
+          'Income transactions must use an income category',
         );
       }
     }

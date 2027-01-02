@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import { ArrowRightLeft, ChevronUp, Tag, Trash2, X } from 'lucide-react';
 import type { AccountWithBalance, CategoryGroupWithCategories } from '@budgetapp/shared';
+import { usePopoverDismiss } from '../hooks/usePopoverDismiss';
 import type { BulkSelectionSummary } from '../lib/bulkTransactions';
-import { Button, DEFAULT_CATEGORY_COLOR } from './ui';
+import { CategoryListbox } from './CategoryListbox';
+import { Button } from './ui';
 
 export type BulkPopoverKind = 'categorize' | 'account' | null;
 
@@ -49,30 +51,7 @@ export function BulkActionBar({
     [accounts],
   );
 
-  useEffect(() => {
-    if (!activePopover) return;
-
-    const handlePointerDown = (event: MouseEvent) => {
-      if (barRef.current && !barRef.current.contains(event.target as Node)) {
-        onClosePopover();
-      }
-    };
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        onClosePopover();
-      }
-    };
-
-    document.addEventListener('mousedown', handlePointerDown);
-    window.addEventListener('keydown', handleKeyDown, true);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      window.removeEventListener('keydown', handleKeyDown, true);
-    };
-  }, [activePopover, onClosePopover]);
+  usePopoverDismiss(Boolean(activePopover), barRef, onClosePopover);
 
   if (summary.selectedCount === 0) return null;
 
@@ -120,56 +99,17 @@ export function BulkActionBar({
               </Button>
 
               {activePopover === 'categorize' && summary.canBulkCategorize && (
-                <div
-                  role="listbox"
-                  aria-label={
+                <CategoryListbox
+                  groups={filteredCategoryGroups}
+                  ariaLabel={
                     summary.categorizableKind === 'income'
                       ? 'Bulk income categories'
                       : 'Bulk expense categories'
                   }
-                  className="absolute bottom-full left-0 z-40 mb-2 w-64 max-h-64 overflow-y-auto rounded-xl border border-border-soft bg-surface p-1.5 shadow-xl sm:left-auto sm:right-0"
-                >
-                  <button
-                    type="button"
-                    role="option"
-                    aria-selected={false}
-                    onClick={() => onBulkCategorize(null, null)}
-                    className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-amber hover:bg-surface-subtle cursor-pointer"
-                  >
-                    <span>Uncategorized</span>
-                  </button>
-
-                  {filteredCategoryGroups.length === 0 ? (
-                    <div className="px-2.5 py-2 text-xs text-ink-muted">
-                      No {summary.categorizableKind} categories available
-                    </div>
-                  ) : (
-                    filteredCategoryGroups.map((group) => (
-                      <div key={group.id} className="mt-1 first:mt-0">
-                        <div className="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide text-ink-muted">
-                          {group.name}
-                        </div>
-                        {group.categories.map((cat) => (
-                          <button
-                            key={cat.id}
-                            type="button"
-                            role="option"
-                            aria-selected={false}
-                            onClick={() => onBulkCategorize(cat.id, cat.name)}
-                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-ink transition-colors hover:bg-surface-subtle cursor-pointer"
-                          >
-                            <span
-                              className="h-2 w-2 shrink-0 rounded-full"
-                              style={{ backgroundColor: cat.color || DEFAULT_CATEGORY_COLOR }}
-                              aria-hidden="true"
-                            />
-                            <span className="truncate">{cat.name}</span>
-                          </button>
-                        ))}
-                      </div>
-                    ))
-                  )}
-                </div>
+                  emptyMessage={`No ${summary.categorizableKind} categories available`}
+                  onSelect={onBulkCategorize}
+                  className="bottom-full left-0 z-40 mb-2 w-64 shadow-xl sm:left-auto sm:right-0"
+                />
               )}
             </div>
 
@@ -216,7 +156,8 @@ export function BulkActionBar({
             <Button
               variant="danger"
               size="sm"
-              disabled={isPending}
+              disabled={isPending || !summary.canBulkDelete}
+              title={summary.maxSelectionExceededReason ?? undefined}
               onClick={onRequestDelete}
               className="min-h-[40px] sm:min-h-0"
             >
@@ -226,8 +167,10 @@ export function BulkActionBar({
           </div>
         </div>
 
-        {summary.categorizeDisabledReason && (
-          <p className="mt-2 text-xs text-amber">{summary.categorizeDisabledReason}</p>
+        {(summary.maxSelectionExceededReason ?? summary.categorizeDisabledReason) && (
+          <p className="mt-2 text-xs text-amber">
+            {summary.maxSelectionExceededReason ?? summary.categorizeDisabledReason}
+          </p>
         )}
       </div>
     </div>

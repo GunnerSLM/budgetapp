@@ -979,8 +979,10 @@ describe('demo transactions handlers', () => {
 
       const groups = await engine.request<CategoryGroupWithCategories[]>('/categories');
       const expenseGroup = groups.find((g) => g.kind === 'expense')!;
+      const incomeGroup = groups.find((g) => g.kind === 'income')!;
       const groceries = expenseGroup.categories[0];
       const dining = expenseGroup.categories[1];
+      const salary = incomeGroup.categories[0];
 
       const exp1 = await engine.request<TransactionDetail>('/transactions', {
         method: 'POST',
@@ -1055,6 +1057,32 @@ describe('demo transactions handlers', () => {
         }),
       ).rejects.toMatchObject({ status: 400 });
       expect((await engine.request<TransactionDetail>(`/transactions/${exp1.id}`)).categoryId).toBeNull();
+
+      // Category kind mismatch rejected with 400 and zero partial writes
+      await expect(
+        engine.request('/transactions/bulk', {
+          method: 'POST',
+          body: JSON.stringify({
+            action: 'categorize',
+            transactionIds: [exp1.id, exp2.id],
+            categoryId: salary.id,
+          }),
+        }),
+      ).rejects.toMatchObject({ status: 400 });
+      expect((await engine.request<TransactionDetail>(`/transactions/${exp1.id}`)).categoryId).toBeNull();
+      expect((await engine.request<TransactionDetail>(`/transactions/${exp2.id}`)).categoryId).toBeNull();
+
+      await expect(
+        engine.request('/transactions/bulk', {
+          method: 'POST',
+          body: JSON.stringify({
+            action: 'categorize',
+            transactionIds: [inc1.id],
+            categoryId: groceries.id,
+          }),
+        }),
+      ).rejects.toMatchObject({ status: 400 });
+      expect((await engine.request<TransactionDetail>(`/transactions/${inc1.id}`)).categoryId).toBeNull();
 
       // Invalid category rejected with 404 and no partial writes
       await expect(

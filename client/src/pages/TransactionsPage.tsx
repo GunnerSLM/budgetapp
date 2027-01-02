@@ -36,6 +36,7 @@ import {
 } from '../lib/transactionFilters';
 import {
   formatBulkDeleteConfirmMessage,
+  formatSelectAllLoadedLabel,
   pruneSelectionToLoaded,
   runBulkCategorizeAction,
   runBulkChangeAccountAction,
@@ -442,7 +443,7 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
             <Upload className="h-4 w-4" />
             Import CSV / OFX
           </Button>
-          <span data-desktop-header-add="" className="hidden md:inline-flex">
+          <span className="hidden md:inline-flex">
             <Button onClick={onOpenQuickAdd}>
               <Plus className="h-4 w-4" />
               Add Transaction
@@ -629,10 +630,10 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
                 type="checkbox"
                 checked={bulkSummary.allLoadedSelected}
                 onChange={handleToggleSelectAllLoaded}
-                aria-label={`Select all ${transactions.length} loaded`}
+                aria-label={formatSelectAllLoadedLabel(transactions.length)}
                 className="h-4 w-4 rounded border-border-soft accent-sage cursor-pointer"
               />
-              <span className="tabular-nums">Select all {transactions.length} loaded</span>
+              <span className="tabular-nums">{formatSelectAllLoadedLabel(transactions.length)}</span>
             </label>
 
             <div className="flex w-full items-center justify-between gap-2 sm:hidden">
@@ -658,7 +659,7 @@ export function TransactionsPage({ onOpenQuickAdd }: { onOpenQuickAdd: () => voi
                 >
                   {bulkSummary.allLoadedSelected
                     ? 'Clear loaded'
-                    : `Select all ${transactions.length} loaded`}
+                    : formatSelectAllLoadedLabel(transactions.length)}
                 </button>
               )}
             </div>

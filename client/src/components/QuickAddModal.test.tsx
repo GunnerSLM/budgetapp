@@ -1,13 +1,14 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type {
   AccountWithBalance,
   CategoryGroupWithCategories,
   PayeeSuggestion,
 } from '@budgetapp/shared';
 import { queryKeys } from '../hooks/useApi';
+import { handleEscapeKeyDown, registerEscapeLayer } from '../lib/escapeStack';
 import { createInitialTransactionFormState } from '../lib/transactionForm';
 import { QuickAddModal } from './QuickAddModal';
 import { TransactionForm } from './TransactionForm';
@@ -147,5 +148,45 @@ describe('QuickAddModal and payee autocomplete contracts', () => {
     const payeeInput = getInputTagById(html, 'qa-payee');
     expect(payeeInput).not.toBeNull();
     expect(payeeInput).not.toMatch(/role="combobox"/);
+  });
+
+  it('dismisses only the payee autocomplete listbox on first Escape and closes QuickAddModal on second Escape', () => {
+    const closeModal = vi.fn();
+    let listboxOpen = true;
+    const unregisterModal = registerEscapeLayer(closeModal);
+    let unregisterListbox: (() => void) | null = null;
+    const closeListbox = vi.fn(() => {
+      listboxOpen = false;
+      unregisterListbox?.();
+      unregisterListbox = null;
+    });
+    unregisterListbox = registerEscapeLayer(closeListbox);
+
+    try {
+      const firstEscape = {
+        key: 'Escape',
+        preventDefault: vi.fn(),
+        stopPropagation: vi.fn(),
+      };
+      expect(handleEscapeKeyDown(firstEscape)).toBe(true);
+      expect(firstEscape.preventDefault).toHaveBeenCalledTimes(1);
+      expect(firstEscape.stopPropagation).toHaveBeenCalledTimes(1);
+      expect(closeListbox).toHaveBeenCalledTimes(1);
+      expect(listboxOpen).toBe(false);
+      expect(closeModal).not.toHaveBeenCalled();
+
+      const secondEscape = {
+        key: 'Escape',
+        preventDefault: vi.fn(),
+        stopPropagation: vi.fn(),
+      };
+      expect(handleEscapeKeyDown(secondEscape)).toBe(true);
+      expect(secondEscape.preventDefault).toHaveBeenCalledTimes(1);
+      expect(secondEscape.stopPropagation).toHaveBeenCalledTimes(1);
+      expect(closeModal).toHaveBeenCalledTimes(1);
+    } finally {
+      unregisterListbox?.();
+      unregisterModal();
+    }
   });
 });

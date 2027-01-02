@@ -114,12 +114,12 @@ function renderOverviewPage(
 }
 
 describe('OverviewPage header and month switcher contracts', () => {
-  it('renders MonthSwitcher controls and marks the page-header Add Transaction button as desktop-only', () => {
+  it('renders MonthSwitcher controls and the page-header Add Transaction button', () => {
     const html = renderOverviewPage('/?month=2026-06');
 
     expect(html).toContain('aria-label="Previous month"');
     expect(html).toContain('aria-label="Next month"');
-    expect(html).toMatch(/data-desktop-header-add=""/);
+    expect(html).toMatch(/<button\b[^>]*>[\s\S]*?Add Transaction<\/button>/);
   });
 });
 

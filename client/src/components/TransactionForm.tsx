@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { ArrowLeftRight, Split } from 'lucide-react';
 import {
   parseCurrencyToCents,
@@ -6,6 +6,7 @@ import {
   type CategoryGroupWithCategories,
   type PayeeSuggestion,
 } from '@budgetapp/shared';
+import { useEscapeLayer } from '../hooks/usePopoverDismiss';
 import {
   changeTransferFromAccount,
   filterCategoryGroupsForMode,
@@ -136,10 +137,16 @@ export function TransactionForm({
     onChange((prev) => ({ ...prev, [key]: value }));
   };
 
-  const handleSelectSuggestion = (suggestion: PayeeSuggestion) => {
-    onSelectPayeeSuggestion?.(suggestion);
+  const closePayeeListbox = useCallback(() => {
     setPayeeDropdownOpen(false);
     setActiveSuggestionIdx(-1);
+  }, []);
+
+  useEscapeLayer(showPayeeListbox, closePayeeListbox);
+
+  const handleSelectSuggestion = (suggestion: PayeeSuggestion) => {
+    onSelectPayeeSuggestion?.(suggestion);
+    closePayeeListbox();
   };
 
   const handlePayeeKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -156,8 +163,7 @@ export function TransactionForm({
     } else if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
-      setPayeeDropdownOpen(false);
-      setActiveSuggestionIdx(-1);
+      closePayeeListbox();
     }
   };
 

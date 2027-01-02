@@ -1,14 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
-import type {
-  BulkTransactionsInput,
-  BulkTransactionsResult,
-  TransactionDetail,
+import {
+  BULK_TRANSACTION_MAX_IDS,
+  type BulkTransactionsInput,
+  type BulkTransactionsResult,
+  type TransactionDetail,
 } from '@budgetapp/shared';
 import {
   formatBulkCategorizeToast,
   formatBulkChangeAccountToast,
   formatBulkDeleteConfirmMessage,
   formatBulkDeleteToast,
+  formatSelectAllLoadedLabel,
   pruneSelectionToLoaded,
   runBulkCategorizeAction,
   runBulkChangeAccountAction,
@@ -119,6 +121,46 @@ describe('bulkTransactions selection state & summary', () => {
     expect(summary.pairedTransferPeerCount).toBe(0);
     expect(summary.canBulkCategorize).toBe(false);
     expect(summary.canBulkChangeAccount).toBe(false);
+    expect(summary.canBulkDelete).toBe(true);
+  });
+
+  it('caps Select all loaded at BULK_TRANSACTION_MAX_IDS and disables bulk actions if more are selected manually', () => {
+    const manyLoaded = Array.from({ length: BULK_TRANSACTION_MAX_IDS + 5 }, (_, idx) =>
+      makeTx({ id: `tx-${idx}`, amountCents: -1000 }),
+    );
+
+    expect(formatSelectAllLoadedLabel(4)).toBe('Select all 4 loaded');
+    expect(formatSelectAllLoadedLabel(manyLoaded.length)).toBe(
+      `Select first ${BULK_TRANSACTION_MAX_IDS} of ${manyLoaded.length} loaded`,
+    );
+
+    const capped = toggleSelectAllLoaded(new Set(), manyLoaded);
+    expect(capped.size).toBe(BULK_TRANSACTION_MAX_IDS);
+    expect(capped.has('tx-0')).toBe(true);
+    expect(capped.has(`tx-${BULK_TRANSACTION_MAX_IDS - 1}`)).toBe(true);
+    expect(capped.has(`tx-${BULK_TRANSACTION_MAX_IDS}`)).toBe(false);
+
+    const cappedSummary = summarizeBulkSelection(manyLoaded, capped);
+    expect(cappedSummary.allLoadedSelected).toBe(true);
+    expect(cappedSummary.someLoadedSelected).toBe(false);
+    expect(cappedSummary.exceedsMaxSelection).toBe(false);
+    expect(cappedSummary.canBulkCategorize).toBe(true);
+    expect(cappedSummary.canBulkChangeAccount).toBe(true);
+    expect(cappedSummary.canBulkDelete).toBe(true);
+
+    // Toggling select-all again clears the capped selection
+    expect(toggleSelectAllLoaded(capped, manyLoaded).size).toBe(0);
+
+    // Manually selecting more than BULK_TRANSACTION_MAX_IDS disables all bulk actions with a clear hint
+    const overLimit = new Set(manyLoaded.slice(0, BULK_TRANSACTION_MAX_IDS + 1).map((t) => t.id));
+    const overSummary = summarizeBulkSelection(manyLoaded, overLimit);
+    expect(overSummary.exceedsMaxSelection).toBe(true);
+    expect(overSummary.canBulkCategorize).toBe(false);
+    expect(overSummary.canBulkChangeAccount).toBe(false);
+    expect(overSummary.canBulkDelete).toBe(false);
+    expect(overSummary.maxSelectionExceededReason).toBe(
+      `Select at most ${BULK_TRANSACTION_MAX_IDS} transactions for bulk actions`,
+    );
   });
 });
 

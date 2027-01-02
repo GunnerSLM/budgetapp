@@ -502,10 +502,15 @@ export const updateTransactionSchema = z
   });
 export type UpdateTransactionInput = z.infer<typeof updateTransactionSchema>;
 
+export const BULK_TRANSACTION_MAX_IDS = 500;
+
 const bulkTransactionIdsSchema = z
   .array(z.string().min(1))
   .min(1, 'Select at least one transaction')
-  .max(500, 'Cannot bulk-update more than 500 transactions at once');
+  .max(
+    BULK_TRANSACTION_MAX_IDS,
+    `Cannot bulk-update more than ${BULK_TRANSACTION_MAX_IDS} transactions at once`,
+  );
 
 const bulkCategorizeTransactionsSchema = z.object({
   action: z.literal('categorize'),
