@@ -480,6 +480,59 @@ export const updateTransactionSchema = z
   });
 export type UpdateTransactionInput = z.infer<typeof updateTransactionSchema>;
 
+const bulkTransactionIdsSchema = z
+  .array(z.string().min(1))
+  .min(1, 'Select at least one transaction')
+  .max(500, 'Cannot bulk-update more than 500 transactions at once');
+
+const bulkCategorizeTransactionsSchema = z.object({
+  action: z.literal('categorize'),
+  transactionIds: bulkTransactionIdsSchema,
+  categoryId: z.string().min(1).nullable(),
+});
+
+const bulkChangeAccountTransactionsSchema = z.object({
+  action: z.literal('change_account'),
+  transactionIds: bulkTransactionIdsSchema,
+  accountId: z.string().min(1, 'Account is required'),
+});
+
+const bulkDeleteTransactionsSchema = z.object({
+  action: z.literal('delete'),
+  transactionIds: bulkTransactionIdsSchema,
+});
+
+export const bulkTransactionsSchema = z.discriminatedUnion('action', [
+  bulkCategorizeTransactionsSchema,
+  bulkChangeAccountTransactionsSchema,
+  bulkDeleteTransactionsSchema,
+]);
+export type BulkTransactionsInput = z.infer<typeof bulkTransactionsSchema>;
+
+export interface BulkCategorizeTransactionsResult {
+  action: 'categorize';
+  updatedCount: number;
+  skippedTransferCount: number;
+  skippedSplitCount: number;
+}
+
+export interface BulkChangeAccountTransactionsResult {
+  action: 'change_account';
+  updatedCount: number;
+  skippedTransferCount: number;
+}
+
+export interface BulkDeleteTransactionsResult {
+  action: 'delete';
+  deletedCount: number;
+  deletedPeerCount: number;
+}
+
+export type BulkTransactionsResult =
+  | BulkCategorizeTransactionsResult
+  | BulkChangeAccountTransactionsResult
+  | BulkDeleteTransactionsResult;
+
 // --- Monthly Budgets & Overview ---
 export const setMonthlyBudgetSchema = z.object({
   limitCents: z.number().int().min(0, 'Limit cannot be negative'),

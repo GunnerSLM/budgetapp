@@ -1,8 +1,13 @@
 import { Hono } from 'hono';
-import { createTransactionSchema, updateTransactionSchema } from '@budgetapp/shared';
+import {
+  bulkTransactionsSchema,
+  createTransactionSchema,
+  updateTransactionSchema,
+} from '@budgetapp/shared';
 import { parseJsonBody } from '../lib/http.js';
 import type { AppEnv } from '../middleware/auth.js';
 import {
+  bulkMutateTransactions,
   createTransaction,
   deleteTransaction,
   getTransaction,
@@ -31,6 +36,14 @@ export function createTransactionsRoutes() {
       offset: offsetParam !== undefined ? Number(offsetParam) : undefined,
     });
 
+    return c.json(result);
+  });
+
+  app.post('/bulk', async (c) => {
+    const parsed = await parseJsonBody(c, bulkTransactionsSchema);
+    if (!parsed.ok) return parsed.response;
+
+    const result = bulkMutateTransactions(c.get('workspace'), parsed.data);
     return c.json(result);
   });
 

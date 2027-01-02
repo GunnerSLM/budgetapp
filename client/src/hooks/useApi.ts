@@ -8,6 +8,8 @@ import {
 import {
   todayIsoDate,
   type AccountWithBalance,
+  type BulkTransactionsInput,
+  type BulkTransactionsResult,
   type CategorizationRuleDetail,
   type Category,
   type CategoryGroupWithCategories,
@@ -516,6 +518,20 @@ export function useDeleteTransaction() {
         `/api/transactions/${id}`,
         { method: 'DELETE' },
       ),
+    onSuccess: () => {
+      void invalidateFinancialViews(qc);
+    },
+  });
+}
+
+export function useBulkTransactions() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: BulkTransactionsInput) =>
+      request<BulkTransactionsResult>('/api/transactions/bulk', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
     onSuccess: () => {
       void invalidateFinancialViews(qc);
     },

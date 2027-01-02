@@ -5,6 +5,7 @@ import { createDatabase, type AppDatabase } from '../db/index.js';
 import { accounts, categories, categoryGroups, members } from '../db/schema.js';
 import { expectDomainError } from './helpers/expectDomainError.js';
 import {
+  bulkMutateTransactions,
   createAccount,
   createTransaction,
   deleteAccount,
@@ -775,5 +776,88 @@ describe('Ledger module (MemberWorkspace seam)', () => {
     expectDomainError(() => updateAccount(wsA, crypto.randomUUID(), { name: 'Ghost' }), 'NOT_FOUND');
     expectDomainError(() => updateAccount(wsB, created.id, { name: 'Hijacked' }), 'NOT_FOUND');
     expect(wsA.getAccountWithBalance(created.id)?.name).toBe('Rewards Card');
+  });
+
+  it('enforces Member isolation, deduplicates IDs, and avoids double-counting paired Transfer peers on bulkMutateTransactions', () => {
+    const aTx = createTransaction(wsA, {
+      kind: 'standard',
+      accountId: a.checking.id,
+      date: '2026-04-01',
+      payee: 'Coffee',
+      amountCents: -500,
+      categoryId: null,
+    });
+    const bTx = createTransaction(wsB, {
+      kind: 'standard',
+      accountId: b.checking.id,
+      date: '2026-04-01',
+      payee: 'Other Member Coffee',
+      amountCents: -500,
+      categoryId: null,
+    });
+    const aTransfer = createTransaction(wsA, {
+      kind: 'transfer',
+      fromAccountId: a.checking.id,
+      toAccountId: a.savings.id,
+      date: '2026-04-02',
+      amountCents: 10000,
+    }) as TransferCreationResult;
+
+    // Cross-Member transactionIds, categoryId, and accountId are rejected atomically
+    expectDomainError(
+      () =>
+        bulkMutateTransactions(wsA, {
+          action: 'categorize',
+          transactionIds: [(aTx as { id: string }).id, (bTx as { id: string }).id],
+          categoryId: a.groceries.id,
+        }),
+      'NOT_FOUND',
+    );
+    expectDomainError(
+      () =>
+        bulkMutateTransactions(wsA, {
+          action: 'categorize',
+          transactionIds: [(aTx as { id: string }).id],
+          categoryId: b.groceries.id,
+        }),
+      'NOT_FOUND',
+    );
+    expectDomainError(
+      () =>
+        bulkMutateTransactions(wsA, {
+          action: 'change_account',
+          transactionIds: [(aTx as { id: string }).id],
+          accountId: b.checking.id,
+        }),
+      'NOT_FOUND',
+    );
+    expect(getTransaction(wsA, (aTx as { id: string }).id).categoryId).toBeNull();
+    expect(getTransaction(wsA, (aTx as { id: string }).id).accountId).toBe(a.checking.id);
+
+    // Duplicate IDs are deduplicated cleanly
+    const dedupResult = bulkMutateTransactions(wsA, {
+      action: 'categorize',
+      transactionIds: [(aTx as { id: string }).id, (aTx as { id: string }).id],
+      categoryId: a.groceries.id,
+    });
+    expect(dedupResult).toEqual({
+      action: 'categorize',
+      updatedCount: 1,
+      skippedTransferCount: 0,
+      skippedSplitCount: 0,
+    });
+
+    // Selecting both sides of a Transfer in bulk delete reports deletedPeerCount: 0 and deletes both
+    const bothSidesResult = bulkMutateTransactions(wsA, {
+      action: 'delete',
+      transactionIds: [aTransfer.transaction.id, aTransfer.peerTransaction.id],
+    });
+    expect(bothSidesResult).toEqual({
+      action: 'delete',
+      deletedCount: 2,
+      deletedPeerCount: 0,
+    });
+    expect(listTransactions(wsA).total).toBe(1);
+    expect(listTransactions(wsB).total).toBe(1);
   });
 });

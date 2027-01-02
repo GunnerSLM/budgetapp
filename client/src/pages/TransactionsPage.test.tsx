@@ -10,10 +10,12 @@ import type {
   TransactionDetail,
 } from '@budgetapp/shared';
 import { queryKeys } from '../hooks/useApi';
+import { BulkActionBar } from '../components/BulkActionBar';
 import { InlineCategoryPicker } from '../components/InlineCategoryPicker';
 import { QuickAddModal } from '../components/QuickAddModal';
 import { ToastProvider } from '../components/ToastProvider';
 import { TransactionDrawer } from '../components/TransactionDrawer';
+import { summarizeBulkSelection } from '../lib/bulkTransactions';
 import { TransactionsPage } from './TransactionsPage';
 
 const sampleSettings: Settings = {
@@ -360,5 +362,153 @@ describe('QuickAddModal and TransactionDrawer UI integration seams', () => {
     expect(html).toContain('Paired transfer with Savings');
     expect(html).toContain('Delete Both Sides');
     expect(html).toContain('Save Changes');
+  });
+});
+
+describe('TransactionsPage bulk selection & BulkActionBar UI integration seams', () => {
+  const allSampleTxs = [uncategorizedOutflow, categorizedInflow, transferTx, splitTx];
+
+  it('renders desktop row selection checkboxes, Select all N loaded control, and mobile Select toggle', () => {
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    });
+    qc.setQueryData(queryKeys.settings, sampleSettings);
+    qc.setQueryData(queryKeys.accounts.list(true), sampleAccounts);
+    qc.setQueryData(queryKeys.categories.list(false), sampleCategoryGroups);
+    qc.setQueryData(
+      queryKeys.transactions.infinite(
+        {
+          month: undefined,
+          startDate: undefined,
+          endDate: undefined,
+          accountId: undefined,
+          categoryId: undefined,
+          search: undefined,
+          uncategorizedOnly: false,
+          transfersOnly: false,
+        },
+        50,
+      ),
+      {
+        pages: [{ transactions: allSampleTxs, total: allSampleTxs.length }],
+        pageParams: [0],
+      },
+    );
+
+    const html = renderToStaticMarkup(
+      <MemoryRouter initialEntries={['/transactions']}>
+        <ToastProvider>
+          <QueryClientProvider client={qc}>
+            <TransactionsPage onOpenQuickAdd={() => {}} />
+          </QueryClientProvider>
+        </ToastProvider>
+      </MemoryRouter>,
+    );
+
+    expect(html).toContain('Select all 4 loaded');
+    expect(html).toContain('aria-label="Select Corner Market"');
+    expect(html).toContain('aria-label="Select Acme Payroll"');
+    expect(html).toContain('>Select</button>');
+  });
+
+  it('renders BulkActionBar with Categorize, Change Account, Delete, and Clear controls', () => {
+    const summary = summarizeBulkSelection(allSampleTxs, new Set([uncategorizedOutflow.id]));
+    const html = renderToStaticMarkup(
+      <BulkActionBar
+        summary={summary}
+        accounts={sampleAccounts}
+        categoryGroups={sampleCategoryGroups}
+        activePopover="categorize"
+        isPending={false}
+        onTogglePopover={() => {}}
+        onClosePopover={() => {}}
+        onClearSelection={() => {}}
+        onBulkCategorize={() => {}}
+        onBulkChangeAccount={() => {}}
+        onRequestDelete={() => {}}
+      />,
+    );
+
+    expect(html).toContain('1 selected');
+    expect(html).toContain('Categorize');
+    expect(html).toContain('Change Account');
+    expect(html).toContain('Delete');
+    expect(html).toContain('aria-label="Clear selection"');
+    expect(html).toContain('Groceries');
+    expect(html).toContain('Dining Out');
+    expect(html).not.toContain('Salary');
+  });
+
+  it('disables Categorize with the mixed-sign inline hint when expenses and income are both selected', () => {
+    const summary = summarizeBulkSelection(
+      allSampleTxs,
+      new Set([uncategorizedOutflow.id, categorizedInflow.id]),
+    );
+    const html = renderToStaticMarkup(
+      <BulkActionBar
+        summary={summary}
+        accounts={sampleAccounts}
+        categoryGroups={sampleCategoryGroups}
+        activePopover={null}
+        isPending={false}
+        onTogglePopover={() => {}}
+        onClosePopover={() => {}}
+        onClearSelection={() => {}}
+        onBulkCategorize={() => {}}
+        onBulkChangeAccount={() => {}}
+        onRequestDelete={() => {}}
+      />,
+    );
+
+    expect(html).toContain('2 selected');
+    expect(html).toContain('Select only expenses or only income to bulk-categorize');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>.*?Categorize/);
+  });
+
+  it('renders Change Account popover options and disables Categorize and Change Account for Transfer-only selection', () => {
+    const eligibleSummary = summarizeBulkSelection(
+      allSampleTxs,
+      new Set([uncategorizedOutflow.id]),
+    );
+    const accountPopoverHtml = renderToStaticMarkup(
+      <BulkActionBar
+        summary={eligibleSummary}
+        accounts={sampleAccounts}
+        categoryGroups={sampleCategoryGroups}
+        activePopover="account"
+        isPending={false}
+        onTogglePopover={() => {}}
+        onClosePopover={() => {}}
+        onClearSelection={() => {}}
+        onBulkCategorize={() => {}}
+        onBulkChangeAccount={() => {}}
+        onRequestDelete={() => {}}
+      />,
+    );
+
+    expect(accountPopoverHtml).toContain('aria-label="Target account"');
+    expect(accountPopoverHtml).toContain('Checking');
+    expect(accountPopoverHtml).toContain('Savings');
+
+    const transferOnlySummary = summarizeBulkSelection(allSampleTxs, new Set([transferTx.id]));
+    const transferHtml = renderToStaticMarkup(
+      <BulkActionBar
+        summary={transferOnlySummary}
+        accounts={sampleAccounts}
+        categoryGroups={sampleCategoryGroups}
+        activePopover={null}
+        isPending={false}
+        onTogglePopover={() => {}}
+        onClosePopover={() => {}}
+        onClearSelection={() => {}}
+        onBulkCategorize={() => {}}
+        onBulkChangeAccount={() => {}}
+        onRequestDelete={() => {}}
+      />,
+    );
+
+    expect(transferHtml).toMatch(/<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*?Categorize/);
+    expect(transferHtml).toMatch(/<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*?Change Account/);
+    expect(transferHtml).not.toMatch(/<button[^>]*disabled=""[^>]*>(?:(?!<\/button>).)*?Delete/);
   });
 });

@@ -1,7 +1,9 @@
 import {
+  bulkTransactionsSchema,
   createTransactionSchema,
   findAccountSplitAllocationIssues,
   updateTransactionSchema,
+  type BulkTransactionsResult,
   type TransactionDetail,
   type TransactionSplitInput,
 } from '@budgetapp/shared';
@@ -156,6 +158,122 @@ export const transactionHandlers: DemoRouteHandler[] = [
         limit: Number.isFinite(parsedLimit) ? parsedLimit : undefined,
         offset: Number.isFinite(parsedOffset) ? parsedOffset : undefined,
       });
+    },
+  },
+  {
+    method: 'POST',
+    pattern: /^\/transactions\/bulk$/,
+    handle(ctx, req): BulkTransactionsResult {
+      const input = ctx.parseBody(bulkTransactionsSchema, req.body);
+      const state = ctx.store.getState();
+      const uniqueIds = Array.from(new Set(input.transactionIds));
+      if (uniqueIds.length === 0) {
+        throw new ApiError('Select at least one transaction', 400);
+      }
+
+      const txById = new Map(state.transactions.map((t) => [t.id, t]));
+      const foundRows: DemoTransactionRecord[] = [];
+      for (const id of uniqueIds) {
+        const row = txById.get(id);
+        if (!row) {
+          throw new ApiError('One or more transactions were not found', 404);
+        }
+        foundRows.push(row);
+      }
+
+      const now = ctx.store.nowIso();
+
+      if (input.action === 'categorize') {
+        if (input.categoryId !== null && !state.categories.some((c) => c.id === input.categoryId)) {
+          throw new ApiError('Category not found', 404);
+        }
+
+        const eligibleRows: DemoTransactionRecord[] = [];
+        let skippedTransferCount = 0;
+        let skippedSplitCount = 0;
+
+        for (const row of foundRows) {
+          if (row.isTransfer) {
+            skippedTransferCount++;
+          } else if (row.splits.length > 0) {
+            skippedSplitCount++;
+          } else {
+            eligibleRows.push(row);
+          }
+        }
+
+        if (input.categoryId !== null && eligibleRows.length > 0) {
+          const hasExpense = eligibleRows.some((r) => r.amountCents < 0);
+          const hasIncome = eligibleRows.some((r) => r.amountCents > 0);
+          if (hasExpense && hasIncome) {
+            throw new ApiError('Select only expenses or only income to bulk-categorize', 400);
+          }
+        }
+
+        for (const row of eligibleRows) {
+          row.categoryId = input.categoryId;
+          row.updatedAt = now;
+        }
+        if (eligibleRows.length > 0) {
+          ctx.store.save();
+        }
+
+        return {
+          action: 'categorize',
+          updatedCount: eligibleRows.length,
+          skippedTransferCount,
+          skippedSplitCount,
+        };
+      }
+
+      if (input.action === 'change_account') {
+        if (!state.accounts.some((a) => a.id === input.accountId)) {
+          throw new ApiError('Account not found', 404);
+        }
+
+        const eligibleRows: DemoTransactionRecord[] = [];
+        let skippedTransferCount = 0;
+
+        for (const row of foundRows) {
+          if (row.isTransfer) {
+            skippedTransferCount++;
+          } else {
+            eligibleRows.push(row);
+          }
+        }
+
+        for (const row of eligibleRows) {
+          row.accountId = input.accountId;
+          row.updatedAt = now;
+        }
+        if (eligibleRows.length > 0) {
+          ctx.store.save();
+        }
+
+        return {
+          action: 'change_account',
+          updatedCount: eligibleRows.length,
+          skippedTransferCount,
+        };
+      }
+
+      const selectedSet = new Set(uniqueIds);
+      const peerIdsToDelete = new Set<string>();
+      for (const row of foundRows) {
+        if (row.isTransfer && row.transferPeerId && !selectedSet.has(row.transferPeerId)) {
+          peerIdsToDelete.add(row.transferPeerId);
+        }
+      }
+
+      const idsToDelete = new Set<string>([...uniqueIds, ...peerIdsToDelete]);
+      state.transactions = state.transactions.filter((t) => !idsToDelete.has(t.id));
+      ctx.store.save();
+
+      return {
+        action: 'delete',
+        deletedCount: idsToDelete.size,
+        deletedPeerCount: peerIdsToDelete.size,
+      };
     },
   },
   {

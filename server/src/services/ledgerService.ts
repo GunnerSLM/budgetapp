@@ -4,6 +4,8 @@ import {
   findAccountSplitAllocationIssues,
   type AccountSplitAllocationInput,
   type AccountWithBalance,
+  type BulkTransactionsInput,
+  type BulkTransactionsResult,
   type CreateAccountInput,
   type CreateTransactionInput,
   type TransactionDetail,
@@ -570,6 +572,130 @@ export function deleteTransaction(
   });
 
   return { deleted: true, id, deletedPeerId: existing.transferPeerId ?? null };
+}
+
+export function bulkMutateTransactions(
+  workspace: MemberWorkspace,
+  input: BulkTransactionsInput,
+): BulkTransactionsResult {
+  const uniqueIds = Array.from(new Set(input.transactionIds));
+  if (uniqueIds.length === 0) {
+    throw new DomainError('VALIDATION', 'Select at least one transaction');
+  }
+
+  const foundRows = workspace.findAll(transactions, {
+    where: inArray(transactions.id, uniqueIds),
+  });
+  if (foundRows.length !== uniqueIds.length) {
+    throw new DomainError('NOT_FOUND', 'One or more transactions were not found');
+  }
+
+  const now = new Date().toISOString();
+
+  if (input.action === 'categorize') {
+    if (input.categoryId !== null && !workspace.findById(categories, input.categoryId)) {
+      throw new DomainError('NOT_FOUND', 'Category not found');
+    }
+
+    const splitRows = workspace.listSplitsForTransactions(uniqueIds);
+    const splitTxIds = new Set(splitRows.map((s) => s.transactionId));
+
+    const eligibleRows: (typeof transactions.$inferSelect)[] = [];
+    let skippedTransferCount = 0;
+    let skippedSplitCount = 0;
+
+    for (const row of foundRows) {
+      if (row.isTransfer) {
+        skippedTransferCount++;
+      } else if (splitTxIds.has(row.id)) {
+        skippedSplitCount++;
+      } else {
+        eligibleRows.push(row);
+      }
+    }
+
+    if (input.categoryId !== null && eligibleRows.length > 0) {
+      const hasExpense = eligibleRows.some((r) => r.amountCents < 0);
+      const hasIncome = eligibleRows.some((r) => r.amountCents > 0);
+      if (hasExpense && hasIncome) {
+        throw new DomainError(
+          'VALIDATION',
+          'Select only expenses or only income to bulk-categorize',
+        );
+      }
+    }
+
+    if (eligibleRows.length > 0) {
+      const eligibleIds = eligibleRows.map((r) => r.id);
+      workspace.transaction((tx) => {
+        tx.updateWhere(transactions, inArray(transactions.id, eligibleIds), {
+          categoryId: input.categoryId,
+          updatedAt: now,
+        });
+      });
+    }
+
+    return {
+      action: 'categorize',
+      updatedCount: eligibleRows.length,
+      skippedTransferCount,
+      skippedSplitCount,
+    };
+  }
+
+  if (input.action === 'change_account') {
+    if (!workspace.findById(accounts, input.accountId)) {
+      throw new DomainError('NOT_FOUND', 'Account not found');
+    }
+
+    const eligibleIds: string[] = [];
+    let skippedTransferCount = 0;
+
+    for (const row of foundRows) {
+      if (row.isTransfer) {
+        skippedTransferCount++;
+      } else {
+        eligibleIds.push(row.id);
+      }
+    }
+
+    if (eligibleIds.length > 0) {
+      workspace.transaction((tx) => {
+        tx.updateWhere(transactions, inArray(transactions.id, eligibleIds), {
+          accountId: input.accountId,
+          updatedAt: now,
+        });
+      });
+    }
+
+    return {
+      action: 'change_account',
+      updatedCount: eligibleIds.length,
+      skippedTransferCount,
+    };
+  }
+
+  // action === 'delete'
+  const selectedSet = new Set(uniqueIds);
+  const peerIdsToDelete = new Set<string>();
+  for (const row of foundRows) {
+    if (row.isTransfer && row.transferPeerId && !selectedSet.has(row.transferPeerId)) {
+      peerIdsToDelete.add(row.transferPeerId);
+    }
+  }
+
+  const allIdsToDelete = [...uniqueIds, ...peerIdsToDelete];
+  workspace.transaction((tx) => {
+    const targetCondition = inArray(transactions.id, allIdsToDelete);
+    tx.updateWhere(transactions, targetCondition, { transferPeerId: null });
+    tx.deleteWhere(transactions, targetCondition);
+  });
+
+  return {
+    action: 'delete',
+    deletedCount: allIdsToDelete.length,
+    deletedPeerCount: peerIdsToDelete.size,
+  };
 }
 
 export function createAccount(

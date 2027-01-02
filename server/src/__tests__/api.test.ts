@@ -593,4 +593,243 @@ describe('BudgetApp Phase 1 API', () => {
     expect(byUncat.json.total).toBe(1);
     expect(byUncat.json.transactions[0].payee).toBe('Uncat Inside');
   });
+
+  it('supports atomic bulk categorize, change account, and delete on /api/transactions/bulk', async () => {
+    const checking = (
+      await req('/api/accounts', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: 'Checking',
+          type: 'checking',
+          openingBalanceCents: 100000,
+          openingBalanceDate: '2026-01-01',
+        }),
+      })
+    ).json;
+    const savings = (
+      await req('/api/accounts', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: 'Savings',
+          type: 'savings',
+          openingBalanceCents: 50000,
+          openingBalanceDate: '2026-01-01',
+        }),
+      })
+    ).json;
+
+    const catsRes = await req('/api/categories');
+    const expenseGroup = catsRes.json.find((g: { kind: string }) => g.kind === 'expense');
+    const incomeGroup = catsRes.json.find((g: { kind: string }) => g.kind === 'income');
+    const groceries = expenseGroup.categories[0];
+    const dining = expenseGroup.categories[1];
+    const salary = incomeGroup.categories[0];
+
+    const exp1 = (
+      await req('/api/transactions', {
+        method: 'POST',
+        body: JSON.stringify({
+          kind: 'standard',
+          accountId: checking.id,
+          date: '2026-05-01',
+          payee: 'Market A',
+          amountCents: -2500,
+          categoryId: null,
+        }),
+      })
+    ).json;
+
+    const exp2 = (
+      await req('/api/transactions', {
+        method: 'POST',
+        body: JSON.stringify({
+          kind: 'standard',
+          accountId: checking.id,
+          date: '2026-05-02',
+          payee: 'Market B',
+          amountCents: -3500,
+          categoryId: null,
+        }),
+      })
+    ).json;
+
+    const inc1 = (
+      await req('/api/transactions', {
+        method: 'POST',
+        body: JSON.stringify({
+          kind: 'standard',
+          accountId: checking.id,
+          date: '2026-05-03',
+          payee: 'Bonus',
+          amountCents: 10000,
+          categoryId: null,
+        }),
+      })
+    ).json;
+
+    const splitTx = (
+      await req('/api/transactions', {
+        method: 'POST',
+        body: JSON.stringify({
+          kind: 'standard',
+          accountId: checking.id,
+          date: '2026-05-04',
+          payee: 'Superstore',
+          amountCents: -6000,
+          splits: [
+            { categoryId: groceries.id, amountCents: -4000 },
+            { categoryId: dining.id, amountCents: -2000 },
+          ],
+        }),
+      })
+    ).json;
+
+    const transfer = (
+      await req('/api/transactions', {
+        method: 'POST',
+        body: JSON.stringify({
+          kind: 'transfer',
+          fromAccountId: checking.id,
+          toAccountId: savings.id,
+          date: '2026-05-05',
+          amountCents: 15000,
+        }),
+      })
+    ).json;
+
+    // 1. Bulk categorize rejects mixed expense + income signs with 400 and performs no partial writes
+    const mixedRes = await req('/api/transactions/bulk', {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'categorize',
+        transactionIds: [exp1.id, inc1.id],
+        categoryId: groceries.id,
+      }),
+    });
+    expect(mixedRes.status).toBe(400);
+    expect((await req(`/api/transactions/${exp1.id}`)).json.categoryId).toBeNull();
+    expect((await req(`/api/transactions/${inc1.id}`)).json.categoryId).toBeNull();
+
+    // 2. Bulk categorize rejects nonexistent categoryId with 404 and performs no partial writes
+    const badCatRes = await req('/api/transactions/bulk', {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'categorize',
+        transactionIds: [exp1.id, exp2.id],
+        categoryId: 'nonexistent-category',
+      }),
+    });
+    expect(badCatRes.status).toBe(404);
+    expect((await req(`/api/transactions/${exp1.id}`)).json.categoryId).toBeNull();
+
+    // 3. Bulk categorize updates eligible expenses, skips Transfer and Category Split
+    const catRes = await req('/api/transactions/bulk', {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'categorize',
+        transactionIds: [exp1.id, exp2.id, splitTx.id, transfer.transaction.id],
+        categoryId: groceries.id,
+      }),
+    });
+    expect(catRes.status).toBe(200);
+    expect(catRes.json).toEqual({
+      action: 'categorize',
+      updatedCount: 2,
+      skippedTransferCount: 1,
+      skippedSplitCount: 1,
+    });
+    expect((await req(`/api/transactions/${exp1.id}`)).json.categoryId).toBe(groceries.id);
+    expect((await req(`/api/transactions/${exp2.id}`)).json.categoryId).toBe(groceries.id);
+    expect((await req(`/api/transactions/${splitTx.id}`)).json.categoryId).toBeNull();
+    expect((await req(`/api/transactions/${splitTx.id}`)).json.splits).toHaveLength(2);
+    expect((await req(`/api/transactions/${transfer.transaction.id}`)).json.categoryId).toBeNull();
+
+    // 4. Bulk categorize also works for income rows and clearing category (null)
+    const incCatRes = await req('/api/transactions/bulk', {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'categorize',
+        transactionIds: [inc1.id],
+        categoryId: salary.id,
+      }),
+    });
+    expect(incCatRes.status).toBe(200);
+    expect((await req(`/api/transactions/${inc1.id}`)).json.categoryId).toBe(salary.id);
+
+    const clearCatRes = await req('/api/transactions/bulk', {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'categorize',
+        transactionIds: [exp1.id, inc1.id],
+        categoryId: null,
+      }),
+    });
+    expect(clearCatRes.status).toBe(200);
+    expect(clearCatRes.json.updatedCount).toBe(2);
+    expect((await req(`/api/transactions/${exp1.id}`)).json.categoryId).toBeNull();
+    expect((await req(`/api/transactions/${inc1.id}`)).json.categoryId).toBeNull();
+
+    // 5. Bulk change account rejects invalid accountId with 404 and performs no partial writes
+    const badAccRes = await req('/api/transactions/bulk', {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'change_account',
+        transactionIds: [exp1.id, splitTx.id],
+        accountId: 'nonexistent-account',
+      }),
+    });
+    expect(badAccRes.status).toBe(404);
+    expect((await req(`/api/transactions/${exp1.id}`)).json.accountId).toBe(checking.id);
+
+    // 6. Bulk change account moves standard + split rows, skips Transfer
+    const moveRes = await req('/api/transactions/bulk', {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'change_account',
+        transactionIds: [exp1.id, splitTx.id, transfer.transaction.id],
+        accountId: savings.id,
+      }),
+    });
+    expect(moveRes.status).toBe(200);
+    expect(moveRes.json).toEqual({
+      action: 'change_account',
+      updatedCount: 2,
+      skippedTransferCount: 1,
+    });
+    expect((await req(`/api/transactions/${exp1.id}`)).json.accountId).toBe(savings.id);
+    expect((await req(`/api/transactions/${splitTx.id}`)).json.accountId).toBe(savings.id);
+    expect((await req(`/api/transactions/${transfer.transaction.id}`)).json.accountId).toBe(
+      checking.id,
+    );
+
+    // 7. Bulk delete rejects if any transactionId is missing (404) without partial delete
+    const badDelRes = await req('/api/transactions/bulk', {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'delete',
+        transactionIds: [exp1.id, 'missing-tx-id'],
+      }),
+    });
+    expect(badDelRes.status).toBe(404);
+    expect((await req(`/api/transactions/${exp1.id}`)).status).toBe(200);
+
+    // 8. Bulk delete removes selected rows + unselected paired Transfer peer atomically
+    const delRes = await req('/api/transactions/bulk', {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'delete',
+        transactionIds: [exp1.id, splitTx.id, transfer.transaction.id],
+      }),
+    });
+    expect(delRes.status).toBe(200);
+    expect(delRes.json).toEqual({
+      action: 'delete',
+      deletedCount: 4,
+      deletedPeerCount: 1,
+    });
+    expect((await req(`/api/transactions/${exp1.id}`)).status).toBe(404);
+    expect((await req(`/api/transactions/${splitTx.id}`)).status).toBe(404);
+    expect((await req(`/api/transactions/${transfer.transaction.id}`)).status).toBe(404);
+    expect((await req(`/api/transactions/${transfer.peerTransaction.id}`)).status).toBe(404);
+  });
 });
