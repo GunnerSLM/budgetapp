@@ -7,7 +7,7 @@ Self-hosted SQLite budgeting app (`shared`, `server`, `client` npm workspaces) w
 - **Domain language & architecture decisions**: [GLOSSARY.md](./GLOSSARY.md) and [docs/adr/](./docs/adr/) — read before naming symbols, error messages, or changing seams.
 - **Coding & review standards**: [CODING_STANDARDS.md](./CODING_STANDARDS.md) — backend seam/error patterns, frontend conventions, and testing expectations (consult during review and UI/API work).
 - **Product specs & backlog**: [DESIGN.md](./DESIGN.md) and [docs/REFINEMENTS.md](./docs/REFINEMENTS.md).
-- **Verification**: `.githooks/pre-commit` and CI run the full `npm run check`; run targeted workspace tests during iteration and let `git commit` run `npm run check` once (or run `npm run check` directly when verifying without committing). After editing `server/src/db/schema.ts`, run `npm run db:generate` and commit the generated migration + snapshot in `server/drizzle/`.
+- **Verification**: `.githooks/pre-commit` and CI run the full `npm run check`; run targeted workspace tests during iteration and let `git commit` run `npm run check` once (or run `npm run check` directly when verifying without committing). `npm run check` already builds and verifies Demo Mode via `client/src/demo/buildDemo.test.ts`, so skip a separate `npm run build:demo` pass. After editing `server/src/db/schema.ts`, run `npm run db:generate` and commit the generated migration + snapshot in `server/drizzle/`.
 
 ## Non-Negotiable Domain & Financial Invariants
 

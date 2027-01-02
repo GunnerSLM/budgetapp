@@ -43,7 +43,7 @@ function createTestEngine(storage = createMemoryStorage()) {
 }
 
 describe('demo Imports: Import Profiles CRUD', () => {
-  it('lists seeded profiles alphabetically, creates, deletes, validates account references, and persists in storage', async () => {
+  it('lists seeded profiles alphabetically, creates, updates, deletes, validates account references, and persists in storage', async () => {
     const { storage, engine } = createTestEngine();
 
     // Seed includes Primary Checking CSV
@@ -116,6 +116,20 @@ describe('demo Imports: Import Profiles CRUD', () => {
     });
     const persisted = await reloaded.request<ImportProfileDetail[]>('/import-profiles');
     expect(persisted.some((p) => p.id === created.id && p.name === 'Amex Split Columns')).toBe(true);
+
+    // Update merges only the provided fields; an empty patch is a no-op
+    const patchProfile = (id: string, body: unknown) =>
+      engine.request<ImportProfileDetail>(`/import-profiles/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      });
+    const renamed = await patchProfile(created.id, { name: 'Amex', accountId: null });
+    expect(renamed).toEqual({ ...created, name: 'Amex', accountId: null });
+    expect(await patchProfile(created.id, {})).toEqual(renamed);
+    await expect(
+      patchProfile(created.id, { accountId: 'acc-does-not-exist' }),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(patchProfile('imp-missing', { name: 'X' })).rejects.toMatchObject({ status: 404 });
 
     // Delete profile
     const deleted = await engine.request<{ deleted: true; id: string }>(

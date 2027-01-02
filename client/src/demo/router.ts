@@ -11,7 +11,7 @@ import { transactionHandlers } from './handlers/transactions';
 import { trendsHandlers } from './handlers/trends';
 import type { DemoRequest, DemoRouteContext, DemoRouteHandler } from './types';
 
-const allHandlers: readonly DemoRouteHandler[] = [
+export const demoRouteHandlers: readonly DemoRouteHandler[] = [
   ...sessionHandlers,
   ...accountHandlers,
   ...categoryHandlers,
@@ -26,7 +26,7 @@ const allHandlers: readonly DemoRouteHandler[] = [
 
 export function dispatchDemoRequest(ctx: DemoRouteContext, req: DemoRequest): unknown {
   const method = req.method.toUpperCase();
-  for (const handler of allHandlers) {
+  for (const handler of demoRouteHandlers) {
     if (handler.method !== '*' && handler.method !== method) continue;
     const match = req.path.match(handler.pattern);
     if (match) {

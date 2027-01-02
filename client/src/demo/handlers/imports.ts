@@ -4,6 +4,7 @@ import {
   importPreviewRequestSchema,
   isValidIsoDate,
   parseCurrencyToCents,
+  updateImportProfileSchema,
   type CsvColumnMapping,
   type ImportCommitRequest,
   type ImportPreviewRequest,
@@ -483,6 +484,26 @@ export const importHandlers: DemoRouteHandler[] = [
       state.importProfiles.push(created);
       ctx.store.save();
       return toImportProfileDetail(created);
+    },
+  },
+  {
+    method: 'PATCH',
+    pattern: /^\/import-profiles\/([^/]+)$/,
+    handle(ctx, req, match) {
+      const input = ctx.parseBody(updateImportProfileSchema, req.body);
+      const id = decodeURIComponent(match[1]);
+      const state = ctx.store.getState();
+      const existing = state.importProfiles.find((p) => p.id === id);
+      if (!existing) {
+        throw new ApiError('Import profile not found', 404);
+      }
+      if (input.accountId) {
+        assertAccountExists(state, input.accountId);
+      }
+
+      Object.assign(existing, input);
+      ctx.store.save();
+      return toImportProfileDetail(existing);
     },
   },
   {

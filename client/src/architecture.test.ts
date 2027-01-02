@@ -1,10 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 const SRC_DIR = path.dirname(fileURLToPath(import.meta.url));
 const UI_MODULE_REL = 'components/ui.tsx';
+const CAPTURE_KEYDOWN_MODULES = new Set(['lib/escapeStack.ts', UI_MODULE_REL]);
 
 function listSourceFiles(dir: string): string[] {
   const results: string[] = [];
@@ -21,6 +23,49 @@ function listSourceFiles(dir: string): string[] {
     }
   }
   return results;
+}
+
+function hasCaptureKeydownListener(source: string): boolean {
+  const sourceFile = ts.createSourceFile('sample.tsx', source, ts.ScriptTarget.ES2022, false, ts.ScriptKind.TSX);
+
+  function isCapture(options: ts.Expression | undefined): boolean {
+    if (!options) return false;
+    if (options.kind === ts.SyntaxKind.TrueKeyword) return true;
+    return (
+      ts.isObjectLiteralExpression(options) &&
+      options.properties.some(
+        (prop) =>
+          ts.isPropertyAssignment(prop) &&
+          ts.isIdentifier(prop.name) &&
+          prop.name.text === 'capture' &&
+          prop.initializer.kind === ts.SyntaxKind.TrueKeyword,
+      )
+    );
+  }
+
+  function visit(node: ts.Node): boolean {
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression;
+      const name = ts.isPropertyAccessExpression(callee)
+        ? callee.name.text
+        : ts.isIdentifier(callee)
+          ? callee.text
+          : '';
+      const [type, , options] = node.arguments;
+      if (
+        name === 'addEventListener' &&
+        type &&
+        ts.isStringLiteralLike(type) &&
+        type.text === 'keydown' &&
+        isCapture(options)
+      ) {
+        return true;
+      }
+    }
+    return ts.forEachChild(node, visit) ?? false;
+  }
+
+  return visit(sourceFile);
 }
 
 describe('client architecture guardrails', () => {
@@ -42,6 +87,31 @@ describe('client architecture guardrails', () => {
   it('keeps useAccessibleOverlay private to components/ui.tsx', () => {
     const uiSource = fs.readFileSync(path.join(SRC_DIR, UI_MODULE_REL), 'utf8');
     expect(uiSource).not.toMatch(/export\s+function\s+useAccessibleOverlay\b/);
+  });
+
+  it('detects capture-phase keydown listeners while ignoring bubble-phase ones', () => {
+    expect(hasCaptureKeydownListener("window.addEventListener('keydown', onKey, true);")).toBe(true);
+    expect(
+      hasCaptureKeydownListener("document.addEventListener('keydown', (e) => { f(e); }, { capture: true });"),
+    ).toBe(true);
+    expect(
+      hasCaptureKeydownListener("window.addEventListener('keydown', onKey); register(onKey, true);"),
+    ).toBe(false);
+    expect(hasCaptureKeydownListener("window.addEventListener('scroll', onScroll, true);")).toBe(false);
+  });
+
+  it('keeps capture-phase keydown listeners inside lib/escapeStack.ts and components/ui.tsx', () => {
+    const offenders = sourceFiles
+      .map((file) => ({ file, rel: path.relative(SRC_DIR, file).split(path.sep).join('/') }))
+      .filter(
+        ({ file, rel }) =>
+          !CAPTURE_KEYDOWN_MODULES.has(rel) && hasCaptureKeydownListener(fs.readFileSync(file, 'utf8')),
+      )
+      .map(({ rel }) => rel);
+    expect(
+      offenders,
+      'Use usePopoverDismiss / useEscapeLayer from hooks/usePopoverDismiss.ts so Escape dismisses the topmost layer first',
+    ).toEqual([]);
   });
 
   it('bans window.confirm in favor of <ConfirmDialog>', () => {
