@@ -256,6 +256,20 @@ describe('demo Imports: CSV preview, dry-run, dedup, rule & recurring matching',
     expect(inverted.rows[0].amountCents).toBe(-3200);
   });
 
+  it('reads compact YYYYMMDD dates, as the server does', async () => {
+    const { engine } = createTestEngine();
+    const preview = await engine.request<ImportPreviewResponse>('/imports/preview', {
+      method: 'POST',
+      body: JSON.stringify({
+        accountId: 'acc-credit',
+        fileName: 'compact.csv',
+        content: 'Date,Description,Amount\n20260222,Corner Deli,-14.25',
+      }),
+    });
+    expect(preview.parseErrors).toEqual([]);
+    expect(preview.rows[0].date).toBe('2026-02-22');
+  });
+
   it('applies active categorization rules in priority order and matches recurring reminders by Account and date proximity', async () => {
     const { engine } = createTestEngine();
 

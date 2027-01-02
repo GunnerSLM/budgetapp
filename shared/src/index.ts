@@ -6,5 +6,6 @@ export {
   findMatchingRecurringItem,
 } from './recurringMatching.js';
 export * from './schemas.js';
+export { isOfxStatement, readStatement } from './statementReader.js';
 export * from './transactionsCsv.js';
 export * from './url.js';
