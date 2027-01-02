@@ -21,19 +21,31 @@ interface RecurringMatchCandidate {
 
 const AMOUNT_TOLERANCE_RATIO = 0.15;
 
+/** How far each cadence moves a due date, and how many days either side of it still match. */
+const CADENCE_RULES: Record<
+  RecurringCadence,
+  { step: { days: number } | { months: number }; windowDays: number }
+> = {
+  weekly: { step: { days: 7 }, windowDays: 3 },
+  biweekly: { step: { days: 14 }, windowDays: 6 },
+  monthly: { step: { months: 1 }, windowDays: 10 },
+  quarterly: { step: { months: 3 }, windowDays: 10 },
+  yearly: { step: { months: 12 }, windowDays: 10 },
+};
+
 /** Returns the next due date, clamping to the last day of shorter months. */
 export function advanceDueDate(isoDate: string, cadence: RecurringCadence): string {
   const [y, m, d] = isoDate.split('-').map(Number);
   if (!y || !m || !d) return isoDate;
 
-  if (cadence === 'weekly' || cadence === 'biweekly') {
+  const { step } = CADENCE_RULES[cadence];
+  if ('days' in step) {
     const dt = new Date(Date.UTC(y, m - 1, d));
-    dt.setUTCDate(dt.getUTCDate() + (cadence === 'weekly' ? 7 : 14));
+    dt.setUTCDate(dt.getUTCDate() + step.days);
     return dt.toISOString().slice(0, 10);
   }
 
-  const monthsToAdd = cadence === 'monthly' ? 1 : cadence === 'quarterly' ? 3 : 12;
-  const targetMonthIndex = m - 1 + monthsToAdd;
+  const targetMonthIndex = m - 1 + step.months;
   const targetYear = y + Math.floor(targetMonthIndex / 12);
   const normalizedMonth = targetMonthIndex % 12;
   const lastDayOfTargetMonth = new Date(Date.UTC(targetYear, normalizedMonth + 1, 0)).getUTCDate();
@@ -53,8 +65,7 @@ function isWithinDueWindow(
   item: Pick<MatchableRecurringItem, 'cadence' | 'nextDueDate'>,
   date: string,
 ): boolean {
-  const windowDays = item.cadence === 'weekly' ? 3 : item.cadence === 'biweekly' ? 6 : 10;
-  return daysBetween(item.nextDueDate, date) <= windowDays;
+  return daysBetween(item.nextDueDate, date) <= CADENCE_RULES[item.cadence].windowDays;
 }
 
 /**

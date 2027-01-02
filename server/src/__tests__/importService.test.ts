@@ -331,6 +331,23 @@ describe('Statement Import module (importService)', () => {
     });
   });
 
+  it('reads a CSV through the requested column mapping', () => {
+    const preview = previewImport(wsA, {
+      accountId: fixturesA.checking.id,
+      fileName: 'bank.csv',
+      content: 'My Bank\nWhen,Who,Out\n03/04/2026,Cafe,12.50',
+      mapping: {
+        dateColumn: 'When',
+        dateFormat: 'DD/MM/YYYY',
+        payeeColumn: 'Who',
+        outflowColumn: 'Out',
+        invertSign: false,
+        skipRows: 1,
+      },
+    });
+    expect(preview.rows).toMatchObject([{ date: '2026-04-03', payee: 'Cafe', amountCents: -1250 }]);
+  });
+
   describe('Deduplication', () => {
     it('keeps the stored SHA-256 importHash format stable for first and repeated occurrences', () => {
       const preview = previewImport(wsA, {

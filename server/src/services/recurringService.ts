@@ -27,11 +27,6 @@ export interface LogOccurrenceResult {
   recurringItem: RecurringItemDetail;
 }
 
-export interface ReconcileImportRow {
-  date: string;
-  recurringItemId?: string | null;
-}
-
 function hydrateRecurringItems(
   workspace: MemberWorkspace,
   rows: RecurringRecord[],
@@ -182,7 +177,10 @@ export function logOccurrence(
  * Call inside the caller's `workspace.transaction(...)` so transaction inserts and
  * recurring due-date updates commit atomically.
  */
-export function reconcileImport(workspace: MemberWorkspace, rows: ReconcileImportRow[]): void {
+export function reconcileImport(
+  workspace: MemberWorkspace,
+  rows: Parameters<typeof advanceMatchedDueDates>[1],
+): void {
   if (!rows.some((row) => row.recurringItemId)) return;
 
   const advanced = advanceMatchedDueDates(workspace.findAll(recurringItems), rows);

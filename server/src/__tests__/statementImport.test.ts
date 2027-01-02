@@ -6,10 +6,11 @@ import {
   previewStatement,
   sortRules,
   type CsvColumnMapping,
-  type MatchableRule,
   type RecurringCadence,
-  type StatementImportContext,
 } from '@budgetapp/shared';
+
+type StatementImportContext = Parameters<typeof previewStatement>[1];
+type MatchableRule = StatementImportContext['activeRules'][number];
 
 function rule(overrides: Partial<MatchableRule> & { id: string }): MatchableRule {
   return {

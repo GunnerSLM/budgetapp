@@ -88,8 +88,8 @@ export function previewStatement(
   const originalCounts = new Map<string, number>();
   const renamedCounts = new Map<string, number>();
 
-  /** Hashes one payee variant of a row and compares it with the ledger and earlier rows. */
-  const checkPayee = (item: (typeof items)[number], payee: string, counts: Map<string, number>) => {
+  /** Records one payee variant of a row in `counts` and compares it with the ledger and earlier rows. */
+  const countOccurrence = (item: (typeof items)[number], payee: string, counts: Map<string, number>) => {
     const transaction = { ...item, payee };
     const baseHash = computeImportHash(context.hash, accountId, transaction);
     const occurrence = increment(counts, baseHash);
@@ -108,8 +108,8 @@ export function previewStatement(
 
   const rows = items.map((item, idx) => {
     const { payee, categoryId: ruleCategoryId, matchedRuleId } = ruleResults[idx];
-    const original = checkPayee(item, item.payee, originalCounts);
-    const renamed = checkPayee(item, payee, renamedCounts);
+    const original = countOccurrence(item, item.payee, originalCounts);
+    const renamed = countOccurrence(item, payee, renamedCounts);
 
     let duplicateReason: string | null = null;
     if (item.externalId && existingExternalIds.has(item.externalId)) {

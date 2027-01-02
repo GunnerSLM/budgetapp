@@ -240,7 +240,7 @@ All endpoints are served under `/api` and return JSON.
    - Computes `import_hash = sha256(account_id | date | amount_cents | normalized_payee)` (and checks `external_id` for OFX, and for CSV files with an `External ID`, `FITID`, or `Transaction ID` column).
    - Flags likely duplicates (unchecked by default, user can override).
    - Runs active `categorization_rules` in priority order to pre-fill categories and clean payee names.
-   - Checks `recurring_items` for likely bill/income matches (within ±5 days and ±10% amount or matching payee pattern).
+   - Checks `recurring_items` for likely bill/income matches (same Account and direction, matching payee pattern, within ±15% of the amount, and within 3 days of the due date for weekly, 6 for biweekly, or 10 for other cadences).
 4. User reviews the clean preview list, tweaks any categories if desired, and clicks **Import**.
 
 ### Split Transaction UX

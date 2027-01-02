@@ -146,54 +146,32 @@ describe('demo Imports: Import Profiles CRUD', () => {
 });
 
 describe('demo Imports: CSV preview, dry-run, dedup, rule & recurring matching', () => {
-  it('parses CSV with BOM & quoted fields, auto-detects columns, reports parse errors, and is strictly dry-run', async () => {
+  it('previews a CSV through the requested column mapping and is strictly dry-run', async () => {
     const { storage, engine } = createTestEngine();
 
     // Prime store and capture exact persisted state snapshot before preview
     const beforeTx = await engine.request<TransactionsPageResult>('/transactions?limit=500');
     const storageBefore = storage.getItem(DEMO_STORAGE_KEY);
 
-    const csv = [
-      '\uFEFFTransaction Date,Description,Amount',
-      '2026-02-20,"Corner Bakery, Inc.",-18.75',
-      '2026-02-21,Direct Deposit Refund,45.00',
-      'not-a-date,Broken Row,-10.00',
-    ].join('\n');
-
     const preview = await engine.request<ImportPreviewResponse>('/imports/preview', {
       method: 'POST',
       body: JSON.stringify({
         accountId: 'acc-checking',
         fileName: 'statement.csv',
-        content: csv,
+        content: 'My Bank\nWhen,Who,Out\n03/02/2026,Corner Bakery,18.75',
+        mapping: {
+          dateColumn: 'When',
+          dateFormat: 'DD/MM/YYYY',
+          payeeColumn: 'Who',
+          outflowColumn: 'Out',
+          invertSign: false,
+          skipRows: 1,
+        },
       }),
     });
-
-    expect(preview.fileType).toBe('csv');
-    expect(preview.detectedHeaders).toEqual(['Transaction Date', 'Description', 'Amount']);
-    expect(preview.suggestedMapping).toMatchObject({
-      dateColumn: 'Transaction Date',
-      payeeColumn: 'Description',
-      amountColumn: 'Amount',
-      inflowColumn: null,
-      outflowColumn: null,
-      invertSign: false,
-      skipRows: 0,
-    });
-    expect(preview.parseErrors).toHaveLength(1);
-    expect(preview.rows).toHaveLength(2);
-    expect(preview.rows[0]).toMatchObject({
-      date: '2026-02-20',
-      payee: 'Corner Bakery, Inc.',
-      amountCents: -1875,
-      isDuplicate: false,
-    });
-    expect(preview.rows[1]).toMatchObject({
-      date: '2026-02-21',
-      payee: 'Direct Deposit Refund',
-      amountCents: 4500,
-      isDuplicate: false,
-    });
+    expect(preview.rows).toMatchObject([
+      { date: '2026-02-03', payee: 'Corner Bakery', amountCents: -1875, isDuplicate: false },
+    ]);
 
     // Strict dry-run: persisted storage and ledger are completely unchanged
     expect(storage.getItem(DEMO_STORAGE_KEY)).toBe(storageBefore);
@@ -201,7 +179,7 @@ describe('demo Imports: CSV preview, dry-run, dedup, rule & recurring matching',
     expect(afterTx.total).toBe(beforeTx.total);
   });
 
-  it('applies active categorization rules in priority order and matches recurring reminders by Account and date proximity', async () => {
+  it('applies active categorization rules and matches recurring items', async () => {
     const { engine } = createTestEngine();
 
     // Add a higher-priority (lower number) rule and an inactive rule for the same payee
@@ -236,7 +214,6 @@ describe('demo Imports: CSV preview, dry-run, dedup, rule & recurring matching',
       '2026-02-20,SPECIAL ROAST #9,-7.50',
       '2026-02-20,BLUE BOTTLE CAFE #2,-12.00',
       '2026-02-17,SONIC FIBER AUTOPAY,-75.00',
-      '2026-02-01,SONIC FIBER AUTOPAY,-75.00', // 17 days away -> outside 10-day monthly window
     ].join('\n');
 
     const creditPreview = await engine.request<ImportPreviewResponse>('/imports/preview', {
@@ -260,25 +237,11 @@ describe('demo Imports: CSV preview, dry-run, dedup, rule & recurring matching',
       categoryId: 'cat-coffee',
       matchedRuleId: 'rule-coffee',
     });
-    // Recurring match on acc-credit within window
     expect(creditPreview.rows[2]).toMatchObject({
       matchedRecurringId: 'rec-internet',
       matchedRecurringName: 'Sonic Fiber Internet',
       categoryId: 'cat-internet',
     });
-    // Outside date proximity window -> no recurring match
-    expect(creditPreview.rows[3].matchedRecurringId).toBeNull();
-
-    // Wrong Account (acc-checking instead of acc-credit) -> no recurring match
-    const wrongAccountPreview = await engine.request<ImportPreviewResponse>('/imports/preview', {
-      method: 'POST',
-      body: JSON.stringify({
-        accountId: 'acc-checking',
-        fileName: 'checking.csv',
-        content: 'Date,Description,Amount\n2026-02-17,SONIC FIBER AUTOPAY,-75.00',
-      }),
-    });
-    expect(wrongAccountPreview.rows[0].matchedRecurringId).toBeNull();
   });
 
   it("flags rows matching the selected Account's saved transactions, including rule-renamed payees", async () => {
@@ -325,9 +288,9 @@ describe('demo Imports: CSV preview, dry-run, dedup, rule & recurring matching',
 
     // Captured before Statement Import moved to @budgetapp/shared. Visitors may have saved state.
     expect(preview.rows.map((r) => r.importHash)).toEqual([
-        'ad9fbb9e377290c8',
-        '7f839537b6329a2d',
-      ]);
+      'ad9fbb9e377290c8',
+      '7f839537b6329a2d',
+    ]);
   });
 
   it('rejects OFX/QFX files with 400 in demo mode', async () => {

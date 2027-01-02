@@ -166,8 +166,7 @@ export function commitImport(
 
   const now = new Date().toISOString();
 
-  // Process rows in chronological order so recurring nextDueDate advances deterministically
-  // even when the uploaded bank statement is in reverse-chronological order.
+  // Save rows in chronological order, even when the bank statement is in reverse order.
   const orderedRows = [...input.rows].sort((a, b) => a.date.localeCompare(b.date));
 
   workspace.transaction((tx) => {
